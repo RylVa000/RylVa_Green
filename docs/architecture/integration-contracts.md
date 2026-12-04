@@ -11,7 +11,11 @@ Diterapkan 21 November 2026 untuk menyelesaikan kontrak/mock M0. Ini kontrak int
 - Semua hasil mock berisi `provider: mock`, `isSimulation: true` dan referensi berawalan `mock_`. Tidak ada QR pembayaran, rekening, URL transaksi atau nomor resi nyata.
 - Mock menyimpan state **di memori satu instance**. Idempotensi lintas proses, event deduplication, audit, saldo stok, izin, persetujuan refund dan penyimpanan pesanan tetap tugas layanan aplikasi M1–M6.
 
-Vendor belum dipilih. `VendorPaymentGatewayAdapter.php` dan `VendorCourierProviderAdapter.php` tetap kerangka; tidak ada URL vendor, kredensial, kontrak SDK atau respons vendor yang dikarang.
+Pembaruan 23 November 2026: pemilik memilih Midtrans Sandbox dan kurir mock Rp0.
+`VendorPaymentGatewayAdapter.php` kini berisi adapter Midtrans khusus sandbox;
+pengujian kontraknya tidak memakai jaringan atau key nyata. Integrasi transaksi
+dan webhook aplikasi belum dinyatakan selesai. Kurir vendor tetap tidak aktif.
+Rincian batas dan protokol ada pada [adapter sandbox](midtrans-sandbox.md).
 
 ## Pembayaran
 

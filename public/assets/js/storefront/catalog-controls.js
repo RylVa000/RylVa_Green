@@ -236,7 +236,8 @@ window.RylvaCatalogControls = (() =>
       const boundary = scrollArea.getBoundingClientRect().top + 40;
       const visible = sections.filter((section) => !section.hidden);
       const reached = visible.filter((section) => section.getBoundingClientRect().top <= boundary);
-      setActiveSection((reached.at(-1) || visible[0])?.dataset.filterGroup);
+      const atEnd = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight <= 2;
+      setActiveSection((atEnd ? visible.at(-1) : reached.at(-1) || visible[0])?.dataset.filterGroup);
     }, { passive: true });
     sheet.addEventListener("keydown", (event) =>
     {

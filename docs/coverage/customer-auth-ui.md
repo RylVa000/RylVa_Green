@@ -1,5 +1,15 @@
 # Login dan Registrasi pelanggan
 
+Pembaruan 24 November 2026: server dan UI Google OIDC/penautan sudah tersedia
+lokal, memakai sesi pelanggan, token RS256, state/nonce/PKCE, consent dan bukti
+kepemilikan akun lokal. Flag tetap nonaktif sampai batch UAT hosting. Bukti
+provider sintetis dan batas pengujian ada pada
+[catatan Google](../architecture/google-oidc.md); ini belum UAT akun Google nyata.
+
+Status terkini 22 November 2026: adapter backend akun sudah tersedia. Lihat
+[cakupan M1](backend-security-m1.md) serta [penyempurnaan OTP dan email](auth-otp-email-polish.md).
+Catatan 15 November berikut dipertahankan sebagai riwayat implementasi pratinjau.
+
 Pembaruan 15 November 2026. UI HTML/CSS/JavaScript pratinjau tersedia untuk
 Login, Registrasi, Verifikasi Email, Lupa Kata Sandi dan Kata Sandi Baru.
 Controller autentikasi PHP masih scaffold. Dokumen ini tidak menyatakan

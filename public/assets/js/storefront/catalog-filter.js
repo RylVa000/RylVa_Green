@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    return;
+  }
   const repository = window.RylvaCatalogAdapter || window.RylvaHomepagePreviewRepository;
   const { escapeHtml, money, canBuy } = window.RylvaProductCard;
   const grid = document.getElementById("catalog-products");
@@ -476,9 +480,7 @@
   function updateCartCount()
   {
     const count = cart?.items.reduce((total, item) => total + item.quantity, 0) || 0;
-    document.querySelectorAll(".storefront-cart-count").forEach((element) => element.textContent = count);
-    document.querySelectorAll('[data-storefront-page="Keranjang"]').forEach((element) =>
-      element.setAttribute("aria-label", `Keranjang, ${count} unit produk contoh`));
+    window.RylvaStorefrontCartBadge.update(count);
   }
 
   async function load(recover = false)
@@ -553,7 +555,8 @@
   function openDetail(slug)
   {
     writeUrl();
-    window.RylvaProductNavigation.open(slug);
+    const product = products.find((item) => item.slug === slug);
+    window.RylvaProductNavigation.open(slug, product?.purchasable === false ? product.variantId : null);
   }
 
   function closeDialog()
@@ -864,5 +867,9 @@
   }
   synchronizeControls();
   writeUrl(true);
+  if (!repository.workbench)
+  {
+    window.RylvaCatalogPublishingPreview?.onCatalogSaved(() => load(true));
+  }
   load();
 })();

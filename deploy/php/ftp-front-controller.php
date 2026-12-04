@@ -7,6 +7,8 @@ use RylvaGreen\Http\ErrorResponder;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
 use RylvaGreen\Http\Response;
+use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Http\Controllers\Customer\CheckoutController;
 
 ini_set('display_errors', '0');
 $releaseRoot = dirname(__DIR__) . '/_rylva_green_private/releases/__RYLVA_RELEASE_ID__';
@@ -18,6 +20,16 @@ $request = null;
 
 try
 {
+  $webhook = false;
+  if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/index.php'
+    && ($_GET['route'] ?? null) === '/webhooks/midtrans')
+  {
+    require_once $releaseRoot . '/vendor/autoload.php';
+    AppConfig::boot($releaseRoot . '/config/.env');
+    $webhook = AppConfig::boolean('BACKEND_ENABLED') && CheckoutController::stagingSandboxAvailable()
+      && CheckoutController::sandboxGateway() !== null;
+  }
   $access = require $releaseRoot . '/config/staging-access.php';
   $username = $_SERVER['PHP_AUTH_USER'] ?? '';
   $password = $_SERVER['PHP_AUTH_PW'] ?? '';
@@ -30,7 +42,7 @@ try
       [$username, $password] = explode(':', $decoded, 2);
     }
   }
-  if (!hash_equals($access['username'], $username) || !password_verify($password, $access['passwordHash']))
+  if (!$webhook && (!hash_equals($access['username'], $username) || !password_verify($password, $access['passwordHash'])))
   {
     http_response_code(401);
     header('WWW-Authenticate: Basic realm="RylVa staging", charset="UTF-8"');
@@ -42,6 +54,8 @@ try
     return;
   }
   require_once $releaseRoot . '/vendor/autoload.php';
+  AppConfig::boot($releaseRoot . '/config/.env');
+  date_default_timezone_set('UTC');
   require_once $releaseRoot . '/deploy/php/StagingQueryRouting.php';
   $request = StagingQueryRouting::request(Request::fromGlobals());
   if (preg_match('~(?:^|/)\.(?!well-known(?:/|$))~', $request->path))

@@ -9,7 +9,7 @@ final class ErrorResponder
   {
   }
 
-  public function respond(int $status, string $code, string $message, string $requestId, bool $json): Response
+  public function respond(int $status, string $code, string $message, string $requestId, bool $json, array $details = []): Response
   {
     $pages = [403 => 'error-403.html', 404 => 'error-404.html', 500 => 'error-500.html', 503 => 'maintenance.html'];
     if (!$json && isset($pages[$status]))
@@ -26,6 +26,6 @@ final class ErrorResponder
         ]);
       }
     }
-    return Response::json(['error' => ['code' => $code, 'message' => $message, 'requestId' => $requestId]], $status);
+    return Response::json(['error' => [...$details, 'code' => $code, 'message' => $message, 'requestId' => $requestId]], $status);
   }
 }

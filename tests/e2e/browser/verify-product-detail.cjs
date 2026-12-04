@@ -217,13 +217,15 @@ async function verifyProductDetail()
     await page.setOfflineMode(false);
     checks.push("Real browser offline prevents writes while preserving rendered content and input");
 
+    await page.evaluate(() => localStorage.removeItem("rylva-cart-preview-guest-v1"));
     await page.goto(baseUrl + "/pages/public/product-detail.html?product=monstera", { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#product-title");
+    assert.equal(await page.$eval(".storefront-cart-count", (element) => element.hidden), true);
     await input("#product-quantity", "3");
     await page.click("#product-add");
     await page.waitForFunction(() => document.getElementById("product-feedback").textContent.includes("ditambahkan ke keranjang"));
     let stored = await page.evaluate(() => JSON.parse(localStorage.getItem("rylva-cart-preview-guest-v1")));
-    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 4);
+    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 3);
     const rejected = await page.evaluate(async () =>
     {
       const repository = window.RylvaCartPreviewRepository;
@@ -240,7 +242,7 @@ async function verifyProductDetail()
     });
     assert.equal(rejected, true);
     stored = await page.evaluate(() => JSON.parse(localStorage.getItem("rylva-cart-preview-guest-v1")));
-    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 4);
+    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 3);
     await input("#product-quantity", "2");
     await page.evaluate(() => sessionStorage.setItem("rylva-checkout-preview-intent-v1", JSON.stringify(
     {
@@ -256,7 +258,7 @@ async function verifyProductDetail()
     assert.equal(handoff.sourceScenario, "product-direct");
     assert.equal(await page.evaluate(() => sessionStorage.getItem("rylva-checkout-preview-intent-v1")), null);
     stored = await page.evaluate(() => JSON.parse(localStorage.getItem("rylva-cart-preview-guest-v1")));
-    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 4);
+    assert.equal(stored.items.find((item) => item.productId === "example-monstera").quantity, 3);
     checks.push("Atomic multi-quantity persistence rejects stock excess; Buy Now sends only selected quantity without altering existing cart or guest mode");
 
     await page.goto(baseUrl + "/pages/public/product-detail.html?product=monstera&returnTo=https%3A%2F%2Fevil.example", { waitUntil: "domcontentloaded" });

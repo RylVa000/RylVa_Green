@@ -1,5 +1,27 @@
 # Cakupan UI Profil & Pengaturan Akun Pelanggan
 
+UAT 28 November: kontrol profil dipusatkan pada Edit profil/Ubah email dan
+refresh rutin diganti pembacaan otomatis. Aktivitas memakai nama perangkat
+singkat. [Paket koreksi dan bukti](google-profile-polish-2026-11-28.md) belum
+dipasang pada hosting; regresi akun lokal 97 dan Google/profil 31 lulus.
+
+UAT hosting 27 November 2026: pemilik mengonfirmasi perubahan email profil,
+penerimaan pemberitahuan pada alamat lama dan login memakai alamat baru lulus.
+Langkah serta bukti manual tersedia pada
+[ACC-04 di panduan tes](../testing/manual-hosting-uat.md#acc-04--ganti-email-sampai-selesai).
+Pengujian lupa/reset sandi menjadi tahap berikutnya; kelulusan ganti email
+tidak menyatakan seluruh fitur akun atau M1 selesai.
+
+Lanjutan backend lokal 23 November 2026: buku alamat dan perubahan email/OTP kini
+memakai database melalui adapter, dengan pemeriksaan pemilik/versi dan notifikasi
+ke email lama. Penghapusan akun dan pembuktian Google-only tetap tidak diaktifkan
+tanpa layanan yang lengkap. Lihat [bukti backend M1](backend-account-access-m1.md).
+
+Pembaruan 23 November 2026: ringkasan email saat ini/tujuan baru, dampak penghapusan
+dan tahapan pemrosesan ditambahkan. Alamat memakai kembali alur lengkap yang sudah
+ada. Review penautan Google tersedia secara lokal; capability produksi tidak
+dibuka tanpa layanan. Lihat [cakupan empat alur](access-catalog-flows.md).
+
 > **Revisi terbaru 13 November 2026:** Aktivitas Login, tombol penting, alamat
 > sesuai referensi, Leaflet/geocoding, detail wilayah tersembunyi dan shell
 > ringkas ditambahkan setelah cakupan awal di bawah. Lihat

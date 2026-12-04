@@ -6,7 +6,15 @@
   const navigation = window.RylvaProductNavigation;
   const { escapeHtml, money } = window.RylvaProductCard;
   const parameters = new URLSearchParams(location.search);
-  const slug = parameters.get("product") || "monstera";
+  const isStaffPreview = repository.isPublishingPreview
+    || (repository.isLiveCatalog && parameters.get("preview") === "staff-published");
+  const commerceDisabled = isStaffPreview || repository.commerceAvailable === false;
+  const checkoutDisabled = () => isStaffPreview || (repository.isLiveCatalog && !cart?.checkoutAvailable);
+  if (isStaffPreview)
+  {
+    document.body.classList.add("product-publishing-preview");
+  }
+  const slug = parameters.get("product") || (repository.isLiveCatalog ? "" : "monstera");
   const content = document.getElementById("product-content");
   const dialog = document.getElementById("home-dialog");
   const dialogTitle = document.getElementById("home-dialog-title");
@@ -27,6 +35,8 @@
     ? savedShipping.postcode.slice(0, 5) : "";
   let shippingPostcode = repository.workbench && repository.scenario === "shippingRates" ? "40526" : savedPostcode;
   let actionBarObserver = null;
+  const shippingDisabled = () => isStaffPreview || (repository.isLiveCatalog
+    && (!product?.shippingCouriers?.length || !variant?.weightGrams));
   const hoverZoomMedia = matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine)");
   const header = window.RylvaHomepageHeader.init(
   {
@@ -38,14 +48,16 @@
       updateCartCount();
       updatePurchase();
     },
-    openDetail: (value) => navigation.open(value),
+    openDetail: (value, variantId) => navigation.open(value, variantId),
     openSaved: () => showWishlist(),
     browseCollection: () => location.assign("/pages/public/catalog.html")
   });
 
   function maximum()
   {
-    return Math.min(variant?.stock || 0, cart?.limits.perProduct || 20);
+    const cap = cart?.limits.perProduct || 20;
+    const siblings = repository.isLiveCatalog ? existingQuantity(false) - existingQuantity(true) : 0;
+    return Math.max(0, Math.min(variant?.stock || 0, cap - siblings));
   }
 
   function validPrice()
@@ -59,18 +71,17 @@
     return /^\d+$/.test(String(quantity)) && Number.isInteger(value) && value >= 1 && value <= maximum();
   }
 
-  function existingQuantity()
+  function existingQuantity(selectedOnly = repository.isLiveCatalog)
   {
-    return cart?.items.filter((item) => item.productId === product?.productId)
+    const variantId = product?.hasVariants ? variant?.id : null;
+    return cart?.items.filter((item) => item.productId === product?.productId && (!selectedOnly || item.variantId === variantId))
       .reduce((total, item) => total + item.quantity, 0) || 0;
   }
 
   function updateCartCount()
   {
     const count = cart?.items.reduce((total, item) => total + item.quantity, 0) || 0;
-    document.querySelectorAll(".storefront-cart-count").forEach((element) => element.textContent = count);
-    document.querySelector('header [data-storefront-page="Keranjang"]')
-      ?.setAttribute("aria-label", `Keranjang, ${count} unit produk contoh`);
+    window.RylvaStorefrontCartBadge.update(count);
   }
 
   function notice(message, isError = false, withCart = false)
@@ -151,7 +162,7 @@
               <span class="product-thumbnail-fallback" aria-hidden="true">${index + 1}</span>
             </button>`).join("")}
         </div>
-        <p class="product-photo-caption">Foto ${imageIndex + 1} dari ${product.gallery.length}. Gambar produk contoh.</p>
+        <p class="product-photo-caption">${photoCaption()}</p>
       </section>`;
   }
 
@@ -161,7 +172,7 @@
       <section class="product-care" aria-labelledby="product-care-title">
         <h2 id="product-care-title">Panduan Perawatan</h2>
         ${product.care.length ? product.care.map((item, index) => `
-          <details ${index === 0 ? "open" : ""}>
+          <details ${(item.open ?? index === 0) ? "open" : ""}>
             <summary>
               <img src="/assets/images/product-detail/${escapeHtml(item.icon)}.svg" alt="" width="24" height="24">
               <span>${escapeHtml(item.title)}</span>
@@ -169,10 +180,16 @@
             </summary>
             <div class="product-care-body">
               <p>${escapeHtml(item.text)}</p>
-              <a href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">Sumber: ${escapeHtml(item.sourceName)} <span class="visually-hidden">(tab baru)</span></a>
+              ${item.source ? `<a href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">Sumber: ${escapeHtml(item.sourceName)} <span class="visually-hidden">(tab baru)</span></a>` : ""}
             </div>
           </details>`).join("") : '<p class="product-muted">Panduan khusus produk ini belum tersedia. Periksa informasi perawatan sebelum membeli.</p>'}
       </section>`;
+  }
+
+  function photoCaption()
+  {
+    return product.photoMissing ? "Foto produk belum tersedia."
+      : `Foto ${imageIndex + 1} dari ${product.gallery.length}.` + (repository.isLiveCatalog ? "" : " Gambar produk contoh.");
   }
 
   function renderProduct()
@@ -182,6 +199,9 @@
       ? Math.round((variant.basePrice - variant.price) / variant.basePrice * 100) : 0;
     const attributes = variant.attributes === "Pilihan contoh dari desain" ? "" : variant.attributes;
     const unavailable = !product.available || variant.stock < 1;
+    const sku = variant.sku || product.sku;
+    const unit = String(variant.unit ?? "");
+    const unitLabel = unit.charAt(0).toLocaleUpperCase("id-ID") + unit.slice(1);
     document.title = product.name + " | RylVa Green";
     document.getElementById("product-breadcrumb-name").textContent = product.name;
     content.innerHTML = `
@@ -190,7 +210,7 @@
         <section class="product-information" aria-labelledby="product-title">
           <div class="product-title-row">
             <h1 id="product-title">${escapeHtml(product.name)}</h1>
-            <button class="home-favorite-button product-favorite" type="button" data-product-save data-wishlist-product-id="${escapeHtml(product.productId)}" aria-pressed="${window.RylvaWishlistStore.has(product.productId)}" aria-label="Simpan ${escapeHtml(product.name)} ke Wishlist">
+            <button class="home-favorite-button product-favorite" type="button" ${isStaffPreview ? "disabled" : "data-product-save"} data-wishlist-product-id="${escapeHtml(product.productId)}" aria-pressed="${window.RylvaWishlistStore.has(product.productId)}" aria-label="Simpan ${escapeHtml(product.name)} ke Wishlist">
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <use href="#home-heart-icon"></use>
               </svg>
@@ -199,7 +219,7 @@
           ${product.latinName ? `<p class="product-latin"><i>${escapeHtml(product.latinName)}</i></p>` : ""}
           <div class="product-labels">
             <span>${escapeHtml(product.category)}</span>
-            ${product.packaging ? '<span class="product-label-outline">Pot nursery</span>' : ""}
+            ${product.packaging && !repository.isLiveCatalog ? '<span class="product-label-outline">Pot nursery</span>' : ""}
           </div>
           <div class="product-pricing">
             ${discount ? `<del>${money(variant.basePrice)}</del>` : ""}
@@ -211,18 +231,31 @@
             <h2 id="product-summary-title">Ringkasan Produk</h2>
             <p>${escapeHtml(product.description || "Deskripsi produk belum tersedia.")}</p>
             <dl class="product-specifications">
-              ${product.sku ? `<div><dt>SKU</dt><dd>${escapeHtml(product.sku)}</dd></div>` : ""}
-              <div><dt>Satuan</dt><dd>${escapeHtml(variant.unit)}</dd></div>
+              ${sku ? `
+                <div>
+                  <dt>SKU:</dt>
+                  <dd>${escapeHtml(sku)}</dd>
+                </div>` : ""}
+              <div>
+                <dt>Satuan:</dt>
+                <dd>${escapeHtml(unitLabel)}</dd>
+              </div>
+              ${(product.specifications || []).map((item) => `<div><dt>${escapeHtml(item.name)}</dt><dd>${escapeHtml(item.value)}${item.unit ? " " + escapeHtml(item.unit) : ""}</dd></div>`).join("")}
+              ${product.brand ? `<div><dt>Merek</dt><dd>${escapeHtml(product.brand)}</dd></div>` : ""}
+              ${product.material ? `<div><dt>Bahan</dt><dd>${escapeHtml(product.material)}</dd></div>` : ""}
             </dl>
+            ${product.handlingWarning ? `<p>${escapeHtml(product.handlingWarning)}</p>` : ""}
+            ${repository.isLiveCatalog && !isStaffPreview && (!product.cartAvailable || commerceDisabled)
+              ? '<p class="product-field-hint">Produk ini belum bisa ditambahkan ke keranjang.</p>' : ""}
           </section>
           <div class="product-choice-label">
-            <label for="product-variant">Pilih ukuran</label>
+            <label for="product-variant">${repository.isLiveCatalog ? "Pilih varian" : "Pilih ukuran"}</label>
             <span class="product-stock ${unavailable ? "is-unavailable" : ""}">${!product.available ? "Tidak tersedia" : variant.stock < 1 ? "Stok habis" : `Tersedia (${variant.stock} ${escapeHtml(variant.unit)})`}</span>
           </div>
           <select id="product-variant" aria-describedby="product-variant-help">
-            ${product.variants.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === variant.id ? "selected" : ""}>${escapeHtml(item.name)}${attributes ? " · " + escapeHtml(attributes) : ""}${Number.isSafeInteger(item.price) ? " — " + money(item.price) : ""}</option>`).join("")}
+            ${product.variants.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === variant.id ? "selected" : ""}>${escapeHtml(item.name)}${(repository.isLiveCatalog ? item.attributes : attributes) ? " · " + escapeHtml(repository.isLiveCatalog ? item.attributes : attributes) : ""}${Number.isSafeInteger(item.price) ? " — " + money(item.price) : ""}</option>`).join("")}
           </select>
-          <p class="product-field-hint" id="product-variant-help">${product.variants.length === 1 ? "Satu pilihan ukuran tersedia untuk produk ini." : "Harga dan stok mengikuti ukuran yang dipilih."}</p>
+          <p class="product-field-hint" id="product-variant-help">${repository.isLiveCatalog ? "Harga, satuan dan stok mengikuti varian yang dipilih." : product.variants.length === 1 ? "Satu pilihan ukuran tersedia untuk produk ini." : "Harga dan stok mengikuti ukuran yang dipilih."}</p>
           <form class="product-shipping" id="product-shipping" novalidate>
             <label for="product-postcode">Cek biaya pengiriman</label>
             <div class="product-postcode-row">
@@ -230,7 +263,8 @@
               <button class="product-button product-button-secondary" type="submit">Cek Ongkir</button>
             </div>
             <p class="product-field-hint" id="product-shipping-help">
-              Cek dengan kode pos tujuan, tanpa perlu masuk.
+              ${isStaffPreview ? "Cek ongkir dinonaktifkan dalam pratinjau."
+                : shippingDisabled() ? "Cek ongkir belum tersedia." : "Cek dengan kode pos tujuan, tanpa perlu masuk."}
               <a href="/pages/public/shipping-information.html#ongkir" data-product-shipping-guide>Informasi Pengiriman</a>
             </p>
             <div class="product-shipping-result" id="product-shipping-result" aria-live="polite" hidden></div>
@@ -246,7 +280,7 @@
                     <path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
                   </svg>
                 </button>
-                <input id="product-quantity" type="text" inputmode="numeric" autocomplete="off" maxlength="3" value="${escapeHtml(quantity)}" aria-describedby="product-quantity-help">
+                <input id="product-quantity" type="text" inputmode="numeric" autocomplete="off" maxlength="${repository.isLiveCatalog ? 7 : 3}" value="${escapeHtml(quantity)}" aria-describedby="product-quantity-help">
                 <button type="button" data-product-step="1" aria-label="Tambah jumlah">
                   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
@@ -294,6 +328,19 @@
     {
       return;
     }
+    if (shippingDisabled())
+    {
+      content.querySelectorAll("#product-shipping input, #product-shipping button").forEach((control) => control.disabled = true);
+    }
+    if (commerceDisabled || (repository.isLiveCatalog && (!cart || !product.cartAvailable)))
+    {
+      content.querySelectorAll("#product-quantity, #product-add, #product-buy, [data-product-step]")
+        .forEach((control) => control.disabled = true);
+      document.getElementById("product-quantity-help").textContent = isStaffPreview
+        ? "Pratinjau dari panel staf. Pembelian dinonaktifkan."
+        : !cart ? "Keranjang belum dapat dimuat. Muat ulang halaman untuk mencoba lagi." : "Pembelian belum tersedia.";
+      return;
+    }
     const available = product.available && maximum() > 0 && validPrice();
     const isValid = validQuantity();
     const limit = maximum();
@@ -312,7 +359,9 @@
     document.getElementById("product-subtotal").innerHTML = isValid && validPrice()
       ? `<span>Subtotal</span><strong>${money(variant.price * Number(quantity))}</strong>` : "";
     document.getElementById("product-add").disabled = pending || !available || !isValid || addOverLimit;
-    document.getElementById("product-buy").disabled = pending || !available || !isValid;
+    const buy = document.getElementById("product-buy");
+    buy.disabled = checkoutDisabled() || pending || !available || !isValid;
+    buy.title = checkoutDisabled() ? "Checkout belum tersedia." : "";
     document.getElementById("product-variant").disabled = pending;
     document.querySelectorAll("[data-product-step]").forEach((button) =>
     {
@@ -348,7 +397,7 @@
     mainImage.alt = image.alt;
     document.querySelectorAll("[data-product-image]").forEach((button) =>
       button.setAttribute("aria-pressed", String(Number(button.dataset.productImage) === index)));
-    document.querySelector(".product-photo-caption").textContent = `Foto ${index + 1} dari ${product.gallery.length}. Gambar produk contoh.`;
+    document.querySelector(".product-photo-caption").textContent = photoCaption();
   }
 
   async function load(recover = false)
@@ -378,10 +427,13 @@
       {
         variant = product.variants.find((item) => item.id === parameters.get("variant")) || product.variants[0];
         renderProduct();
-        window.RylvaWishlistStore.registerProducts([product]);
+        if (!isStaffPreview)
+        {
+          window.RylvaWishlistStore.registerProducts([product]);
+        }
         window.RylvaWishlistStore.synchronize();
         updateCartCount();
-        if (cart.storageWarning)
+        if (cart?.storageWarning)
         {
           notice(cart.storageWarning, true);
         }
@@ -417,7 +469,8 @@
 
   async function purchase(action)
   {
-    if (pending || !product || !product.available || !validQuantity() || !validPrice())
+    if (commerceDisabled || (action === "buy" && checkoutDisabled()) || pending || !product || !product.available
+      || (repository.isLiveCatalog && (!cart || !product.cartAvailable)) || !validQuantity() || !validPrice())
     {
       return;
     }
@@ -433,7 +486,29 @@
       {
         cart = await repository.add(product, variant.id, Number(quantity));
         updateCartCount();
-        notice(cart.storageWarning || `${quantity} ${variant.unit} ${product.name} ditambahkan ke keranjang contoh.`, false, true);
+        const target = repository.isLiveCatalog ? "keranjang" : "keranjang contoh";
+        notice(cart.storageWarning || `${quantity} ${variant.unit} ${product.name} ditambahkan ke ${target}.`, false, true);
+      }
+      else if (repository.isLiveCatalog)
+      {
+        const requested = Number(quantity);
+        const variantId = product.hasVariants ? variant.id : null;
+        const additional = requested - existingQuantity();
+        if (additional > 0)
+        {
+          cart = await repository.add(product, variant.id, additional);
+          updateCartCount();
+        }
+        const line = cart.items.find((item) => item.productId === product.productId && item.variantId === variantId);
+        if (!line)
+        {
+          throw new Error("Produk belum tersedia untuk checkout. Periksa keranjang Anda.");
+        }
+        sessionStorage.setItem("rylva-checkout-selection-v1", JSON.stringify([{ lineId: line.lineId, quantity: requested }]));
+        const path = "/pages/customer/checkout.html?from=cart";
+        const target = cart.mode === "guest"
+          ? "/pages/auth/customer-login.html?returnTo=" + encodeURIComponent(path) : path;
+        location.assign(target);
       }
       else
       {
@@ -460,7 +535,7 @@
     }
     catch (error)
     {
-      if (error.code === "conflict")
+      if (["conflict", "csrf", "uncertain"].includes(error.code))
       {
         try
         {
@@ -544,7 +619,7 @@
         "empty", Boolean(sourceServices.length));
       return;
     }
-    const partial = services.length < sourceServices.length;
+    const partial = response.partial || services.length < sourceServices.length;
     const result = document.getElementById("product-shipping-result");
     result.hidden = false;
     result.dataset.state = partial ? "partial" : "success";
@@ -557,6 +632,7 @@
           <p>Ke kode pos ${escapeHtml(requested.postcode)}, untuk ${requested.quantity} ${escapeHtml(variant.unit)}.</p>
         </div>
         ${response.preview ? '<span class="product-shipping-preview">Tarif contoh</span>' : ""}
+        ${response.expired ? '<span class="product-shipping-preview">Tarif terakhir · kuota habis</span>' : ""}
       </div>
       <ul class="product-shipping-services" aria-label="Layanan dan estimasi biaya pengiriman">
         ${services.map((service) => `
@@ -576,6 +652,10 @@
 
   async function checkShipping()
   {
+    if (shippingDisabled() || (!repository.isLiveCatalog && commerceDisabled))
+    {
+      return;
+    }
     const input = document.getElementById("product-postcode");
     const button = document.querySelector("#product-shipping button[type='submit']");
     if (button.disabled)
@@ -599,7 +679,8 @@
       return;
     }
     const version = ++quoteVersion;
-    const requested = { postcode, productId: product.productId, variantId: variant.id, quantity: Number(quantity) };
+    const requested = { postcode, productId: product.productId, variantId: variant.id, quantity: Number(quantity),
+      weightGrams: Number(quantity) * variant.weightGrams, couriers: product.shippingCouriers };
     shippingQuoteContext = requested;
     button.disabled = true;
     button.textContent = "Memeriksa…";
@@ -900,7 +981,8 @@
   window.addEventListener("online", () => notice("Koneksi kembali. Anda dapat mencoba tindakan sebelumnya lagi."));
   window.addEventListener("storage", async (event) =>
   {
-    if (event.key === window.RylvaCartPreviewRepository.guestKey && !repository.workbench && product)
+    const guestKey = repository.guestKey || window.RylvaCartPreviewRepository.guestKey;
+    if (event.key === guestKey && !pending && !repository.workbench && product)
     {
       try
       {

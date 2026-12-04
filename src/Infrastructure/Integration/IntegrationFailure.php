@@ -11,7 +11,8 @@ final class IntegrationFailure extends RuntimeException
     public readonly string $errorCode,
     string $message,
     public readonly bool $retryable = false,
-    public readonly ?int $retryAfterSeconds = null
+    public readonly ?int $retryAfterSeconds = null,
+    public readonly ?int $providerHttpStatus = null
   )
   {
     parent::__construct($message);

@@ -86,7 +86,7 @@ function catalogProduct(values)
     handling: "durable",
     brand: "",
     description: "Deskripsi ilustrasi untuk meninjau pengelolaan katalog.",
-    care: "Isi petunjuk perawatan atau penggunaan dari data produk yang telah diverifikasi.",
+    care: "",
     shippingNote: "Pengemasan dan layanan mengikuti jenis penanganan.",
     attributes: [],
     stockMode: "independent",

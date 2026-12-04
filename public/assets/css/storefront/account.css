@@ -1,6 +1,45 @@
 /* Hallmark · shape: app screen · theme: RylVa Green incumbent · genre: modern-minimal
  * Screen: customer identity rows, account navigation and address book · states: full, loading, empty, error
  */
+.account-change-summary
+{
+  display: grid;
+  gap: var(--space-md);
+  margin-block: var(--space-lg);
+}
+
+.account-change-summary > div
+{
+  display: grid;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--primary-light);
+}
+
+.account-change-summary dt
+{
+  font-weight: 600;
+}
+
+.account-change-summary dd
+{
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-process
+{
+  display: grid;
+  gap: var(--space-sm);
+  padding-inline-start: var(--space-lg);
+  margin-block: var(--space-lg);
+}
+
+.account-process [aria-current="step"]
+{
+  font-weight: 600;
+}
+
 .account-page .payment-main
 {
   width: min(calc(100% - var(--payment-gutter) * 2), 1240px);
@@ -258,7 +297,7 @@
 {
   display: grid;
   grid-template-columns: 105px minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: var(--space-sm);
   padding-block: var(--space-sm);
 }
@@ -574,6 +613,13 @@
 {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.account-session strong
+{
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 .account-session-current

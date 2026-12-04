@@ -96,6 +96,7 @@ const server = http.createServer((request, response) =>
     "/__preview/cart": "cart-states.html",
     "/__preview/checkout": "checkout-states.html",
     "/__preview/customer-auth": "customer-auth-states.html",
+    "/__preview/access-catalog": "access-catalog-flows.html",
     "/__preview/catalog": "catalog-states.html",
     "/__preview/product-detail": "product-detail-states.html",
     "/__preview/homepage": "homepage-states.html",

@@ -329,6 +329,16 @@
   color: var(--storefront-promo);
 }
 
+@media (min-width: 1200px)
+{
+  .storefront-category-links
+  {
+    justify-content: space-between;
+    gap: clamp(12px, 1.6vw, 32px);
+    padding-inline: clamp(0px, calc(20vw - 288px), 96px) 0;
+  }
+}
+
 .storefront-hot
 {
   padding: 4px;

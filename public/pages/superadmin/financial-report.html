@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+  <link rel="stylesheet" href="../../assets/css/shared/staff-session.css">
+  <script src="../../assets/js/shared/backend-client.js" defer></script>
+  <script src="../../assets/js/shared/staff-session.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F3F5EF">
-  <title>Laporan Keuangan | RylVa Green</title>
-  
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-  
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
   <script src="../../assets/js/shared/admin-controls.js" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -39,8 +39,16 @@
       }
     };
   </script>
-  
   <style>
+    html[data-backend-enabled="true"] #finance-report-content
+    {
+      display: none;
+    }
+
+    html[data-backend-enabled="true"] #finance-report-content[data-ready="true"]
+    {
+      display: grid;
+    }
     :root { color-scheme: light; }
     html { scroll-behavior: smooth; }
     body { font-family: Poppins, sans-serif; }
@@ -49,9 +57,28 @@
     .nav-item { color: #526855; }
     .nav-item:hover { background: #E7F0E4; color: #0F2A1D; }
     .nav-item[aria-current="page"] { background: #DFEBDD; color: #0F2A1D; font-weight: 600; }
+    #sidebar-nav .nav-item > .icon
+    {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    #sidebar .staff-brand-symbol
+    {
+      display: none;
+    }
+    #sidebar .staff-brand-full,
+    #sidebar .staff-brand-symbol
+    {
+      object-fit: contain;
+    }
     .order-row { border-bottom: 1px solid #EFF1EC; }
     .order-row:last-child { border-bottom: 0; }
-    
     .status-badge { 
       display: inline-flex; 
       align-items: center; 
@@ -67,7 +94,6 @@
     .status-warning { background: #FFF3EB; color: #9A431F; border: 1px solid #DDAF95; }
     .status-info { background: #EAF2F3; color: #28525F; }
     .status-error { background: #F9E8DF; color: #7B351F; border: 1px solid #B66746; }
-    
     @media (min-width: 1024px) {
       #sidebar.sidebar-collapsed { width: 5rem; }
       .sidebar-collapsed .sidebar-label, 
@@ -79,8 +105,15 @@
       .sidebar-collapsed .profile-avatar { flex: none; }
       .sidebar-collapsed #collapse-icon { transform: rotate(180deg); }
       .sidebar-collapsed .workspace-card { justify-content: center; padding-left: 0; padding-right: 0; }
+      #sidebar.sidebar-collapsed .staff-brand-full
+      {
+        display: none;
+      }
+      #sidebar.sidebar-collapsed .staff-brand-symbol
+      {
+        display: block;
+      }
     }
-    
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { 
         scroll-behavior: auto !important; 
@@ -89,6 +122,27 @@
       }
     }
   </style>
+  <title>Laporan Keuangan | RylVa Green</title>
+  <meta name="description" content="Halaman Laporan Keuangan | RylVa Green.">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="canonical" href="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fsuperadmin%2Ffinancial-report.html">
+  <meta property="og:title" content="Laporan Keuangan | RylVa Green">
+  <meta property="og:description" content="Halaman Laporan Keuangan | RylVa Green.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fsuperadmin%2Ffinancial-report.html">
+  <meta property="og:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:site_name" content="RylVa Green">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image:secure_url" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Laporan Keuangan | RylVa Green">
+  <meta name="twitter:description" content="Halaman Laporan Keuangan | RylVa Green.">
+  <meta name="twitter:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta name="twitter:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
 </head>
 <body class="min-h-screen bg-background text-primary-dark antialiased">
   
@@ -118,7 +172,7 @@
   <a href="#laporan-keuangan" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-primary-dark focus:outline focus:outline-2 focus:outline-primary">Lewati navigasi</a>
   <div id="mobile-backdrop" class="fixed inset-0 z-30 hidden bg-primary-dark/35 lg:hidden" aria-hidden="true"></div>
   
-  <div class="min-h-screen lg:flex">
+  <div class="app-shell min-h-screen lg:flex">
     
     <!-- Sidebar -->
     <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-[#E5EAE2] bg-sidebar text-primary-dark transition-[width,transform] duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0" aria-label="Navigasi utama">
@@ -236,8 +290,8 @@
             Ruang kerja <span class="mx-2 text-neutral-soft" aria-hidden="true">/</span> <strong class="font-semibold text-primary-dark">Laporan Keuangan</strong>
           </p>
         </div>
-        <div class="flex items-center gap-3">
-          <span class="hidden text-[12px] font-medium text-muted-ink sm:inline">SuperAdmin · Gudang Pusat</span>
+        <div class="topbar-account flex items-center gap-3">
+          <span id="preview-role" class="hidden text-[12px] font-medium text-muted-ink sm:inline">SuperAdmin · Gudang Pusat</span>
           <span class="grid h-9 w-9 place-items-center rounded-full bg-[#DECBB4] text-xs font-semibold text-primary-dark" aria-label="SuperAdmin RylVa">SA</span>
         </div>
       </header>
@@ -264,11 +318,11 @@
           </div>
         </section>
 
-        <p role="note" class="mt-5 rounded-xl border border-[#DDE6DC] bg-[#EDF2EC] px-4 py-2.5 text-[12px] leading-5 text-primary-dark">
+        <p id="finance-data-note" role="status" class="mt-5 rounded-xl border border-[#DDE6DC] bg-[#EDF2EC] px-4 py-2.5 text-[12px] leading-5 text-primary-dark">
           <strong class="font-semibold">Pratinjau · Data ilustrasi.</strong> Angka berikut adalah contoh desain, bukan laporan atau saldo toko sebenarnya. Pembayaran COD yang masih menunggu tidak dihitung sebagai pembayaran tercatat.
         </p>
 
-        <div class="mt-5 grid items-stretch gap-4 xl:grid-cols-12">
+        <div id="finance-report-content" class="mt-5 grid items-stretch gap-4 xl:grid-cols-12">
           
           <!-- Ringkasan keuangan -->
           <div class="order-2 grid min-w-0 gap-4 sm:grid-cols-2 xl:col-span-6 xl:grid-rows-2" aria-label="Ringkasan keuangan">
@@ -466,7 +520,7 @@
               <h3 class="text-[13px] font-semibold">Alasan refund</h3>
               <div id="refund-reasons" class="mt-3 space-y-3" aria-label="Alasan refund"></div>
               <p class="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-[#E5EBE4] pt-3 text-[12px] text-muted-ink">
-                <span>Rekonsiliasi cocok <strong id="matched-total" class="tabular font-semibold text-primary-dark">Rp 17.850.000</strong></span>
+                <span><span id="matched-label">Rekonsiliasi cocok</span> <strong id="matched-total" class="tabular font-semibold text-primary-dark">Rp 17.850.000</strong></span>
                 <span id="matched-rate">99,2% sudah cocok</span>
               </p>
             </div>
@@ -476,7 +530,7 @@
         
         <footer class="mt-5 flex flex-wrap justify-between gap-2 text-[12px] text-muted-ink">
           <span>RylVa Green · Gudang Pusat</span>
-          <span>Pratinjau SuperAdmin · Data ilustrasi</span>
+          <span id="finance-footer">Pratinjau SuperAdmin · Data ilustrasi</span>
         </footer>
       </main>
     </div>
@@ -534,21 +588,24 @@
     function chart(report)
     {
       const gross = sum(report.weeks);
-      const labels = ['1–7', '8–14', '15–21', '22–28'];
+      const labels = report.weekLabels || ['1–7', '8–14', '15–21', '22–28'];
+      const scale = report.weekLabels ? Math.max(3000, Math.ceil(Math.max(...report.weeks, ...report.priorWeeks) / 3000) * 3000) : 6000000;
       
-      const grid = [0, 2000000, 4000000, 6000000].map(value => {
-        const y = 209 - value / 6000000 * 174;
+      const grid = [0, scale / 3, scale * 2 / 3, scale].map((value) =>
+      {
+        const y = 209 - value / scale * 174;
         return `
           <line x1="54" y1="${y}" x2="710" y2="${y}" stroke="#E5EBE4" stroke-width="1"/>
-          <text x="45" y="${y + 4}" text-anchor="end" fill="#5B6B5D" font-size="11">${value / 1000000} jt</text>
+          <text x="45" y="${y + 4}" text-anchor="end" fill="#5B6B5D" font-size="11">${value >= 1000000 ? decimal(value / 1000000) + " jt" : Math.round(value / 1000) + " rb"}</text>
         `;
       }).join('');
       
-      const bars = report.weeks.map((value, index) => {
+      const bars = report.weeks.map((value, index) =>
+      {
         const x = 100 + index * 152;
         const prior = report.priorWeeks[index];
-        const py = 209 - prior / 6000000 * 174;
-        const cy = 209 - value / 6000000 * 174;
+        const py = 209 - prior / scale * 174;
+        const cy = 209 - value / scale * 174;
         
         return `
           <rect x="${x}" y="${py}" width="30" height="${209 - py}" rx="4" fill="#CBD5CD">
@@ -575,7 +632,7 @@
 
     function renderMix(report, gross)
     {
-      const share = (report.online / gross) * 100;
+      const share = gross ? (report.online / gross) * 100 : 0;
       const circumference = 2 * Math.PI * 58;
       const arc = circumference * (share / 100);
       
@@ -598,23 +655,27 @@
       const prior = sum(report.priorWeeks);
       const refunds = sum(report.refunds);
       const afterRefund = gross - refunds;
-      const matched = gross - report.unmatched;
-      const delta = ((gross - prior) / prior) * 100;
-      const matchedRate = (matched / gross) * 100;
+      const matched = report.reviewCount === undefined ? gross - report.unmatched : gross;
+      const delta = prior ? ((gross - prior) / prior) * 100 : 0;
+      const matchedRate = gross ? (matched / gross) * 100 : 0;
+      const percent = (amount, total) => total ? decimal(amount * 100 / total) + '%' : '0%';
       const isPositive = delta >= 0;
 
       console.assert(gross === report.online + report.codPaid, 'Komposisi pembayaran harus cocok.');
       console.assert(refunds === sum(report.reasons.map(item => item[1])), 'Alasan refund harus cocok.');
-      console.assert(gross === matched + report.unmatched, 'Rekonsiliasi harus cocok.');
+      if (report.reviewCount === undefined)
+      {
+        console.assert(gross === matched + report.unmatched, 'Rekonsiliasi harus cocok.');
+      }
 
       setText('headline-finding', 'Pembayaran tercatat ' + (isPositive ? 'naik ' : 'turun ') + rupiah(Math.abs(gross - prior)) + ' dibanding 28 hari sebelumnya; ' + rupiah(report.unmatched) + ' masih perlu rekonsiliasi.');
-      setText('revenue-subtitle', '1–28 ' + report.shortMonth + ' 2026 dibanding 1–28 ' + report.previous + ' 2026.');
+      setText('revenue-subtitle', report.periodLabel || '1–28 ' + report.shortMonth + ' 2026 dibanding 1–28 ' + report.previous + ' 2026.');
       setText('legend-current', report.month);
       setText('legend-previous', report.previous);
 
       // Card 1
       setText('gross-total', rupiah(gross));
-      setText('gross-change', decimal(Math.abs(delta)) + '%');
+      setText('gross-change', prior ? decimal(Math.abs(delta)) + '%' : '—');
       setText('gross-label', 'vs ' + report.previous);
       
       const badgeElement = document.getElementById('gross-badge');
@@ -636,7 +697,7 @@
 
       // Card 3
       setText('refund-total', rupiah(refunds));
-      setText('refund-share', decimal((refunds / gross) * 100) + '%');
+      setText('refund-share', percent(refunds, gross));
 
       // Card 4
       setText('unmatched-total', rupiah(report.unmatched));
@@ -644,26 +705,30 @@
 
       // Bottom sections
       setText('matched-total', rupiah(matched));
-      setText('matched-rate', decimal(matchedRate) + '% sudah cocok');
+      setText('matched-label', report.reviewCount === undefined ? 'Rekonsiliasi cocok' : 'Dana terverifikasi');
+      setText('matched-rate', report.reviewCount === undefined ? decimal(matchedRate) + '% sudah cocok' : report.reviewCount + ' kasus terbuka');
       setText('online-total', rupiah(report.online));
       setText('cod-total', rupiah(report.codPaid));
-      setText('online-share', decimal((report.online / gross) * 100) + '%');
-      setText('cod-share', decimal((report.codPaid / gross) * 100) + '%');
-      setText('mix-period', '1–28 ' + report.shortMonth + ' 2026');
+      setText('online-share', percent(report.online, gross));
+      setText('cod-share', percent(report.codPaid, gross));
+      setText('mix-period', report.month || '1–28 ' + report.shortMonth + ' 2026');
       setText('pending-cod', 'COD menunggu ' + rupiah(report.codPending) + ' · tidak termasuk total pembayaran tercatat.');
       
       renderMix(report, gross);
       
-      setText('chart-note', 'Pekan 22–28 ' + report.shortMonth + ' mencatat ' + rupiah(report.weeks[3]) + ', terendah dalam periode ini.');
+
       
       const strongestIndex = report.weeks.indexOf(Math.max(...report.weeks));
       const weakestIndex = report.weeks.indexOf(Math.min(...report.weeks));
-      const weekRanges = ['1–7', '8–14', '15–21', '22–28'];
+      const weekRanges = report.weekLabels || ['1–7', '8–14', '15–21', '22–28'];
       
       setText('strongest-value', rupiah(report.weeks[strongestIndex]));
       setText('strongest-label', weekRanges[strongestIndex] + ' ' + report.shortMonth);
       setText('weakest-value', rupiah(report.weeks[weakestIndex]));
       setText('weakest-label', weekRanges[weakestIndex] + ' ' + report.shortMonth);
+      setText('chart-note', gross
+        ? 'Pekan ' + weekRanges[weakestIndex] + ' ' + report.shortMonth + ' mencatat ' + rupiah(report.weeks[weakestIndex]) + '.'
+        : 'Belum ada pembayaran terverifikasi pada periode ini.');
       
       document.getElementById('refund-reasons').innerHTML = report.reasons.map(([label, value]) => `
         <div>
@@ -679,7 +744,7 @@
       
       chart(report);
       
-      const ranges = ['1–7', '8–14', '15–21', '22–28'];
+      const ranges = weekRanges;
       
       document.getElementById('weekly-rows').innerHTML = report.weeks.map((amount, index) => `
         <tr class="border-b border-[#EDF0EA]">
@@ -730,7 +795,7 @@
     
     select.addEventListener('change', function ()
     {
-      render(select.value);
+      loadReport();
       const url = new URL(window.location.href);
       
       if (select.value === 'oct')
@@ -745,7 +810,96 @@
       window.history.replaceState(null, '', url);
     });
     
-    render(select.value);
+    let reportRequest = 0;
+    const live = document.documentElement.dataset.backendEnabled === 'true';
+    const displayDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const dateLabel = (iso) => displayDate.format(new Date(iso + 'T00:00:00Z'));
+    const rangeLabel = (start, end) => dateLabel(start) + '–' + dateLabel(end);
+    const reasonNames = {
+      BATAL_SIAP_DIPROSES: 'Pembatalan sebelum disiapkan',
+      BATAL_DISETUJUI: 'Pembatalan disetujui',
+      BATAL_TOKO: 'Pembatalan oleh toko',
+      PH_PENUH: 'Penanganan pesanan penuh',
+      PH_SEBAGIAN: 'Penanganan pesanan sebagian',
+      PH_TIMEOUT: 'Batas waktu penanganan',
+      PEMBAYARAN_GANDA: 'Pembayaran ganda',
+      KELEBIHAN_BAYAR: 'Kelebihan bayar',
+      HILANG_RUSAK: 'Hilang atau rusak',
+      KOMPLAIN: 'Komplain',
+      RETUR_LAYAK: 'Retur',
+      PEMBAYARAN_TERLAMBAT: 'Pembayaran terlambat'
+    };
+
+    async function loadReport()
+    {
+      if (!live)
+      {
+        render(select.value);
+        return;
+      }
+      const version = ++reportRequest;
+      const period = select.value;
+      const section = document.getElementById('finance-report-content');
+      const note = document.getElementById('finance-data-note');
+      section.dataset.ready = 'false';
+      setText('headline-finding', 'Pembayaran, refund, dan rekonsiliasi dalam rupiah.');
+      note.textContent = 'Memuat laporan keuangan…';
+      try
+      {
+        const data = await window.RylvaBackend.request('/api/superadmin/financial-report?period=' + (period === 'sep' ? 'previous' : 'current'));
+        if (version !== reportRequest)
+        {
+          return;
+        }
+        const month = rangeLabel(data.start, data.end);
+        const previous = rangeLabel(data.previousStart, data.previousEnd);
+        reports[period] = {
+          month, previous, shortMonth: '', periodLabel: month + ' dibanding ' + previous + ' · WIB',
+          weekLabels: data.weeks.map((week) => rangeLabel(week.start, week.end)),
+          weeks: data.weeks.map((week) => week.paid),
+          priorWeeks: data.weeks.map((week) => week.previous),
+          refunds: data.weeks.map((week) => week.refund),
+          online: sum(data.weeks.map((week) => week.online)),
+          codPaid: sum(data.weeks.map((week) => week.codPaid)),
+          codPending: data.codPending,
+          reasons: Object.entries(data.refundReasons).map(([key, amount]) => [reasonNames[key] || 'Refund', amount]),
+          unmatched: data.review.difference,
+          caseId: data.review.count + ' kasus terbuka',
+          reviewCount: data.review.count
+        };
+        render(period);
+        if (!Object.keys(data.refundReasons).length)
+        {
+          setText('refund-reasons', 'Belum ada refund selesai pada periode ini.');
+        }
+        note.textContent = 'Posisi COD dan antrean rekonsiliasi dihitung saat laporan dimuat.';
+        section.dataset.ready = 'true';
+      }
+      catch (error)
+      {
+        if (version === reportRequest)
+        {
+          note.textContent = error.message;
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'ml-3 underline';
+          retry.textContent = 'Muat ulang';
+          retry.addEventListener('click', loadReport);
+          note.append(' ', retry);
+        }
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () =>
+    {
+      if (live)
+      {
+        select.options[0].textContent = '28 hari terakhir';
+        select.options[1].textContent = '28 hari sebelumnya';
+        setText('finance-footer', 'Khusus SuperAdmin');
+      }
+      loadReport();
+    });
 
     // Sidebar & Mobile Menu Logic
     const sidebar = document.getElementById('sidebar');

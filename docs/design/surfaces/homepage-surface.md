@@ -1,5 +1,17 @@
 # Homepage · Home page rev
 
+1 Desember 2026, koreksi review pemilik: delapan ilustrasi/nama kategori dan
+menu lengkap dipertahankan. Kelompok menu menuju filter domain DB; kelompok
+kosong tetap bisa dibuka. Wishlist guest dan ikon keranjang tetap terlihat.
+Badge stok berada di sudut bawah foto; judul tidak berbagi kolom dengan badge.
+Admin lokal yang menyimpan DB memakai port 4186, bukan prototipe 4178.
+
+1 Desember 2026: mode aktif memakai koleksi DB dan tautan kategori aktual.
+Harga promo statis disembunyikan, judul tidak mengklaim tren mingguan, dan
+filter rekomendasi dari klaim contoh disembunyikan. Foto banner/kategori tetap
+ilustrasi; foto/harga produk mengikuti sumber DB. Desain dan hero existing
+dipertahankan. [Cakupan](../../coverage/public-catalog-m2-2026-12-01.md).
+
 Jenis: toko botani (place), halaman publik untuk menjelajah dan mulai belanja.
 Mode Impeccable: Persuade. Stack HTML/CSS/JavaScript native yang sudah ada.
 Sumber visual: Figma LcUKB3k9C38G0g6KWo5zIU, Home page rev 466:386,
@@ -133,6 +145,11 @@ grid dua kolom menyediakan ruang untuk nama dan badge tanpa menyisakan satu
 kartu sendirian pada baris berikutnya. Ponsel memakai nama
 17px/bold dengan maksimal dua baris dan label detail lengkap untuk aksesibilitas.
 Badge stok ponsel berada di pojok kanan atas foto; diskon tetap di kiri atas.
+
+Koreksi UAT 27 November 2026: hapus offset tetap 96px yang menurunkan badge
+stok ke tengah foto; badge ponsel memakai inset 6px dari bingkai foto. Header
+berawal dari keranjang kosong, tanpa dua produk fixture otomatis. Fixture tetap
+tersedia pada workbench lokal eksplisit; keranjang tersimpan pengguna dipertahankan.
 
 Harga utama diperbesar dan ditebalkan. Harga normal ponsel dan satuan / pot
 sebaris, sedangkan angka ekstrem pada workbench menggunakan ukuran adaptif

@@ -1,18 +1,42 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+  <link rel="stylesheet" href="../../assets/css/shared/staff-session.css">
+  <script src="../../assets/js/shared/backend-client.js" defer></script>
+  <script src="../../assets/js/shared/staff-session.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Kelola katalog, varian, harga, dan stok barang dagangan RylVa Green.">
-  <title>Produk & Varian | RylVa Green</title>
   <link rel="stylesheet" href="../../assets/css/staff/orders/orders-queue.css">
   <link rel="stylesheet" href="../../assets/css/staff/orders/order-workflows.css">
   <link rel="stylesheet" href="../../assets/css/staff/catalog/products.css">
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
   <script src="../../assets/js/shared/admin-controls.js" defer></script>
   <script src="../../assets/js/staff/catalog/products-data.js" defer></script>
-  <script src="../../assets/js/staff/catalog/products.js" defer></script>
-  <script src="../../assets/js/staff/catalog/products-editor.js" defer></script>
+  <script src="../../assets/js/shared/catalog-publishing-preview.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/staff/reports/operational-report.css">
+  <link rel="stylesheet" href="../../assets/css/staff/catalog/products-backend.css">
+  <script src="../../assets/js/staff/catalog/products-entry.js" defer></script>
+  <title>Produk &amp; Varian | RylVa Green</title>
+  <meta name="description" content="Kelola katalog, varian, harga, dan stok barang dagangan RylVa Green.">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="canonical" href="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Fproducts.html">
+  <meta property="og:title" content="Produk &amp; Varian | RylVa Green">
+  <meta property="og:description" content="Kelola katalog, varian, harga, dan stok barang dagangan RylVa Green.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Fproducts.html">
+  <meta property="og:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:site_name" content="RylVa Green">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image:secure_url" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Produk &amp; Varian | RylVa Green">
+  <meta name="twitter:description" content="Kelola katalog, varian, harga, dan stok barang dagangan RylVa Green.">
+  <meta name="twitter:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta name="twitter:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbol-library" aria-hidden="true">
@@ -476,6 +500,10 @@
           <label class="product-check">
             <input type="checkbox" id="product-fail-save">
             Simulasikan kegagalan simpan berikutnya
+          </label>
+          <label class="product-check" id="product-conflict-control" hidden>
+            <input type="checkbox" id="product-conflict-save">
+            Simulasikan perubahan produk oleh Admin lain sebelum simpan
           </label>
           <p>Data ilustrasi pada 4 November 2026, 10.20 WIB. Refresh mengembalikan data contoh.</p>
         </details>

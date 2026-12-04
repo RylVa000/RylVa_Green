@@ -5,6 +5,12 @@ window.RylvaHomepageHeader = (() =>
 {
   function init({ readCart, removeItem, onCartChange, openDetail, openSaved, browseCollection = null })
   {
+    const liveCart = window.RylvaCartLiveRepository;
+    if (liveCart && new URLSearchParams(location.search).get("preview") !== "staff-published")
+    {
+      readCart = liveCart.load;
+      removeItem = (lineId) => liveCart.mutate(lineId, null);
+    }
     const backdrop = document.getElementById("home-header-backdrop");
     const wishlistStore = window.RylvaWishlistStore;
     const wishlistTrigger = document.querySelector('header [data-storefront-page="Wishlist"]');
@@ -218,10 +224,13 @@ window.RylvaHomepageHeader = (() =>
       cartBody.innerHTML = items.map((item) => `
         <article class="home-mini-cart-item">
           <div class="home-mini-cart-image">
-            <img src="${escapeHtml(item.image)}" width="72" height="90" alt="${escapeHtml(item.name)}">
+            ${item.image ? `<img src="${escapeHtml(item.image)}" width="72" height="90" alt="${escapeHtml(item.name)}">` : ""}
           </div>
           <div class="home-mini-cart-copy">
-            <button class="home-panel-product-link" type="button" data-header-detail="${escapeHtml(item.productId.replace(/^example-/, ""))}">
+            <button class="home-panel-product-link" type="button"
+              data-header-detail="${escapeHtml(snapshot.live ? item.slug : item.productId.replace(/^example-/, ""))}"
+              data-header-variant="${snapshot.live ? escapeHtml(item.variantId) : ""}"
+              ${snapshot.live && !item.slug ? "disabled" : ""}>
               ${escapeHtml(item.name)}
             </button>
             <p class="home-panel-muted">${escapeHtml(item.variant || "Standar")}</p>
@@ -240,7 +249,7 @@ window.RylvaHomepageHeader = (() =>
       const amount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
       total.innerHTML = `
         <div><span>Total produk (${quantity} unit)</span><strong>${validPrices ? money(amount) : "Periksa harga di keranjang"}</strong></div>
-        <p>Belum termasuk ongkir. Produk dan harga contoh.</p>`;
+        <p>Belum termasuk ongkir.${snapshot.live ? "" : " Produk dan harga contoh."}</p>`;
     }
 
     async function refreshCart()
@@ -460,7 +469,7 @@ window.RylvaHomepageHeader = (() =>
       else if (control.hasAttribute("data-header-detail"))
       {
         close(true);
-        openDetail(control.dataset.headerDetail);
+        openDetail(control.dataset.headerDetail, control.dataset.headerVariant || null);
       }
       else if (control.hasAttribute("data-header-wishlist-retry"))
       {

@@ -77,10 +77,7 @@
   function updateCount(cart)
   {
     const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
-    document.querySelectorAll(".storefront-cart-count").forEach((element) =>
-    {
-      element.textContent = count;
-    });
+    window.RylvaStorefrontCartBadge.update(count);
   }
 
   function dirty()

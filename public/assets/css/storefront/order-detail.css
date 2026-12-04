@@ -425,7 +425,7 @@
   top: 5px;
   left: 4px;
   border-radius: 50%;
-  background: var(--primary-light);
+  background: var(--text-secondary);
 }
 
 .tracking-point::after
@@ -435,7 +435,7 @@
   top: 23px;
   bottom: 0;
   left: 9px;
-  border-left: 1px dashed var(--neutral-soft);
+  border-left: 1px dashed var(--product-card-background);
 }
 
 .tracking-timeline li:last-child .tracking-point::after
@@ -688,7 +688,7 @@
 {
   position: relative;
   padding: 0 0 var(--space-lg) var(--payment-space-28);
-  border-left: 1px solid var(--primary-light);
+  border-left: 1px solid var(--product-card-background);
   margin-left: var(--space-xs);
 }
 
@@ -707,7 +707,18 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.detail-timeline li[aria-current="step"]::before
+{
   background: var(--primary);
+  outline: 2px solid var(--neutral-soft);
+}
+
+.detail-timeline li[aria-current="step"] h3
+{
+  color: var(--primary);
 }
 
 .detail-timeline p

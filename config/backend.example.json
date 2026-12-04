@@ -1,0 +1,20 @@
+{
+  "enabled": false,
+  "policyVersion": "",
+  "loginIpFailureLimit": 20,
+  "appKey": "",
+  "sessionSecret": "",
+  "smtp": {
+    "host": "",
+    "port": 587,
+    "username": "",
+    "password": "",
+    "fromAddress": "",
+    "encryption": "tls"
+  },
+  "captcha": {
+    "provider": "turnstile",
+    "siteKey": "",
+    "secretKey": ""
+  }
+}

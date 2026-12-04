@@ -85,7 +85,10 @@ async function verifyCustomerAuth()
 
   async function send()
   {
-    await page.click("#auth-submit");
+    if (!await page.$("#auth-code"))
+    {
+      await page.click("#auth-submit");
+    }
     await page.waitForFunction(() => document.getElementById("customer-auth-root").getAttribute("aria-busy") === "false");
   }
 
@@ -110,14 +113,41 @@ async function verifyCustomerAuth()
       await open(view, "normal", width, height);
       await capture(view + "-desktop.png");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, view + " desktop overflow");
-      const actionStyle = await page.$eval("#auth-submit", (element) =>
+      const actionStyle = await page.$eval(view === "verify" ? "#auth-resend" : "#auth-submit", (element) =>
       {
         const style = getComputedStyle(element);
         return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) };
       });
-      assert.ok(actionStyle.size >= 18 && actionStyle.weight >= 600, view + " primary action hierarchy");
+      assert.ok(actionStyle.size >= (view === "verify" ? 16 : 18) && actionStyle.weight >= 600, view + " action hierarchy");
+      const passwordFields = await page.$$eval('input[type="password"]', (elements) => elements.map((element) => element.id));
+      for (const inputId of passwordFields)
+      {
+        const toggle = '[data-auth-action="password"][data-input="' + inputId + '"]';
+        assert.equal(await page.$eval(toggle + ' [data-password-icon="hidden"]', (element) => getComputedStyle(element).display !== "none"), true);
+        await page.click(toggle);
+        assert.equal(await page.$eval("#" + inputId, (element) => element.type), "text");
+        assert.equal(await page.$eval(toggle + ' [data-password-icon="visible"]', (element) => getComputedStyle(element).display !== "none"), true);
+        assert.equal(await page.$eval(toggle, (element) => element.getAttribute("aria-pressed")), "true");
+        await page.click(toggle);
+        assert.equal(await page.$eval("#" + inputId, (element) => element.type), "password");
+        assert.equal(await page.$eval(toggle + ' [data-password-icon="hidden"]', (element) => getComputedStyle(element).display !== "none"), true);
+        assert.equal(await page.$eval(toggle, (element) => element.getAttribute("aria-pressed")), "false");
+      }
       if (["login", "register"].includes(view))
       {
+        const googleIcon = await page.$eval(".auth-google img", (element) =>
+        {
+          const style = getComputedStyle(element);
+          const box = element.getBoundingClientRect();
+          return { source: element.getAttribute("src"), width: box.width, height: box.height,
+            objectFit: style.objectFit, naturalWidth: element.naturalWidth, naturalHeight: element.naturalHeight };
+        });
+        assert.ok(googleIcon.source.endsWith("/google-g.png"));
+        assert.equal(googleIcon.objectFit, "contain");
+        assert.equal(googleIcon.width, 24);
+        assert.equal(googleIcon.height, 24);
+        assert.equal(googleIcon.naturalWidth, 200);
+        assert.equal(googleIcon.naturalHeight, 204);
         const contrasts = await page.$eval(".auth-input-wrap input", (element) =>
         {
           function channels(color)
@@ -154,6 +184,7 @@ async function verifyCustomerAuth()
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, view + " mobile overflow");
     }
     checks.push("Five rendered desktop/mobile views without horizontal overflow");
+    checks.push("Each password and confirmation field toggles its crossed/open eye icon and accessible state independently");
 
     for (const width of [320, 768, 1024])
     {
@@ -204,7 +235,7 @@ async function verifyCustomerAuth()
     assert.equal(await page.$eval("#auth-email", (input) => input.value), credentials.email);
     await send();
     await page.waitForSelector("#auth-code");
-    assert.match(await page.$eval("#auth-notice", (element) => element.textContent), /Jika email belum terdaftar/);
+    assert.equal(await page.$eval("#auth-notice", (element) => element.hidden), true);
     const storage = await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }));
     assert.equal(storage.includes(credentials.password), false);
     assert.equal(storage.includes(credentials.email), false);
@@ -219,17 +250,18 @@ async function verifyCustomerAuth()
     await open("verify");
     for (let attempt = 0; attempt < 5; attempt++)
     {
+      await fill({ code: "" });
       await fill({ code: "000000" });
       await send();
     }
-    assert.equal(await page.$eval("#auth-submit", (element) => element.disabled), true);
+    assert.equal(await page.$eval("#auth-code", (element) => element.readOnly), true);
     assert.match(await page.$eval("#auth-code-expiry", (element) => element.textContent), /tidak dapat digunakan/);
     await advance(61000);
     await page.click("#auth-resend");
     await page.waitForFunction(() => !document.getElementById("customer-auth-root").getAttribute("aria-busy").includes("true"));
     await fill({ code: "123456" });
     await send();
-    assert.match(await page.$eval("#auth-notice", (element) => element.textContent), /tidak cocok/);
+    assert.match(await page.$eval("#auth-code-error", (element) => element.textContent), /tidak cocok/);
     await fill({ code: "123457" });
     await send();
     assert.match(await page.$eval("#auth-title", (element) => element.textContent), /Selesai/);
@@ -239,7 +271,7 @@ async function verifyCustomerAuth()
     await page.click("#auth-resend");
     await page.waitForFunction(() => !document.getElementById("auth-notice").hidden);
     assert.match(await page.$eval("#auth-notice", (element) => element.textContent), /Batas pengiriman/);
-    assert.equal(await page.$eval("#auth-submit", (element) => element.disabled), false);
+    assert.equal(await page.$eval("#auth-code", (element) => element.readOnly), false);
     await fill({ code: "123456" });
     await send();
     checks.push("Hourly resend limit preserves ability to verify a valid code");
@@ -270,7 +302,17 @@ async function verifyCustomerAuth()
       }
       else if (["verifyExpired", "verifyLocked"].includes(state))
       {
-        assert.equal(await page.$eval("#auth-submit", (element) => element.disabled), true, state);
+        assert.equal(await page.$eval("#auth-code", (element) => element.readOnly), true, state);
+      }
+      else if (state === "emailNotRegistered")
+      {
+        await fill({ email: credentials.email });
+        await send();
+        assert.equal(await page.$eval("#auth-title", (element) => element.textContent), "Email Belum Terdaftar");
+        assert.equal(await page.$(".auth-result-check"), null);
+        await capture("email-not-registered.png");
+        await page.click('[data-auth-action="edit-email"]');
+        assert.equal(await page.$eval("#auth-email", (element) => element.value), credentials.email);
       }
       else if (["invalidCredentials", "unverified", "suspended", "captchaRequired", "rateLimited", "serviceError", "maintenance"].includes(state))
       {
@@ -302,7 +344,8 @@ async function verifyCustomerAuth()
         }
         else
         {
-          assert.equal(await page.$eval("#auth-notice", (element) => element.hidden), false, state);
+          assert.equal(await page.evaluate(() => !document.getElementById("auth-notice").hidden
+            || [...document.querySelectorAll(".auth-field-error")].some((element) => !element.hidden)), true, state);
           assert.equal(await page.$eval("#auth-password", (input) => input.value), credentials.password);
           if (state === "csrfExpired")
           {

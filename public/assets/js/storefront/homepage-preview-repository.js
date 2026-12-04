@@ -10,6 +10,7 @@ window.RylvaHomepagePreviewRepository = (() =>
     "maintenance", "unavailable", "invalidPrice", "brokenImage", "longContent", "addError", "conflict", "rateLimited"];
   const scenario = workbench && scenarios.includes(query.get("state")) ? query.get("state") : "normal";
   const cartRepository = window.RylvaCartPreviewRepository;
+  const catalogPreview = window.RylvaCatalogPublishingPreview;
   let cart = null;
   let recovered = false;
   let faultUsed = false;
@@ -38,6 +39,26 @@ window.RylvaHomepagePreviewRepository = (() =>
     {
       products = products.map((product) => product.slug === "sirih-gading"
         ? { ...product, image: "/assets/images/catalog/sirih-gading.png" } : product);
+      if (catalogPreview?.enabled && !workbench)
+      {
+        const saved = await catalogPreview.readCatalog();
+        const localProducts = (saved?.products || []).map((product) =>
+        {
+          const variant = product.variants.find((item) => item.stock > 0) || product.variants[0];
+          const availableStock = variant.stock;
+          return {
+            slug: product.slug, productId: product.productId, variantId: variant.id,
+            name: product.name, sku: product.sku, description: product.description, categories: product.categories,
+            image: catalogPreview.imageUrl(product.gallery[0]),
+            price: variant.price, basePrice: variant.basePrice, unit: variant.unit,
+            available: true, availableStock,
+            stockLabel: availableStock > 0 && availableStock <= 5 ? "Hampir Habis" : "",
+            stockTone: availableStock > 0 && availableStock <= 5 ? "low" : "available",
+            purchasable: false, wishlistAvailable: false
+          };
+        });
+        products.push(...localProducts);
+      }
     }
     if (scenario === "empty")
     {

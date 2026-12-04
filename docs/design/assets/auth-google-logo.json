@@ -1,0 +1,12 @@
+{
+  "asset": "public/assets/images/auth/google-g.png",
+  "source": "https://developers.google.com/static/identity/images/g-logo.png",
+  "guidelines": "https://developers.google.com/identity/branding-guidelines",
+  "retrievedOn": "2026-11-22",
+  "sha256": "d1ce9c2af0b10a7333abc99bc706f9a6a199e5b65bf3e3009624f076b8638e6a",
+  "intrinsicWidth": 200,
+  "intrinsicHeight": 204,
+  "transparentCornerVerified": true,
+  "modifications": "None. Original official PNG; CSS object-fit contain preserves its aspect ratio within 24 by 24 pixels.",
+  "usage": "Shared login and registration Google action on a uniform white button. Existing provider availability behavior is retained."
+}

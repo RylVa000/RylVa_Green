@@ -14,6 +14,8 @@ final class Kernel
   public function handle(Request $request): Response
   {
     $requestId = bin2hex(random_bytes(8));
+    $request = new Request($request->method, $request->path, $request->query,
+      [...$request->headers, 'x-request-id' => $requestId], $request->body);
     try
     {
       $response = $this->dispatch($request, $requestId);
@@ -21,8 +23,12 @@ final class Kernel
     catch (HttpException $error)
     {
       $response = $this->errors->respond(
-        $error->status, $error->errorCode, $error->getMessage(), $requestId, $request->prefersJson()
+        $error->status, $error->errorCode, $error->getMessage(), $requestId, $request->prefersJson(), $error->details
       );
+      foreach ($error->headers as $name => $value)
+      {
+        $response = $response->withHeader($name, $value);
+      }
     }
     catch (Throwable $error)
     {

@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    return;
+  }
   const registry = window.RylvaStorefrontCategories;
   const parameters = new URLSearchParams(location.search);
   const requested = [...new Set(parameters.getAll("category"))];
@@ -37,7 +41,8 @@
   document.querySelector('meta[name="description"]').content = category.description;
   document.querySelector('meta[property="og:title"]').content = document.title;
   document.querySelector('meta[property="og:description"]').content = category.description;
-  document.querySelector('meta[property="og:image"]').content = category.image;
+  document.querySelector('meta[name="twitter:title"]').content = document.title;
+  document.querySelector('meta[name="twitter:description"]').content = category.description;
   image.addEventListener("error", () => image.hidden = true);
   image.src = category.image;
   image.hidden = false;

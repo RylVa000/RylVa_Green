@@ -176,6 +176,37 @@ select:focus-visible
   gap: var(--space-sm);
 }
 
+.staff-brand-full
+{
+  display: block;
+  max-width: 100%;
+  width: 161px;
+  height: 60px;
+  object-fit: contain;
+}
+
+.brand-lockup[data-rylva-brand]
+{
+  min-width: 0;
+  flex: 1;
+}
+
+.staff-brand-symbol
+{
+  display: none;
+  object-fit: contain;
+}
+
+.sidebar-collapsed .staff-brand-full
+{
+  display: none;
+}
+
+.sidebar-collapsed .staff-brand-symbol
+{
+  display: block;
+}
+
 .brand-mark
 {
   color: var(--primary);
@@ -1176,6 +1207,22 @@ select:focus-visible
   font-weight: 500;
 }
 
+.detail-item-product
+{
+  display: flex;
+  min-width: 0;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+
+.detail-item-product img
+{
+  flex: none;
+  border-radius: var(--radius-input);
+  background: var(--color-paper-2);
+  object-fit: cover;
+}
+
 .detail-item-price
 {
   flex: none;
@@ -1306,6 +1353,27 @@ select:focus-visible
   font-weight: 500;
 }
 
+.detail-history-point
+{
+  width: 9px;
+  height: 9px;
+  margin: 6px auto 0;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.detail-history li[aria-current="step"] .detail-history-point
+{
+  background: var(--primary);
+  outline: 2px solid var(--neutral-soft);
+}
+
+.detail-history li[aria-current="step"] strong
+{
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .detail-history time
 {
   color: var(--color-muted);
@@ -1330,6 +1398,60 @@ select:focus-visible
 .prepare-dialog::backdrop
 {
   background: var(--color-overlay);
+}
+
+.fulfillment-dialog form
+{
+  display: grid;
+  gap: var(--space-md);
+}
+
+.fulfillment-dialog h2,
+.fulfillment-dialog form > p
+{
+  margin: 0;
+}
+
+.fulfillment-dialog label:not([hidden])
+{
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.fulfillment-dialog label[data-fulfillment-field="unpacked"]:not([hidden])
+{
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.fulfillment-dialog input:not([type="checkbox"]),
+.fulfillment-dialog textarea
+{
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-input);
+  background: var(--card-background);
+  color: inherit;
+  font: inherit;
+}
+
+.fulfillment-dialog input::file-selector-button
+{
+  margin-inline-end: var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-input);
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fulfillment-dialog #order-fulfillment-error:empty
+{
+  display: none;
 }
 
 .dialog-title-row

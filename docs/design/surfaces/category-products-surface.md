@@ -1,5 +1,11 @@
 # Kategori Produk
 
+Koreksi mode DB, 1 Desember: menu/ilustrasi kategori tidak disembunyikan saat
+belum berisi produk. Menu kelompok memakai enum domain DB (Pupuk dipisahkan
+dari Media Tanam); filter dan direktori memakai definisi kategori aktual.
+Kelompok kosong tidak meminjam hasil kategori lain. Taksonomi fixture di
+bawah tetap menjadi riwayat prototipe.
+
 Jenis bisnis: place, toko tanaman dan florist. Mode: Operate. Ekstensi Katalog
 aktif untuk pengunjung publik; tidak membutuhkan login untuk menjelajah.
 

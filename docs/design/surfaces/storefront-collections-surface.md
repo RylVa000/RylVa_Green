@@ -1,5 +1,11 @@
 # Koleksi Baru, Promo Spesial, Mitra Florist
 
+1 Desember 2026: Koleksi Baru dan Promo Spesial dalam mode aktif membaca DB;
+urutan baru mengikuti waktu pembuatan, promo hanya harga SKU yang sedang
+berdiskon. Filter/daftar berbagi backend katalog. Mitra Florist tetap halaman
+informasi; tidak menjadi alur transaksi baru.
+[Cakupan](../../coverage/public-catalog-m2-2026-12-01.md).
+
 Jenis bisnis: place, toko tanaman. Ekstensi sistem storefront yang dipin.
 Koleksi/promo: mode Operate; Mitra Florist: mode Read. Publik tanpa akun.
 
@@ -9,14 +15,16 @@ Koleksi/promo: mode Operate; Mitra Florist: mode Read. Publik tanpa akun.
 memahami informasi yang perlu disampaikan lalu menghubungi RylVa Green.
 
 **OWN-WORLD:** Poppins dan token hijau/krem existing, shell dan kartu Katalog,
-native filter/sort sheet, tombol pil dan banner informasi berjudul di tengah.
+native filter/sort sheet dan tombol pil. Koreksi pemilik 1 Desember: Koleksi
+Baru/Promo memakai breadcrumb dan judul ringkas dalam kolom katalog, tanpa
+banner hijau tambahan. Banner artikel Mitra tetap mengikuti halaman informasi.
 
 **STORY:** Koleksi/promo: breadcrumb/judul/keterangan, filter dan urutan, hasil,
 produk serta pemulihan. Mitra: breadcrumb/judul, maksud halaman, informasi usaha
 yang dapat disiapkan, cara menghubungi, FAQ, jalur kontak di tengah.
 
-**FIRST VIEWPORT:** Koleksi/promo memakai banner hijau dan awal Katalog existing,
-bukan hero iklan penuh layar. Filter desktop dan dua kartu horizontal per baris
+**FIRST VIEWPORT:** Koleksi/promo memakai heading Katalog existing.
+Filter desktop dan dua kartu horizontal per baris
 pada layar besar; ponsel memakai sheet existing. Mitra mengikuti artikel informasi
 dengan daftar isi desktop dan disclosure mobile, tanpa foto mitra atau logo buatan.
 

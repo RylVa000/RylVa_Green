@@ -2681,6 +2681,10 @@ function closeWorkEditor()
 
 document.addEventListener("click", (event) =>
 {
+  if (liveOrders)
+  {
+    return;
+  }
   const actionButton = event.target.closest("[data-work-action]");
   const tab = event.target.closest("[data-detail-tab]");
   const workspace = event.target.closest("[data-workspace]");
@@ -2871,8 +2875,11 @@ function addPreviewControls()
   document.querySelector(".queue-footer").before(disclosure);
 }
 
-prepareWorkflowData();
-addPreviewControls();
-document.addEventListener("orders:prepared", (event) => workflowMessages.delete(event.detail.orderId));
-document.addEventListener("orders:render", renderWorkflowSurface);
-updateView();
+if (!liveOrders)
+{
+  prepareWorkflowData();
+  addPreviewControls();
+  document.addEventListener("orders:prepared", (event) => workflowMessages.delete(event.detail.orderId));
+  document.addEventListener("orders:render", renderWorkflowSurface);
+  updateView();
+}

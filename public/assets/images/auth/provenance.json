@@ -9,7 +9,27 @@
     "forgot-background.png": "426:254 background artwork",
     "reset-background.png": "431:258 background artwork",
     "eye.svg": "128:217 password visibility icon",
-    "google.png": "83:154 exported Google icon, reused for both Google buttons"
+    "google.png": "83:154 exported Google icon, reused for both Google buttons",
+    "login-garden-hd-v2.png": {
+      "source": "Built-in imagegen edit; generated reconstruction of the decorative garden photograph",
+      "reference": "login-garden.png",
+      "nativeWidth": 1024,
+      "nativeHeight": 1536,
+      "sha256": "99bd8c9c0f4b06c2a75c48819487c46d145e05683a029bf5d3f5e770e31a2b3a",
+      "prompts": "docs/design/assets/auth-garden-hd-prompts-2026-11-27.txt",
+      "generatedOn": "2026-11-27",
+      "use": "Decorative authentication background; original asset retained"
+    },
+    "register-garden-hd-v2.png": {
+      "source": "Built-in imagegen edit; generated reconstruction of the decorative garden photograph",
+      "reference": "register-garden.png",
+      "nativeWidth": 941,
+      "nativeHeight": 1672,
+      "sha256": "c48fd68c1e349018ddb0dc96eda54dd9955c19bb2d446829f94b20b737fcf03c",
+      "prompts": "docs/design/assets/auth-garden-hd-prompts-2026-11-27.txt",
+      "generatedOn": "2026-11-27",
+      "use": "Decorative authentication background; original asset retained"
+    }
   },
   "use": "Decorative artwork and logos only; forms, controls and copy remain native HTML"
 }

@@ -1,0 +1,25 @@
+Permisi Bapak/Ibu, saya sudah melakukan tes hosting RylVa Green pada
+rylvagreen.biz.id. PHP dan ekstensi, cron yang menjalankan PHP, koneksi HTTPS
+provider serta SMTP TLS sudah berhasil; bagian itu tidak perlu diubah.
+
+Mohon bantuannya untuk:
+
+1. Rewrite Nginx agar URL halaman/API yang bukan file fisik diteruskan ke
+   index.php, termasuk handler .html bila ada. Contoh terlampir; mohon
+   pertahankan konfigurasi lain dan jalankan nginx -t sebelum reload.
+
+2. Administrasi audit database. Akun saya tidak boleh sudo dan akun database
+   berryl_rylva_green tidak memiliki GRANT OPTION. Mohon bantu akun/grant dan
+   DEFINER khusus audit sesuai rencana SQL terlampir: writer INSERT-only,
+   verifier read-only dan definer terkunci. Nama/host akun masih usulan untuk
+   ditinjau. Akun aplikasi tidak perlu diberi root/SUPER. Saya akan menyiapkan
+   migrasi terlebih dahulu dalam satu waktu maintenance yang disepakati.
+
+Untuk penguatan audit produksi, mohon informasikan juga apakah kode verifier
+dan jangkar bisa ditempatkan di lingkungan/user yang tidak dapat ditulis PHP
+web. Jika tidak didukung, cukup informasikan batas fasilitasnya; file proyek
+akan saya siapkan.
+
+Upload, instalasi, backup, migrasi biasa, .env, jadwal cron dan pengujian tetap
+saya tangani sendiri. Mohon persetujuan jadwal bantuannya. Terima kasih,
+Bapak/Ibu.

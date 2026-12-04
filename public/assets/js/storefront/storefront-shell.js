@@ -14,6 +14,24 @@ window.RylvaStorefrontFormat = (() =>
   return { money };
 })();
 
+window.RylvaStorefrontCartBadge =
+{
+  update(count)
+  {
+    const total = Number.isSafeInteger(count) && count > 0 ? count : 0;
+    document.querySelectorAll(".storefront-cart-count").forEach((badge) =>
+    {
+      badge.textContent = String(total);
+      badge.hidden = total === 0;
+    });
+    document.querySelectorAll('[data-storefront-page="Keranjang"]').forEach((button) =>
+    {
+      button.setAttribute("aria-label", total === 0 ? "Keranjang kosong"
+        : `Keranjang, ${total} unit produk${window.RylvaCartLiveRepository ? "" : " contoh"}`);
+    });
+  }
+};
+
 // Shared only by synthetic customer adapters; production authorization remains server-side.
 window.RylvaCustomerPreviewAccess =
 {
@@ -96,6 +114,42 @@ window.RylvaStorefrontCategories = (() =>
   const searchForm = document.getElementById("storefront-search");
   const compactScreen = window.matchMedia("(max-width: 600px)");
   const header = document.querySelector(".storefront-header");
+  if (document.documentElement.dataset.backendEnabled === "true" && previewNote
+    && document.body.matches(".cart-page, .wishlist-page"))
+  {
+    previewNote.hidden = true;
+  }
+  window.RylvaStorefrontCartBadge.update(0);
+  const refreshCartBadge = () =>
+  {
+    const repository = window.RylvaCartLiveRepository || window.RylvaCartPreviewRepository;
+    if (repository)
+    {
+      repository.load().then((cart) =>
+      {
+        const count = cart.items.reduce((total, item) => total + item.quantity, 0);
+        window.RylvaStorefrontCartBadge.update(count);
+      }).catch(() =>
+      {
+        // Keep the most recently verified count.
+      });
+    }
+  };
+  document.addEventListener("DOMContentLoaded", refreshCartBadge, { once: true });
+  addEventListener("pageshow", (event) =>
+  {
+    if (event.persisted)
+    {
+      refreshCartBadge();
+    }
+  });
+  addEventListener("storage", (event) =>
+  {
+    if (event.key === window.RylvaCartLiveRepository?.guestKey)
+    {
+      refreshCartBadge();
+    }
+  });
   const wishlistTrigger = header?.querySelector('[data-storefront-page="Wishlist"]');
   if (wishlistTrigger)
   {
@@ -359,7 +413,8 @@ window.RylvaStorefrontCategories = (() =>
       }
       if (trigger.dataset.storefrontPage === "Akun")
       {
-        if (window.RylvaCustomerPreviewAccess.isSignedOut())
+        if (document.documentElement.dataset.backendEnabled !== "true"
+          && window.RylvaCustomerPreviewAccess.isSignedOut())
         {
           const login = new URL("/pages/auth/customer-login.html", location.origin);
           login.searchParams.set("returnTo", "/pages/customer/account.html");

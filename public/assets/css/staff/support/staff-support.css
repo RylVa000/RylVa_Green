@@ -20,6 +20,57 @@
   font-size: var(--queue-body);
 }
 
+.staff-profile-live-panel,
+.staff-profile-live-body,
+.staff-profile-live-device
+{
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.staff-profile-live-device
+{
+  padding-block: var(--space-md);
+  border-block-end: 1px solid var(--color-rule);
+}
+
+.staff-profile-live-panel > .queue-button,
+.staff-profile-live-device > .queue-button
+{
+  justify-self: start;
+}
+
+.staff-profile-live-form .report-field
+{
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.staff-profile-live-form input
+{
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--queue-control-border);
+  border-radius: var(--radius-input);
+  padding: var(--space-sm);
+  background: var(--support-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.staff-profile-live-form .report-field > button
+{
+  justify-self: end;
+}
+
+#staff-profile-feedback[data-state="error"]
+{
+  background: var(--support-warning);
+  color: var(--support-warning-ink);
+}
+
 .support-main :is(h1, h2, h3, p, section, article, form, li),
 .support-dialog :is(h2, p, form)
 {

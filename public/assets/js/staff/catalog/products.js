@@ -3,9 +3,11 @@
 document.documentElement.classList.add("js");
 
 const catalogPageSize = 5;
-const catalogDialog = document.getElementById("product-confirm");
 const catalogExpanded = new Set();
 const catalogObjectUrls = new Set();
+const catalogPublishedProductIds = new Set();
+const catalogPreviewBridge = window.RylvaCatalogPublishingPreview;
+let catalogPreviewRevision = 0;
 let catalogState = readCatalogState();
 let productDraft = null;
 let productTask = null;
@@ -13,6 +15,7 @@ let productDirty = false;
 let productSaving = false;
 let catalogLoadState = new URLSearchParams(location.search).get("state") || "full";
 let productSequence = 100;
+const persistCatalogPreview = catalogPreviewBridge?.enabled && catalogLoadState === "full";
 
 if (catalogLoadState === "empty")
 {
@@ -574,6 +577,111 @@ function catalogFacts(entries)
   return list;
 }
 
+function catalogCareSections(product)
+{
+  return product.careSections || (product.care?.trim()
+    ? [{ icon: "beginner", title: "Perawatan dan penggunaan", text: product.care }] : []);
+}
+
+function catalogStorefrontProduct(product, variants, locationId)
+{
+  return {
+    slug: "staff-" + product.id,
+    productId: "staff-" + product.id,
+    name: product.name.trim() || "Nama produk belum diisi",
+    latinName: "",
+    category: catalogCategoryNames(product).join(", ") || "Kategori belum dipilih",
+    categories: product.categories.map((id) => id === "flowers" ? "bouquet" : id),
+    sku: variants[0]?.sku || "",
+    description: product.description,
+    packaging: product.shippingNote,
+    available: product.status === "active" && variants.some((variant) => variant.active)
+      && validateCatalogProduct(product).length === 0,
+    variants: variants.map((variant) =>
+    ({
+      id: variant.id,
+      lineId: "staff-" + variant.id,
+      name: variant.name,
+      attributes: [],
+      price: catalogFinalPrice(variant),
+      basePrice: variant.price,
+      stock: catalogStock(variant, locationId).available,
+      unit: variant.unit
+    })),
+    gallery: product.photos.map((photo) => ({ src: new URL(photo.url, location.href).href, alt: photo.alt || product.name })),
+    care: catalogCareSections(product).filter((section) => section.title.trim() && section.text.trim())
+  };
+}
+
+function catalogPublishingLink(product, draft = false)
+{
+  const bridge = window.RylvaCatalogPublishingPreview;
+  if (!bridge?.enabled)
+  {
+    return null;
+  }
+  const link = pNode("a", "queue-button", draft ? "Pratinjau Draf di Storefront" : "Pratinjau Storefront");
+  link.href = "#";
+  link.target = "_blank";
+  link.rel = "noopener";
+  const feedback = draft ? pNode("span", "product-help product-draft-preview-feedback") : null;
+  if (feedback)
+  {
+    link.classList.add("product-draft-preview-link");
+    feedback.id = "product-draft-preview-feedback";
+    feedback.setAttribute("role", "status");
+    link.setAttribute("aria-describedby", feedback.id);
+  }
+  function showProblem(message)
+  {
+    if (feedback)
+    {
+      feedback.textContent = message;
+    }
+    else
+    {
+      catalogFeedback(message, true);
+    }
+  }
+  link.addEventListener("click", (event) =>
+  {
+    try
+    {
+      const variants = product.variants.filter((variant) => variant.active);
+      const selected = variants.length ? variants : product.variants.slice(0, 1);
+      if (!selected.length || !product.photos.length)
+      {
+        event.preventDefault();
+        showProblem("Tambahkan foto dan varian untuk membuka pratinjau.");
+        return;
+      }
+      if (feedback)
+      {
+        feedback.textContent = "";
+      }
+      link.href = bridge.capture(
+      {
+        draft,
+        returnTo: location.pathname + location.search,
+        locationName: productLocations[catalogState.location],
+        product: catalogStorefrontProduct(product, selected, catalogState.location)
+      });
+    }
+    catch
+    {
+      event.preventDefault();
+      showProblem("Pratinjau belum dapat dibuka. Periksa foto dan penyimpanan browser.");
+    }
+  });
+  if (feedback)
+  {
+    const actions = pNode("div", "product-draft-preview");
+    actions.append(link, feedback);
+    return actions;
+  }
+  return link;
+}
+
 function renderCatalogDetail(product)
 {
   const root = document.getElementById("product-detail-view");
@@ -590,6 +698,11 @@ function renderCatalogDetail(product)
   actions.append(catalogStatusBadge(product));
   actions.append(pButton("Edit produk", "edit-product", true, { id: product.id }));
   actions.append(pButton(product.status === "active" ? "Nonaktifkan" : "Aktifkan", "toggle-product", false, { id: product.id }));
+  const preview = catalogPublishingLink(product);
+  if (preview)
+  {
+    actions.append(preview);
+  }
 
   if (catalogState.role === "superadmin")
   {
@@ -658,9 +771,10 @@ function renderCatalogDetail(product)
       ["Terakhir diubah", productDate(product.updatedAt)]
     ]));
 
-    for (const [title, value] of [["Perawatan / penggunaan", product.care], ["Pengiriman", product.shippingNote]])
+    const care = catalogCareSections(product).map((section) => `${section.title}\n${section.text}`).join("\n\n");
+    for (const [title, value] of [["Perawatan / penggunaan", care], ["Pengiriman", product.shippingNote]])
     {
-      copy.append(pNode("h3", "", title), pNode("p", "", value || "Belum diisi"));
+      copy.append(pNode("h3", "", title), pNode("p", "product-detail-notes", value || "Belum diisi"));
     }
 
     if (product.attributes.length)
@@ -890,7 +1004,6 @@ function renderCatalogShell()
 
 function renderProductBreadcrumb()
 {
-  const root = document.getElementById("product-breadcrumb");
   const product = findCatalogProduct();
   const trail =
   [
@@ -936,46 +1049,7 @@ function renderProductBreadcrumb()
     trail.push({ label: catalogState.workspace === "movements" ? "Mutasi stok" : "Persetujuan stok" });
   }
 
-  const list = pNode("ol");
-
-  trail.forEach((entry, index) =>
-  {
-    const item = pNode("li");
-    const link = pNode(entry.href ? "a" : "span", "", entry.label);
-
-    if (entry.href)
-    {
-      link.href = entry.href;
-
-      if (entry.changes)
-      {
-        link.addEventListener("click", (event) =>
-        {
-          if (!event.ctrlKey && !event.metaKey && !event.shiftKey)
-          {
-            event.preventDefault();
-            navigateCatalog(entry.changes);
-          }
-        });
-      }
-    }
-
-    if (index === trail.length - 1)
-    {
-      link.setAttribute("aria-current", "page");
-    }
-
-    if (index > 0)
-    {
-      const separator = pNode("span", "product-breadcrumb-separator", "/");
-      separator.setAttribute("aria-hidden", "true");
-      item.append(separator);
-    }
-
-    item.append(link);
-    list.append(item);
-  });
-  root.replaceChildren(list);
+  renderProductBreadcrumbTrail(trail, navigateCatalog);
 }
 
 function renderCatalog()
@@ -1057,25 +1131,6 @@ function catalogFeedback(text, error = false)
   feedback.focus({ preventScroll: true });
 }
 
-function confirmCatalog(title, paragraphs, label = "Konfirmasi")
-{
-  if (catalogDialog.open)
-  {
-    return Promise.resolve(false);
-  }
-
-  document.getElementById("product-confirm-title").textContent = title;
-  const content = document.getElementById("product-confirm-copy");
-  content.replaceChildren(...paragraphs.map((paragraph) => paragraph instanceof Node ? paragraph : pNode("p", "", paragraph)));
-  document.getElementById("product-confirm-submit").textContent = label;
-  catalogDialog.returnValue = "";
-  catalogDialog.showModal();
-  return new Promise((resolve) =>
-  {
-    catalogDialog.addEventListener("close", () => resolve(catalogDialog.returnValue === "confirm"), { once: true });
-  });
-}
-
 async function leaveCatalogEditor()
 {
   if (productSaving)
@@ -1114,6 +1169,55 @@ async function navigateCatalog(changes, focus = true)
   }
 }
 
+function catalogStaffSnapshot()
+{
+  return {
+    products: catalogProducts,
+    categories: catalogCategories,
+    ledger: catalogLedger,
+    reservations: catalogReservations,
+    approvals: catalogApprovals,
+    notices: catalogNotices,
+    sequence: productSequence,
+    publishedIds: [...catalogPublishedProductIds]
+  };
+}
+
+function restoreCatalogStaffSnapshot(saved)
+{
+  const current = catalogStaffSnapshot();
+  for (const key of ["products", "categories", "ledger", "reservations", "approvals", "notices"])
+  {
+    current[key].splice(0, current[key].length, ...saved[key]);
+  }
+  productSequence = saved.sequence;
+  catalogPublishedProductIds.clear();
+  saved.publishedIds.forEach((id) => catalogPublishedProductIds.add(id));
+}
+
+function catalogPublishedProducts()
+{
+  return catalogProducts.filter((product) => catalogPublishedProductIds.has(product.id) && product.status === "active")
+    .flatMap((product) =>
+    {
+      const variants = product.variants.filter((variant) => variant.active);
+      const preview = catalogStorefrontProduct(product, variants, "pusat");
+      if (!preview.available)
+      {
+        return [];
+      }
+      preview.gallery.forEach((image, index) =>
+      {
+        const file = product.photos[index].file;
+        if (file)
+        {
+          image.file = file;
+        }
+      });
+      return [preview];
+    });
+}
+
 async function saveCatalog(mutation, message, root = document.getElementById("queue-main"))
 {
   if (productSaving)
@@ -1127,6 +1231,7 @@ async function saveCatalog(mutation, message, root = document.getElementById("qu
   controls.forEach(({ node }) => node.disabled = true);
   const submit = root.querySelector('[type="submit"]');
   const originalLabel = submit?.textContent;
+  let before;
 
   if (submit)
   {
@@ -1144,13 +1249,27 @@ async function saveCatalog(mutation, message, root = document.getElementById("qu
       throw new Error("Perubahan belum disimpan. Isian tetap tersedia; periksa lalu coba simpan kembali.");
     }
 
+    if (persistCatalogPreview)
+    {
+      before = structuredClone(catalogStaffSnapshot());
+    }
     mutation();
+    if (persistCatalogPreview)
+    {
+      catalogPreviewRevision = await catalogPreviewBridge.saveCatalog(
+        catalogStaffSnapshot(), catalogPublishedProducts(), catalogPreviewRevision
+      );
+    }
     productDirty = false;
     catalogFeedback(message);
     return true;
   }
   catch (error)
   {
+    if (before)
+    {
+      restoreCatalogStaffSnapshot(before);
+    }
     catalogFeedback(error.message, true);
     const errorBox = root.querySelector(".product-error-summary");
 
@@ -1185,7 +1304,36 @@ async function catalogAction(button)
   const action = button.dataset.action;
   const product = findCatalogProduct(button.dataset.id);
 
-  if (["open-product", "back-catalog", "detail-tab", "view-components"].includes(action))
+  if (action === "detail-tab")
+  {
+    if (button.dataset.tab === catalogState.tab)
+    {
+      return;
+    }
+    const tabs = button.closest(".product-detail-tabs");
+    const tabScroll = tabs.scrollLeft;
+    const pageScroll = window.scrollY;
+    catalogState.tab = button.dataset.tab;
+    writeCatalogUrl();
+    renderCatalogDetail(product);
+    const pageBottom = pageScroll + window.innerHeight;
+    const pageHeight = document.documentElement.scrollHeight;
+    if (pageHeight < pageBottom)
+    {
+      // Keep the current scroll position reachable when the new panel is shorter.
+      const panel = document.getElementById("product-detail-content");
+      const panelBounds = panel.getBoundingClientRect();
+      const panelHeight = pageHeight > window.innerHeight
+        ? panelBounds.height + pageBottom - pageHeight
+        : pageBottom - panelBounds.top - window.scrollY;
+      panel.style.minHeight = `${panelHeight}px`;
+    }
+    const updatedTabs = document.querySelector(".product-detail-tabs");
+    updatedTabs.scrollLeft = tabScroll;
+    updatedTabs.querySelector('[aria-current="page"]').focus({ preventScroll: true });
+    window.scrollTo({ top: pageScroll, behavior: "instant" });
+  }
+  else if (["open-product", "back-catalog", "view-components"].includes(action))
   {
     await navigateCatalog(
     {
@@ -1276,7 +1424,11 @@ async function catalogAction(button)
 
     if (await confirmCatalog("Hapus produk permanen?", [`${product.name} belum memiliki riwayat transaksi. Penghapusan ini tidak dapat dibatalkan.`], "Hapus permanen"))
     {
-      if (await saveCatalog(() => catalogProducts.splice(catalogProducts.indexOf(product), 1), "Produk tanpa riwayat dihapus."))
+      if (await saveCatalog(() =>
+      {
+        catalogProducts.splice(catalogProducts.indexOf(product), 1);
+        catalogPublishedProductIds.delete(product.id);
+      }, "Produk tanpa riwayat dihapus."))
       {
         catalogState.product = "";
         writeCatalogUrl();
@@ -1363,7 +1515,7 @@ document.addEventListener("click", (event) =>
 
   if (workspace)
   {
-    navigateCatalog({ workspace: workspace.dataset.workspace, product: "", mode: "view" });
+    navigateCatalog({ workspace: workspace.dataset.workspace, product: "", mode: "view" }, false);
   }
 
   const summary = event.target.closest("[data-summary]");
@@ -1540,9 +1692,39 @@ window.addEventListener("beforeunload", (event) =>
   }
 });
 
-document.addEventListener("DOMContentLoaded", () =>
+document.addEventListener("rylva-products-preview-ready", async () =>
 {
+  if (persistCatalogPreview)
+  {
+    try
+    {
+      const saved = await catalogPreviewBridge.readCatalog();
+      if (saved)
+      {
+        for (const product of saved.staff.products)
+        {
+          for (const photo of product.photos)
+          {
+            if (photo.file)
+            {
+              photo.url = URL.createObjectURL(photo.file);
+              catalogObjectUrls.add(photo.url);
+            }
+          }
+        }
+        restoreCatalogStaffSnapshot(saved.staff);
+        catalogPreviewRevision = saved.revision;
+      }
+    }
+    catch
+    {
+      catalogFeedback("Penyimpanan katalog lokal belum dapat dibuka. Muat ulang halaman dan periksa izin penyimpanan browser.", true);
+    }
+  }
   document.getElementById("sidebar").inert = innerWidth < 1024;
+  const conflictControl = document.getElementById("product-conflict-control");
+  conflictControl.hidden = !window.RylvaCatalogPublishingPreview?.enabled;
+  document.getElementById("product-conflict-save").checked = !conflictControl.hidden && catalogLoadState === "conflict";
   renderCatalog();
 
   if (catalogLoadState === "loading")

@@ -2,6 +2,113 @@
 /* Hallmark · pre-emit critique: P4 H5 E4 S5 R5 V4 · weakest: E, long structured policies use typed fields, a current-value context, and grouped review instead of raw JSON. */
 /* Hallmark · answered F7 · 44px queue controls and flat product sheets reuse the incumbent operational components. */
 
+.settings-live-section,
+.settings-live-editor,
+.settings-live-change
+{
+  display: grid;
+  gap: var(--space-md);
+}
+
+.settings-live-controls
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-md);
+}
+
+.settings-live-controls .product-field
+{
+  flex: 1 1 13rem;
+}
+
+.settings-live-editor
+{
+  min-width: 0;
+}
+
+.settings-live-editor .product-field
+{
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.settings-live-editor input:not([type="checkbox"]),
+.settings-live-controls :is(input, select)
+{
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-sm);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-input);
+  background: var(--card-background);
+  color: var(--primary-dark);
+  font: inherit;
+}
+
+.settings-live-change
+{
+  padding-block: var(--space-md);
+  border-block-end: 1px solid var(--neutral-soft);
+}
+
+.settings-live-change > .queue-button
+{
+  justify-self: start;
+}
+
+.settings-live-table-wrap
+{
+  overflow-x: auto;
+}
+
+.settings-live-scroll-hint
+{
+  display: none;
+}
+
+#settings-feedback[data-state="error"]
+{
+  background: var(--queue-warning-soft);
+  color: var(--queue-warning-ink);
+}
+
+@media (max-width: 767px)
+{
+  .settings-live-scroll-hint
+  {
+    display: block;
+  }
+}
+
+.settings-main .settings-live-table
+{
+  width: 100%;
+  min-width: 38rem;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.settings-live-table :is(th, td, caption)
+{
+  padding: var(--space-md) var(--space-sm);
+  border-block-end: 1px solid var(--neutral-soft);
+  text-align: start;
+  vertical-align: top;
+}
+
+.settings-live-table td:first-child
+{
+  width: 25%;
+}
+
+.settings-live-table small
+{
+  display: block;
+}
+
 :root
 {
   --settings-group-width: 218px;

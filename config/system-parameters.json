@@ -1,0 +1,1837 @@
+{
+  "groups": [
+    {
+      "id": "payment",
+      "label": "Checkout & pembayaran",
+      "icon": "orders",
+      "description": "Batas belanja, pembayaran, dan reservasi stok."
+    },
+    {
+      "id": "shipping",
+      "label": "Toko & pengiriman",
+      "icon": "truck",
+      "description": "Jam toko, slot kirim, dan waktu persiapan."
+    },
+    {
+      "id": "resolution",
+      "label": "Penanganan & refund",
+      "icon": "help",
+      "description": "Tenggat komplain, penanganan, dan pengembalian dana."
+    },
+    {
+      "id": "stock",
+      "label": "Stok & harga",
+      "icon": "layers",
+      "description": "Peringatan stok dan batas tindakan operasional."
+    },
+    {
+      "id": "security",
+      "label": "Akun & keamanan",
+      "icon": "shield",
+      "description": "Kebijakan login, sesi, bukti, dan unggahan."
+    },
+    {
+      "id": "privacy",
+      "label": "Privasi & retensi",
+      "icon": "audit",
+      "description": "Masa penyimpanan data dan anonimisasi akun."
+    },
+    {
+      "id": "service",
+      "label": "Layanan & infrastruktur",
+      "icon": "settings",
+      "description": "Target layanan serta kebijakan teknis yang ditinjau."
+    }
+  ],
+  "parameters": [
+    {
+      "code": "P-01",
+      "key": "payment.window_minutes",
+      "group": "payment",
+      "name": "Batas waktu pembayaran",
+      "description": "Batas bayar default sejak pesanan dibuat. Metode dengan jendela khusus tetap mengikuti P-40.",
+      "fields": [
+        {
+          "key": "minutes",
+          "label": "Batas pembayaran default",
+          "value": 60,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas bayar default untuk pesanan baru. Batas yang sudah tersimpan tidak diatur ulang; metode dengan jendela khusus mengikuti P-40 dan hasil verifikasi gateway.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-02",
+      "key": "payment.expiry_grace_minutes",
+      "group": "payment",
+      "name": "Toleransi sinkronisasi kedaluwarsa",
+      "description": "Waktu pemeriksaan ke gateway sebelum menutup pesanan. Jangan melepas stok saat hasil pembayaran belum pasti.",
+      "fields": [
+        {
+          "key": "minutes",
+          "label": "Toleransi sinkronisasi",
+          "value": 5,
+          "unit": "menit",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Mengatur waktu pemeriksaan gateway sebelum penutupan pesanan. Penerapan terhadap pemeriksaan yang sudah berjalan harus ditetapkan pada layanan pembayaran; perubahan ini tidak mengonfirmasi pembayaran.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-03",
+      "key": "payment.max_attempts_per_order",
+      "group": "payment",
+      "name": "Percobaan pembayaran",
+      "description": "Jumlah maksimum percobaan pembayaran untuk satu pesanan, terkait pembatasan RL-10.",
+      "fields": [
+        {
+          "key": "attempts",
+          "label": "Percobaan per pesanan",
+          "value": 5,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Membatasi pembuatan percobaan pembayaran berikutnya, terkait RL-10. Percobaan lama tidak dihapus; perlakuan pesanan aktif perlu ditetapkan pada validasi server.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-04",
+      "key": "order.max_pending_per_account",
+      "group": "payment",
+      "name": "Pesanan menunggu pembayaran",
+      "description": "Membatasi pesanan aktif berstatus Menunggu Pembayaran pada satu akun pelanggan.",
+      "fields": [
+        {
+          "key": "orders",
+          "label": "Pesanan per akun",
+          "value": 3,
+          "unit": "pesanan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Diperiksa saat pembuatan pesanan berikutnya. Menurunkan batas tidak membatalkan pesanan tertunda yang sudah ada; pelanggan menunggu sampai jumlahnya memenuhi batas.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-05",
+      "key": "cart.max_qty_limits",
+      "group": "payment",
+      "name": "Batas kuantitas belanja",
+      "description": "Batas per produk tidak boleh lebih besar daripada batas total dalam satu pesanan.",
+      "fields": [
+        {
+          "key": "perProduct",
+          "label": "Per produk dalam satu pesanan",
+          "value": 20,
+          "unit": "unit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "perOrder",
+          "label": "Total dalam satu pesanan",
+          "value": 50,
+          "unit": "unit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas kuantitas diperiksa pada keranjang dan checkout. Pesanan yang sudah terbentuk tetap memakai snapshot item; perubahan ini tidak mengubah kuantitas pesanannya.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-06",
+      "key": "shipping.min_lead_time",
+      "group": "shipping",
+      "name": "Waktu persiapan pengiriman",
+      "description": "Produk Mudah Layu membutuhkan waktu sebelum awal slot. Produk Tahan Lama paling cepat dikirim H+1.",
+      "fields": [
+        {
+          "key": "perishableHours",
+          "label": "Mudah Layu, sebelum awal slot",
+          "value": 4,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "durableDays",
+          "label": "Tahan Lama, setelah pemesanan",
+          "value": 1,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": false,
+      "review": true,
+      "readonly": false,
+      "effect": "Menentukan pilihan tanggal dan slot pada checkout baru. Perlu diselaraskan dengan lead time pada tabel slot; pesanan terjadwal tidak dipindahkan otomatis.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-07",
+      "key": "shipping.max_advance_days",
+      "group": "shipping",
+      "name": "Batas pemesanan di muka",
+      "description": "Tanggal pengiriman paling jauh dari tanggal pemesanan, tetap mengikuti kalender tutup.",
+      "fields": [
+        {
+          "key": "days",
+          "label": "Pemesanan di muka",
+          "value": 30,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": false,
+      "review": false,
+      "readonly": false,
+      "effect": "Membatasi tanggal kirim yang ditawarkan pada checkout baru. Pesanan terjadwal tetap mengikuti tanggal yang telah disepakati dan kalender tutup yang berlaku.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-08",
+      "key": "shipping.delivery_slots_wib",
+      "group": "shipping",
+      "name": "Slot pengiriman",
+      "description": "Tiga slot tetap menggunakan kode Pagi, Siang, dan Sore. Slot harus berurutan, tidak tumpang tindih, dan berada dalam jam toko.",
+      "fields": [
+        {
+          "key": "morningStart",
+          "label": "Pagi mulai",
+          "value": "08:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "morningEnd",
+          "label": "Pagi selesai",
+          "value": "12:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "afternoonStart",
+          "label": "Siang mulai",
+          "value": "12:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "afternoonEnd",
+          "label": "Siang selesai",
+          "value": "16:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "eveningStart",
+          "label": "Sore mulai",
+          "value": "16:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "eveningEnd",
+          "label": "Sore selesai",
+          "value": "20:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        }
+      ],
+      "sensitive": false,
+      "review": true,
+      "readonly": false,
+      "effect": "Jadwal baru perlu diselaraskan dengan tabel slot. Pesanan yang sudah memilih slot tidak dipindahkan otomatis; perubahan jadwalnya memakai alur pesanan.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-09",
+      "key": "store.operating_hours_wib",
+      "group": "shipping",
+      "name": "Jam operasional toko",
+      "description": "Jam operasional harian dalam WIB. Tanggal libur atau penutupan khusus dikelola di Kalender Tutup.",
+      "fields": [
+        {
+          "key": "open",
+          "label": "Jam buka",
+          "value": "08:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        },
+        {
+          "key": "close",
+          "label": "Jam tutup",
+          "value": "20:00",
+          "unit": "WIB",
+          "type": "time",
+          "min": 1,
+          "step": 1
+        }
+      ],
+      "sensitive": false,
+      "review": true,
+      "readonly": false,
+      "effect": "Jam toko dipakai untuk pilihan jadwal dan perhitungan jam operasional penanganan. Dampaknya pada tenggat berjalan harus ditetapkan dan diuji; tanggal libur tetap di Kalender Tutup.",
+      "related": "../staff/closure-calendar.html",
+      "relatedLabel": "Buka Kalender Tutup",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-10",
+      "key": "order.card_message_max_length",
+      "group": "shipping",
+      "name": "Pesan kartu ucapan",
+      "description": "Teks biasa. Kapasitas kolom saat ini 200 karakter; menambah kapasitas memerlukan perubahan database.",
+      "fields": [
+        {
+          "key": "characters",
+          "label": "Panjang maksimum",
+          "value": 200,
+          "unit": "karakter",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 200
+        }
+      ],
+      "sensitive": false,
+      "review": false,
+      "readonly": false,
+      "effect": "Membatasi masukan kartu ucapan berikutnya sesuai kapasitas database. Pesan yang sudah menjadi snapshot pesanan tidak dipotong atau ditulis ulang.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-11",
+      "key": "complaint.window_hours",
+      "group": "resolution",
+      "name": "Jendela pengajuan komplain",
+      "description": "Dihitung sejak pesanan berstatus Terkirim; digunakan pula dalam penyelesaian otomatis tanpa komplain terbuka.",
+      "fields": [
+        {
+          "key": "hours",
+          "label": "Waktu pengajuan",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Mengatur jendela komplain dan penyelesaian otomatis. Penerapannya pada kiriman yang sudah Terkirim harus ditetapkan di server; komplain terbuka tidak ditutup oleh perubahan ini.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-12",
+      "key": "complaint.first_response_hours",
+      "group": "resolution",
+      "name": "Respons pertama komplain",
+      "description": "Target waktu respons pertama staf sejak komplain diajukan.",
+      "fields": [
+        {
+          "key": "hours",
+          "label": "Respons pertama maksimal",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Target respons staf sejak komplain diajukan. Perlakuan tenggat komplain yang sudah terbuka perlu ditetapkan; perubahan target tidak mengirim respons kepada pelanggan.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-13",
+      "key": "shipping.lost_investigation_workdays",
+      "group": "resolution",
+      "name": "Investigasi barang hilang",
+      "description": "Target investigasi bersama kurir menggunakan hari kerja, bukan hari kalender.",
+      "fields": [
+        {
+          "key": "workdays",
+          "label": "Investigasi maksimal",
+          "value": 3,
+          "unit": "hari kerja",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Target investigasi bersama kurir menggunakan hari kerja. Kalender kerja dan perlakuan investigasi berjalan harus ditetapkan sebelum integrasi produksi.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-14",
+      "key": "shipping.perishable_redelivery_max",
+      "group": "resolution",
+      "name": "Kirim ulang produk Mudah Layu",
+      "description": "Baseline memperbolehkan paling banyak satu pengiriman ulang pada hari yang sama.",
+      "fields": [
+        {
+          "key": "attempts",
+          "label": "Percobaan kirim ulang",
+          "value": 1,
+          "unit": "kali",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1
+        },
+        {
+          "key": "sameDay",
+          "label": "Wajib pada hari yang sama",
+          "value": true,
+          "unit": "",
+          "type": "boolean",
+          "min": 1,
+          "step": 1,
+          "fixed": true
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas keputusan pengiriman ulang produk Mudah Layu. Tidak membuat pengiriman otomatis; kelayakan, hari yang sama, tanggung jawab, dan bukti tetap mengikuti alur kasus.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-15",
+      "key": "order.ph_initial_action_hours",
+      "group": "resolution",
+      "name": "Mulai penanganan pesanan",
+      "description": "Waktu tindakan awal pada status Perlu Penanganan dihitung dalam jam operasional toko.",
+      "fields": [
+        {
+          "key": "hours",
+          "label": "Tindakan awal maksimal",
+          "value": 2,
+          "unit": "jam operasional",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Target tindakan awal dihitung dalam jam operasional toko. Hubungannya dengan P-09 dan tenggat penanganan yang sudah berjalan harus ditetapkan dan diuji pada server.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-16",
+      "key": "order.ph_customer_response_hours",
+      "group": "resolution",
+      "name": "Respons pelanggan atas penyelesaian",
+      "description": "Tenggat keputusan sebelum refund otomatis sesuai jenis kasus. Cakupan kode PH perlu diselaraskan sebelum produksi.",
+      "fields": [
+        {
+          "key": "hours",
+          "label": "Respons pelanggan maksimal",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "autoRefund",
+          "label": "Refund penuh saat melewati tenggat",
+          "value": true,
+          "unit": "",
+          "type": "boolean",
+          "min": 1,
+          "step": 1,
+          "fixed": true
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Pemetaan PH-01/02/04/05/06 tidak sepenuhnya seragam pada dokumen. Produksi memerlukan aturan per kasus, tanpa mengubah tenggat lama secara diam-diam.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-17",
+      "key": "complaint.appeal_limit",
+      "group": "resolution",
+      "name": "Banding penolakan komplain",
+      "description": "Banding hanya diputuskan SuperAdmin, setelah penolakan Admin.",
+      "fields": [
+        {
+          "key": "appeals",
+          "label": "Jumlah banding",
+          "value": 1,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1
+        },
+        {
+          "key": "hours",
+          "label": "Jendela sejak penolakan",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Mengatur batas banding sejak penolakan komplain. Tenggat dan hak banding kasus yang sudah berjalan harus ditetapkan; keputusan banding tetap khusus SuperAdmin.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-18",
+      "key": "refund.admin_approval_max_idr",
+      "group": "resolution",
+      "name": "Batas persetujuan refund Admin",
+      "description": "Di atas batas ini wajib SuperAdmin. Pengaju tetap tidak boleh menyetujui refund sendiri.",
+      "fields": [
+        {
+          "key": "rupiah",
+          "label": "Batas nominal per permintaan",
+          "value": 500000,
+          "unit": "rupiah",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1000000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas kewenangan pada keputusan refund berikutnya. Keputusan lama tidak ditulis ulang; larangan menyetujui pengajuan sendiri tetap berlaku pada setiap nominal.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-19",
+      "key": "refund.processing_target_workdays",
+      "group": "resolution",
+      "name": "Target pemrosesan refund",
+      "description": "Sejak refund disetujui. Waktu dana masuk tetap bergantung pada penyedia pembayaran.",
+      "fields": [
+        {
+          "key": "workdays",
+          "label": "Pemrosesan maksimal",
+          "value": 3,
+          "unit": "hari kerja",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Target sejak refund disetujui, bukan janji kapan dana masuk. Tenggat refund berjalan perlu ditetapkan di layanan refund; perubahan target tidak menjalankan transfer dana.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-20",
+      "key": "refund.auto_retry_policy",
+      "group": "resolution",
+      "name": "Percobaan ulang refund gagal",
+      "description": "Setelah batas percobaan tercapai dalam jendela ini, refund masuk antrean manual.",
+      "fields": [
+        {
+          "key": "attempts",
+          "label": "Percobaan otomatis",
+          "value": 3,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "hours",
+          "label": "Jendela percobaan",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Kebijakan percobaan ulang refund oleh pekerjaan terjadwal. Penghitung percobaan lama tidak dihapus; perlakuan antrean yang sudah berjalan perlu ditetapkan sebelum produksi.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-21",
+      "key": "refund.bank_info_retention_days",
+      "group": "privacy",
+      "name": "Retensi rekening refund",
+      "description": "Data rekening atau e-wallet dihapus setelah refund berhasil dan masa retensi berakhir.",
+      "fields": [
+        {
+          "key": "days",
+          "label": "Retensi setelah refund berhasil",
+          "value": 30,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Perubahan retensi memerlukan review kebijakan dan pengujian proses penghapusan. Halaman ini tidak menjalankan penghapusan data rekening atau e-wallet.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-22",
+      "key": "stock.low_threshold_units",
+      "group": "stock",
+      "name": "Ambang stok rendah",
+      "description": "Peringatan berlaku ketika stok kurang dari atau sama dengan ambang. Satuan jual produk tetap ditampilkan pada modul stok.",
+      "fields": [
+        {
+          "key": "units",
+          "label": "Stok rendah pada atau di bawah",
+          "value": 5,
+          "unit": "unit",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": false,
+      "review": false,
+      "readonly": false,
+      "effect": "Mengubah ambang peringatan; tidak mengubah saldo stok produk atau bahan produksi. Integrasi peringatan mengikuti pembacaan stok pada modul terkait.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-23",
+      "key": "stock.admin_adjustment_max_units",
+      "group": "stock",
+      "name": "Batas penyesuaian stok Admin",
+      "description": "Penyesuaian di atas batas ini memerlukan persetujuan SuperAdmin. Alasan dan audit tetap wajib.",
+      "fields": [
+        {
+          "key": "units",
+          "label": "Penyesuaian per tindakan",
+          "value": 20,
+          "unit": "unit",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas kewenangan untuk penyesuaian stok berikutnya. Catatan mutasi lama tetap utuh; tindakan di atas batas memerlukan persetujuan SuperAdmin dan alasan.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-24",
+      "key": "catalog.price_change_confirm_pct",
+      "group": "stock",
+      "name": "Konfirmasi perubahan harga",
+      "description": "Perubahan lebih dari persentase ini memicu konfirmasi tambahan dan peringatan. Harga pesanan lama tetap berupa snapshot.",
+      "fields": [
+        {
+          "key": "percent",
+          "label": "Perubahan terhadap harga sebelumnya",
+          "value": 50,
+          "unit": "%",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Memicu konfirmasi tambahan pada perubahan harga berikutnya. Tidak mengubah harga otomatis atau snapshot total pesanan yang sudah dibuat.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-25",
+      "key": "cart.retention_days",
+      "group": "payment",
+      "name": "Retensi keranjang belanja",
+      "description": "Keranjang tamu disimpan di browser; keranjang akun mengikuti waktu tanpa aktivitas.",
+      "fields": [
+        {
+          "key": "guestDays",
+          "label": "Keranjang tamu",
+          "value": 7,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "accountDays",
+          "label": "Keranjang akun tanpa aktivitas",
+          "value": 30,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Retensi keranjang tamu di browser dan keranjang akun tanpa aktivitas. Perlakuan keranjang yang sudah ada perlu ditetapkan; pesanan tidak terhapus karena perubahan retensi keranjang.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-26",
+      "key": "account.max_saved_addresses",
+      "group": "payment",
+      "name": "Alamat tersimpan",
+      "description": "Batas alamat aktif per akun pelanggan. Menurunkan batas tidak menghapus alamat lama dari halaman ini.",
+      "fields": [
+        {
+          "key": "addresses",
+          "label": "Alamat aktif per akun",
+          "value": 5,
+          "unit": "alamat",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas penyimpanan alamat aktif berikutnya. Menurunkan batas tidak menghapus alamat lama atau snapshot alamat pada pesanan; penanganan akun di atas batas perlu diatur di server.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-27",
+      "key": "evidence.photo_count_limits",
+      "group": "security",
+      "name": "Jumlah foto bukti",
+      "description": "Komplain membutuhkan bukti dalam rentang yang ditetapkan. Serah kurir Mudah Layu wajib minimal satu foto.",
+      "fields": [
+        {
+          "key": "complaintMin",
+          "label": "Foto komplain minimum",
+          "value": 2,
+          "unit": "foto",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "complaintMax",
+          "label": "Foto komplain maksimum",
+          "value": 5,
+          "unit": "foto",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "handoffMin",
+          "label": "Foto serah kurir minimum",
+          "value": 1,
+          "unit": "foto",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Batas bukti pada pengajuan komplain dan serah kurir berikutnya, terkait P-42. Bukti yang sudah tersimpan tidak dihapus atau diubah oleh pengaturan ini.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-28",
+      "key": "auth.password_min_length",
+      "group": "security",
+      "name": "Kebijakan kata sandi",
+      "description": "Kata sandi umum atau bocor ditolak. Maksimum 128 karakter, tanpa menyimpan atau menampilkan kata sandi pengguna.",
+      "fields": [
+        {
+          "key": "customerMin",
+          "label": "Minimum pelanggan",
+          "value": 8,
+          "unit": "karakter",
+          "type": "number",
+          "min": 8,
+          "step": 1,
+          "max": 128
+        },
+        {
+          "key": "staffMin",
+          "label": "Minimum Admin dan SuperAdmin",
+          "value": 12,
+          "unit": "karakter",
+          "type": "number",
+          "min": 12,
+          "step": 1,
+          "max": 128
+        },
+        {
+          "key": "maximum",
+          "label": "Panjang maksimum",
+          "value": 128,
+          "unit": "karakter",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "fixed": true,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Validasi kata sandi saat pendaftaran, aktivasi, perubahan, atau pemulihan akun. Perlakuan kata sandi lama perlu kebijakan server; halaman ini tidak mengganti kata sandi pengguna.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-29",
+      "key": "auth.verification_code_policy",
+      "group": "security",
+      "name": "Kode verifikasi email",
+      "description": "Kode baru membatalkan kode lama. Format enam digit dikunci agar selaras dengan alur verifikasi.",
+      "fields": [
+        {
+          "key": "digits",
+          "label": "Jumlah digit",
+          "value": 6,
+          "unit": "digit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "fixed": true,
+          "max": 1000000
+        },
+        {
+          "key": "minutes",
+          "label": "Masa berlaku",
+          "value": 10,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "wrongAttempts",
+          "label": "Maksimum kode salah",
+          "value": 5,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "resendSeconds",
+          "label": "Jeda kirim ulang",
+          "value": 60,
+          "unit": "detik",
+          "type": "number",
+          "min": 60,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "perHour",
+          "label": "Pengiriman per jam",
+          "value": 5,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Kebijakan penerbitan dan pemeriksaan kode verifikasi email. Kode baru membatalkan kode lama; masa berlaku kode yang sudah diterbitkan harus mengikuti aturan server yang ditetapkan.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-30",
+      "key": "auth.password_reset_token_minutes",
+      "group": "security",
+      "name": "Token pemulihan kata sandi",
+      "description": "Token sekali pakai. Pemulihan akun mengikuti alur pemilik akun, bukan perubahan kata sandi oleh staf.",
+      "fields": [
+        {
+          "key": "minutes",
+          "label": "Masa berlaku token",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "singleUse",
+          "label": "Wajib sekali pakai",
+          "value": true,
+          "unit": "",
+          "type": "boolean",
+          "min": 1,
+          "step": 1,
+          "fixed": true
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Masa berlaku token pemulihan saat diterbitkan dan aturan sekali pakai. Token yang sudah ada perlu mengikuti tenggat tersimpannya; halaman ini tidak menerbitkan token atau mereset akun.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-31",
+      "key": "auth.login_lockout_policy",
+      "group": "security",
+      "name": "Pembatasan login pelanggan",
+      "description": "Per akun dan IP diperiksa terpisah. Kebijakan khusus login staf tersedia pada P-41 / RL-02. Batas IP mengikuti ADR-003 dan P-41: 20/IP, 5/akun per 15 menit.",
+      "fields": [
+        {
+          "key": "failures",
+          "label": "Kegagalan per akun",
+          "value": 5,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "windowMinutes",
+          "label": "Jendela penghitungan",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "lockMinutes",
+          "label": "Penundaan login",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "captchaAt",
+          "label": "CAPTCHA mulai kegagalan",
+          "value": 1,
+          "unit": "ke",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Batas login pelanggan per akun dan IP, terkait P-41. Penghitung kegagalan dan penguncian aktif tidak boleh direset diam-diam; penerapan perubahan perlu diuji di server.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-32",
+      "key": "auth.session_lifetime",
+      "group": "security",
+      "name": "Masa berlaku sesi",
+      "description": "Batas idle dan durasi absolut berlaku terpisah. Perubahan sesi perlu pengujian pencabutan dan penyesuaian pengguna aktif.",
+      "fields": [
+        {
+          "key": "customerIdleDays",
+          "label": "Pelanggan tanpa aktivitas",
+          "value": 14,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "adminIdleMinutes",
+          "label": "Admin tanpa aktivitas",
+          "value": 30,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "adminAbsoluteHours",
+          "label": "Admin maksimum",
+          "value": 8,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "superadminIdleMinutes",
+          "label": "SuperAdmin tanpa aktivitas",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "superadminAbsoluteHours",
+          "label": "SuperAdmin maksimum",
+          "value": 4,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Kebijakan idle dan durasi absolut per peran. Perlakuan sesi yang sudah aktif harus ditetapkan dan diuji di server; menyimpan contoh ini tidak mencabut sesi.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-33",
+      "key": "auth.admin_activation_link_hours",
+      "group": "security",
+      "name": "Tautan aktivasi Admin",
+      "description": "Admin menetapkan kata sandi dan mendaftarkan MFA melalui tautan aktivasi. Tidak ada kata sandi awal yang dikirim.",
+      "fields": [
+        {
+          "key": "hours",
+          "label": "Masa berlaku tautan",
+          "value": 24,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "singleUse",
+          "label": "Wajib sekali pakai",
+          "value": true,
+          "unit": "",
+          "type": "boolean",
+          "min": 1,
+          "step": 1,
+          "fixed": true
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Masa berlaku tautan aktivasi Admin saat diterbitkan. Tautan tetap sekali pakai; perlakuan tautan yang sudah terbit mengikuti tenggat tersimpan dan alur penerbitan ulang.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-34",
+      "key": "retention.transaction_audit_years",
+      "group": "privacy",
+      "name": "Retensi transaksi dan audit terkait",
+      "description": "Baseline proyek sepuluh tahun. Kewajiban retensi harus diverifikasi operator sebelum produksi.",
+      "fields": [
+        {
+          "key": "years",
+          "label": "Retensi transaksi",
+          "value": 10,
+          "unit": "tahun",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Kebijakan retensi transaksi dan audit terkait memerlukan verifikasi kewajiban serta legal hold. Tidak menghapus transaksi; pelaksanaan retensi harus melalui proses terkontrol yang terpisah.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-35",
+      "key": "retention.non_transaction_audit_years",
+      "group": "privacy",
+      "name": "Retensi audit nontransaksi",
+      "description": "Mencakup audit akses, akun, dan perubahan konfigurasi; berbeda dari log aplikasi biasa.",
+      "fields": [
+        {
+          "key": "years",
+          "label": "Retensi audit nontransaksi",
+          "value": 5,
+          "unit": "tahun",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Retensi audit akses, akun, dan konfigurasi. Append-only tetap berlaku; halaman ini tidak menghapus catatan. Review kebijakan dan proses retensi server diperlukan sebelum produksi.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-36",
+      "key": "retention.inactive_customer_months",
+      "group": "privacy",
+      "name": "Anonimisasi akun tidak aktif",
+      "description": "Hanya akun tanpa login dan tanpa pesanan aktif. Pemberitahuan dikirim sebelum anonimisasi.",
+      "fields": [
+        {
+          "key": "inactiveMonths",
+          "label": "Tanpa aktivitas",
+          "value": 24,
+          "unit": "bulan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "noticeDays",
+          "label": "Pemberitahuan sebelumnya",
+          "value": 30,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Kebijakan anonimisasi akun tanpa aktivitas dan tanpa pesanan aktif, beserta pemberitahuan sebelumnya. Akun yang sudah ada memerlukan evaluasi dan antrean server; perubahan ini tidak menjalankan anonimisasi.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-37",
+      "key": "nfr.availability_target_pct",
+      "group": "service",
+      "name": "Target ketersediaan layanan",
+      "description": "Di luar pemeliharaan terjadwal. Nilai ini adalah target, bukan bukti ketersediaan yang sudah tercapai.",
+      "fields": [
+        {
+          "key": "percent",
+          "label": "Target bulanan",
+          "value": 99.5,
+          "unit": "%",
+          "type": "number",
+          "min": 1,
+          "step": 0.1,
+          "max": 100
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Target ketersediaan bulanan di luar pemeliharaan terjadwal. Mengubah angka tidak meningkatkan ketersediaan otomatis dan tidak menyatakan target telah tercapai; perlu pemantauan layanan.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-38",
+      "key": "nfr.recovery_targets",
+      "group": "service",
+      "name": "Target pemulihan data",
+      "description": "RPO adalah toleransi kehilangan data; RTO adalah waktu pemulihan layanan. Mengubah target tidak membuat backup otomatis.",
+      "fields": [
+        {
+          "key": "rpoHours",
+          "label": "RPO maksimum",
+          "value": 1,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "rtoHours",
+          "label": "RTO maksimum",
+          "value": 4,
+          "unit": "jam",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Target kehilangan data dan waktu pemulihan untuk rencana backup serta uji restore. Tidak mengubah jadwal backup atau memulihkan data; penerapannya membutuhkan pekerjaan operasional terpisah.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-39",
+      "key": "nfr.catalog_lcp_seconds",
+      "group": "service",
+      "name": "Target kecepatan katalog",
+      "description": "Target konten utama tampil pada jaringan 4G. Pencapaiannya memerlukan pengukuran dan optimasi terpisah.",
+      "fields": [
+        {
+          "key": "seconds",
+          "label": "Konten utama tampil dalam",
+          "value": 2.5,
+          "unit": "detik",
+          "type": "number",
+          "min": 0.1,
+          "step": 0.1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Target waktu tampil konten utama katalog pada jaringan 4G. Mengubah target tidak mempercepat halaman; pencapaiannya perlu pengukuran dan optimasi yang dibuktikan.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-40",
+      "key": "stock.reservation_window_by_method",
+      "group": "payment",
+      "name": "Reservasi stok per metode",
+      "description": "Jendela khusus setiap metode pembayaran. Nilai harus sesuai kemampuan dan kedaluwarsa resmi gateway sebelum produksi.",
+      "fields": [
+        {
+          "key": "qris",
+          "label": "QRIS",
+          "value": 10,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "wallet",
+          "label": "E-wallet",
+          "value": 10,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "transfer",
+          "label": "Transfer bank",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "virtualAccount",
+          "label": "Virtual account",
+          "value": 30,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "card",
+          "label": "Kartu kredit / debit",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "cod",
+          "label": "COD, langsung komit setelah validasi",
+          "value": 0,
+          "unit": "menit",
+          "type": "number",
+          "min": 0,
+          "step": 1,
+          "fixed": true,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": false,
+      "effect": "Nilai VA 30 menit dan kartu 15 menit berasal dari seed awal, perlu verifikasi vendor. COD tetap Siap Diproses dengan pembayaran Menunggu sampai uang diterima; reservasi berjalan mengikuti tenggat tersimpan.",
+      "lockedReason": ""
+    },
+    {
+      "code": "P-41",
+      "key": "security.rate_limits_config",
+      "group": "security",
+      "name": "Pembatasan permintaan",
+      "description": "Seluruh RL-01–RL-15 dari bagian 15.3. Penghitung akun dan IP terpisah; kegagalan penyimpanan menutup endpoint autentikasi dan aksi staf.",
+      "fields": [
+        {
+          "key": "customerIp15m",
+          "label": "RL-01: login pelanggan per IP / 15 menit",
+          "value": 20,
+          "unit": "gagal",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "staffAccount15m",
+          "label": "RL-02: login staf per akun / 15 menit",
+          "value": 5,
+          "unit": "gagal",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "staffIp15m",
+          "label": "RL-02: login staf per IP / 15 menit",
+          "value": 10,
+          "unit": "gagal",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "mfaAttempts",
+          "label": "RL-02: MFA per percobaan login",
+          "value": 5,
+          "unit": "gagal",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "staffLockMinutes",
+          "label": "RL-02: penundaan login staf",
+          "value": 30,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "staffCaptchaAt",
+          "label": "RL-02: CAPTCHA mulai kegagalan",
+          "value": 2,
+          "unit": "ke",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "registerHour",
+          "label": "RL-03: registrasi per IP / jam",
+          "value": 5,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "registerDay",
+          "label": "RL-03: registrasi per IP / hari",
+          "value": 20,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "verifyIpHour",
+          "label": "RL-04: kirim kode per IP / jam",
+          "value": 10,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "resetEmailHour",
+          "label": "RL-05: pemulihan per email / jam",
+          "value": 3,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "resetIpHour",
+          "label": "RL-05: pemulihan per IP / jam",
+          "value": 10,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "tokenAttempts",
+          "label": "RL-06: percobaan per token",
+          "value": 5,
+          "unit": "kali",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "searchMinute",
+          "label": "RL-07: pencarian per IP / menit",
+          "value": 30,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "cartMinute",
+          "label": "RL-08: keranjang per sesi dan IP / menit",
+          "value": 60,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "checkoutHour",
+          "label": "RL-09: checkout per akun / jam",
+          "value": 10,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "paymentHour",
+          "label": "RL-10: pembayaran per akun / jam",
+          "value": 10,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "complaintHour",
+          "label": "RL-11: pembatalan dan komplain / jam",
+          "value": 10,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "uploadHour",
+          "label": "RL-12: unggah per akun / jam",
+          "value": 20,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "staffMinute",
+          "label": "RL-13: aksi sensitif per staf / menit",
+          "value": 30,
+          "unit": "tindakan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "exportHour",
+          "label": "RL-13: ekspor per staf / jam",
+          "value": 5,
+          "unit": "ekspor",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "webhookMinute",
+          "label": "RL-14: webhook per IP / menit",
+          "value": 120,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "globalMinute",
+          "label": "RL-15: halaman dinamis per IP / menit",
+          "value": 300,
+          "unit": "permintaan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "RL-01 per akun mengikuti P-31; RL-04 per akun mengikuti P-29; RL-09 dibatasi P-04; RL-10 per pesanan mengikuti P-03. Penerapan penghitung aktif perlu diuji; webhook tetap wajib diverifikasi.",
+      "linked": [
+        "P-29",
+        "P-31",
+        "P-03",
+        "P-04"
+      ],
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-42",
+      "key": "security.upload_limits",
+      "group": "security",
+      "name": "Batas unggahan berkas",
+      "description": "JPEG, PNG, dan WebP diperiksa dari isi. Batas aplikasi wajib selaras dengan PHP dan web server.",
+      "fields": [
+        {
+          "key": "fileMb",
+          "label": "Ukuran maksimum per berkas",
+          "value": 5,
+          "unit": "MB",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "complaintFiles",
+          "label": "Berkas per komplain",
+          "value": 5,
+          "unit": "berkas",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 5
+        },
+        {
+          "key": "dimensionPx",
+          "label": "Lebar dan tinggi maksimum",
+          "value": 4000,
+          "unit": "piksel",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 4000
+        },
+        {
+          "key": "requestMb",
+          "label": "Batas total request server",
+          "value": 8,
+          "unit": "MB",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "fixed": true,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Batas request 8 MB hanya baca dan mengikuti konfigurasi server. Lima berkas berukuran 5 MB harus diunggah bertahap; satu request tetap harus berada dalam batas server.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-43",
+      "key": "retention.security_and_app_logs",
+      "group": "privacy",
+      "name": "Retensi log aplikasi dan keamanan",
+      "description": "Log teknis berbeda dari Audit Log. Retensi audit tetap mengikuti P-34 dan P-35.",
+      "fields": [
+        {
+          "key": "applicationDays",
+          "label": "Log aplikasi",
+          "value": 90,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "securityMonths",
+          "label": "Log keamanan",
+          "value": 12,
+          "unit": "bulan",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Retensi log aplikasi dan keamanan teknis, terpisah dari Audit Log P-34/P-35. Perubahan memerlukan review serta pekerjaan retensi server; halaman ini tidak menghapus log.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-44",
+      "key": "auth.max_concurrent_sessions",
+      "group": "security",
+      "name": "Sesi aktif bersamaan",
+      "description": "Sesi tertua dicabut saat batas terlampaui. Pengujian wajib mencakup pencabutan sesi per peran.",
+      "fields": [
+        {
+          "key": "customer",
+          "label": "Pelanggan",
+          "value": 5,
+          "unit": "sesi",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "admin",
+          "label": "Admin",
+          "value": 2,
+          "unit": "sesi",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "superadmin",
+          "label": "SuperAdmin",
+          "value": 2,
+          "unit": "sesi",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Batas sesi aktif bersamaan per peran. Saat batas terlampaui, sesi tertua harus dicabut oleh server; perlakuan sesi yang sudah aktif perlu ditetapkan dan diuji sebelum produksi.",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-45",
+      "key": "infra.scale_out_triggers",
+      "group": "service",
+      "name": "Pemicu peningkatan kapasitas",
+      "description": "Keputusan arsitektur ditinjau pengembang dan klien. Nilai ini tidak diubah melalui editor operasional.",
+      "fields": [
+        {
+          "key": "cpuPercent",
+          "label": "CPU rata-rata di atas",
+          "value": 70,
+          "unit": "%",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "cpuMinutes",
+          "label": "Durasi berulang pada jam sibuk",
+          "value": 15,
+          "unit": "menit",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "p95Seconds",
+          "label": "p95 respons di atas",
+          "value": 1,
+          "unit": "detik",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "workerSaturation",
+          "label": "Worker PHP-FPM penuh berulang",
+          "value": true,
+          "unit": "",
+          "type": "boolean",
+          "min": 1,
+          "step": 1
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Hanya baca. Pemicu untuk review arsitektur oleh pengembang dan klien melalui ADR, bukan aturan transaksi. Tidak menambah server, mengubah infrastruktur, atau diterapkan oleh editor operasional.",
+      "owner": "Pengembang dan klien",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    },
+    {
+      "code": "P-46",
+      "key": "security.patch_sla_days",
+      "group": "service",
+      "name": "Target pembaruan keamanan",
+      "description": "Tanggung jawab pengembang sejak perbaikan tersedia. Memerlukan pekerjaan pemeliharaan dan bukti pengujian rilis.",
+      "fields": [
+        {
+          "key": "criticalDays",
+          "label": "Kerentanan kritis maksimal",
+          "value": 7,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        },
+        {
+          "key": "highDays",
+          "label": "Kerentanan tinggi maksimal",
+          "value": 14,
+          "unit": "hari",
+          "type": "number",
+          "min": 1,
+          "step": 1,
+          "max": 1000000
+        }
+      ],
+      "sensitive": true,
+      "review": true,
+      "readonly": true,
+      "effect": "Hanya baca. Target pemeliharaan keamanan milik pengembang sejak perbaikan tersedia. Tidak memasang pembaruan otomatis atau diterapkan oleh editor operasional; pelaksanaan dan hasil uji rilis dicatat terpisah.",
+      "owner": "Pengembang",
+      "lockedReason": "Kebijakan ini diterapkan melalui rilis dan peninjauan teknis. Nilainya tidak dapat diubah dari panel operasional."
+    }
+  ]
+}

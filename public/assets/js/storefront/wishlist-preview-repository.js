@@ -4,15 +4,17 @@
 window.RylvaWishlistPreviewRepository = (() =>
 {
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const liveCatalog = document.documentElement.dataset.backendEnabled === "true";
   const query = new URLSearchParams(location.search);
   const scenarios = ["ready", "empty", "loading", "account", "merge", "mergePartial", "mergeError", "mergeTimeout",
     "loadError", "offline", "timeout", "maintenance", "denied", "session", "verification", "partial", "notFound",
     "outOfStock", "unavailable", "invalidPrice", "brokenImage", "longContent", "storageBlocked", "storageCorrupt",
     "saveError", "saveTimeout", "rateLimited", "addError", "conflict", "appendError", "stale"];
-  const workbench = local && query.get("preview") === "wishlist";
+  const workbench = !liveCatalog && local && query.get("preview") === "wishlist";
   const scenario = workbench && scenarios.includes(query.get("state")) ? query.get("state") : "normal";
   const products = window.RylvaStorefrontProductPreviewData?.products || [];
-  const guestKey = workbench ? "rylva-wishlist-workbench-" + scenario : "rylva-wishlist-guest-v1";
+  const guestKey = liveCatalog ? "rylva-wishlist-catalog-guest-v1"
+    : workbench ? "rylva-wishlist-workbench-" + scenario : "rylva-wishlist-guest-v1";
   const merging = scenario.startsWith("merge");
   const accountScenario = ["account", "saveError", "saveTimeout", "rateLimited", "denied", "session", "verification"].includes(scenario) || merging;
   const guestSeed = workbench && scenario !== "empty" && (!accountScenario || merging)
@@ -37,7 +39,7 @@ window.RylvaWishlistPreviewRepository = (() =>
 
   function readOwner()
   {
-    if (!local)
+    if (!local || liveCatalog)
     {
       return null;
     }

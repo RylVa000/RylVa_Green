@@ -139,11 +139,19 @@
     try
     {
       const url = new URL(value, window.location.href);
-      if (asset && url.origin === window.location.origin && url.pathname.startsWith("/assets/images/"))
+      if (asset)
       {
-        return escapeHtml(url.href);
+        if (url.origin !== window.location.origin || url.username || url.password)
+        {
+          return null;
+        }
+        if (url.pathname === "/catalog/image" && url.searchParams.has("key"))
+        {
+          return escapeHtml(window.RylvaQueryRouting?.physicalUrl(url.href) || url.href);
+        }
+        return url.pathname.startsWith("/assets/images/") ? escapeHtml(url.href) : null;
       }
-      return !asset && url.protocol === "https:" && !url.username && !url.password ? escapeHtml(url.href) : null;
+      return url.protocol === "https:" && !url.username && !url.password ? escapeHtml(url.href) : null;
     }
     catch
     {
@@ -196,6 +204,10 @@
 
   function nextStep()
   {
+    if (!adapter.isPreview && snapshot.orderStatus === "Menunggu Pembayaran")
+    {
+      return ["Menunggu pembayaran", "Periksa metode dan status pembayaran yang tercatat pada pesanan ini.", null];
+    }
     if (snapshot.archived)
     {
       return ["Riwayat hanya dapat dilihat", "Data historis ini tidak menyediakan tindakan perubahan.", null];
@@ -240,7 +252,7 @@
             <p class="detail-product-meta">${escapeHtml(item.variant || "Varian belum tersedia")}</p>
             ${item.sku ? `<p class="detail-product-meta">SKU ${escapeHtml(item.sku)}</p>` : ""}
           </div>
-          <strong>${money(item.amount * item.quantity)}</strong>
+          <strong>${money(item.lineTotal ?? item.amount * item.quantity)}</strong>
         </div>
         <p class="detail-product-price">${escapeHtml(item.quantity)} ${escapeHtml(item.unit || "unit")} × ${money(item.amount)}</p>
         ${item.configuration ? `<p class="detail-configuration">${escapeHtml(item.configuration)}</p>` : ""}
@@ -248,20 +260,20 @@
     </li>`;
   }
 
-  function renderHistory(isTracking = false)
+  function renderHistory()
   {
     const history = Array.isArray(snapshot.history) ? snapshot.history : [];
+    const current = history.find((event) => event.isCurrent === true) || (adapter.isPreview ? history[0] : null);
     function entries(values)
     {
-      return values.map((event) => `<li>
+      return values.map((event) => `<li${event === current ? ' aria-current="step"' : ""}>
         <h3>${escapeHtml(event.title)}</h3>
         <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
-        <p>${escapeHtml(event.detail)}</p>
+        ${event.detail ? `<p>${escapeHtml(event.detail)}</p>` : ""}
       </li>`).join("\n");
     }
-    const headingId = isTracking ? "tracking-history-heading" : "history-heading";
-    return `<section class="${isTracking ? "detail-tracking-history" : "detail-section"}" aria-labelledby="${headingId}">
-      <h2 id="${headingId}">Riwayat Pesanan</h2>
+    return `<section class="detail-section" aria-labelledby="history-heading">
+      <h2 id="history-heading">Riwayat Pesanan</h2>
       ${history.length ? `<ol class="detail-timeline">${entries(history.slice(0, 4))}</ol>` : "<p>Riwayat belum tersedia. Perbarui status untuk memeriksa lagi.</p>"}
       ${history.length > 4 ? `<details>
         <summary>Lihat seluruh riwayat ${icon("chevron")}</summary>
@@ -347,8 +359,20 @@
     const disabled = reading || busy || uncertain || stale || navigator.onLine === false;
     const trackingUrl = safeUrl(snapshot.trackingUrl);
     const recipient = snapshot.recipient;
+    const methods =
+    {
+      QRIS: "QRIS",
+      VIRTUAL_ACCOUNT: "Virtual Account",
+      TRANSFER_BANK: "Transfer bank",
+      E_WALLET: "E-wallet",
+      KARTU_KREDIT_DEBIT: "Kartu kredit/debit",
+      qris: "QRIS",
+      va: "Virtual Account",
+      transfer: "Transfer bank",
+      wallet: "E-wallet"
+    };
     const methodLabel = snapshot.isCod ? "Bayar di tempat (COD)"
-      : ({ qris: "QRIS", va: "Virtual Account", transfer: "Transfer bank", wallet: "E-wallet" }[snapshot.attempt?.method] || "Belum tersedia");
+      : methods[snapshot.paymentMethod || snapshot.attempt?.method] || "Belum tersedia";
     const method = !snapshot.isCod && snapshot.attempt?.provider?.name
       ? methodLabel + " — " + snapshot.attempt.provider.name : methodLabel;
     const oldFocus = document.activeElement?.dataset?.orderAction;
@@ -407,6 +431,7 @@
         <section class="detail-section" aria-labelledby="cost-heading">
           <div class="detail-section-heading">
             <h2 id="cost-heading">Rincian Pembayaran</h2>
+            ${snapshot.invoiceStatus ? `<a class="button button-secondary" href="${escapeHtml(invoiceUrl(snapshot.orderId))}">Lihat Invoice</a>` : ""}
             ${snapshot.receiptAvailable ? `<button type="button" class="button button-secondary" data-order-action="receipt" ${busy ? "disabled" : ""}>Bukti Pelunasan</button>` : ""}
           </div>
           <dl class="detail-meta detail-payment-method">
@@ -422,6 +447,13 @@
             <p>Status pembayaran: ${escapeHtml(snapshot.paymentStatus)}</p>
           </div>
           ${adapter.paymentUrl && primary !== "pay" ? `<button type="button" class="text-button" data-order-action="pay" ${busy ? "disabled" : ""}>Lihat Pembayaran</button>` : ""}
+          ${snapshot.sandboxPayment && snapshot.orderStatus === "Menunggu Pembayaran" ? `
+            <div class="detail-action-buttons">
+              ${snapshot.paymentUrl && safeUrl(snapshot.paymentUrl)
+                ? `<a class="button" href="${safeUrl(snapshot.paymentUrl)}" target="_blank" rel="noopener noreferrer">Buka Midtrans Sandbox</a>`
+                : snapshot.canOpenPayment ? button("Siapkan Pembayaran Sandbox", "sandbox-open", false, disabled) : ""}
+              ${button("Periksa Status Pembayaran", "sandbox-refresh", true, disabled)}
+            </div>` : ""}
         </section>
         ${renderCases()}
         ${renderHistory()}
@@ -471,7 +503,9 @@
       <span class="status-mark">${icon("alert")}</span>
       <h2 tabindex="-1">Detail pesanan belum tersedia</h2>
       <p>${escapeHtml(errors[error.code] || errors.loadError)}</p>
-      ${button("Coba Muat Lagi", "refresh", false, Date.now() < retryUntil)}
+      ${!adapter.isPreview && error.code === "login"
+        ? `<a class="button" href="/pages/auth/customer-login.html?returnTo=${encodeURIComponent(location.pathname + location.search)}">Masuk ke Akun</a>`
+        : button("Coba Muat Lagi", "refresh", false, Date.now() < retryUntil)}
       ${button("Panduan Akses", "help", true)}
     </section>`;
     announce(errors[error.code] || errors.loadError);
@@ -649,8 +683,11 @@
           <span>Status Pengiriman</span>
           <span class="badge" data-status="${escapeHtml(snapshot.shippingStatus)}">${escapeHtml(snapshot.shippingStatus)}</span>
         </div>
+        ${snapshot.liveTracking && snapshot.trackingCourier && snapshot.trackingNumber ? button("track-live", "Periksa status kurir") : ""}
+        <div id="tracker-provider-status" role="status"></div>
+        <ol id="tracker-provider-history" class="tracking-timeline" hidden></ol>
         <h2 id="tracking-history-heading">Riwayat Pesanan & Pengiriman</h2>
-        ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li ${index === 0 ? 'aria-current="step"' : ""}>
+        ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li${(event.isCurrent ?? index === 0) ? ' aria-current="step"' : ""}>
           <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
           <span class="tracking-point" aria-hidden="true"></span>
           <div>
@@ -661,6 +698,42 @@
       </section>
     </div>
     <div class="dialog-actions">${button("Tutup", "close")}</div>`);
+  }
+
+  async function refreshCarrier(control)
+  {
+    const status = document.getElementById("tracker-provider-status");
+    const history = document.getElementById("tracker-provider-history");
+    control.disabled = true;
+    status.textContent = "Memeriksa resi…";
+    try
+    {
+      const params = new URLSearchParams({ action: "track", waybill: snapshot.trackingNumber, courier: snapshot.trackingCourier });
+      const result = await window.RylvaBackend.request("/api_shipping.php?" + params);
+      const labels = { PENDING: "Paket baru diproses", DELIVERED: "Terkirim", RETURNED: "Dikembalikan" };
+      status.textContent = result.source === "pending" ? result.message
+        : "Status kurir " + (labels[result.data.trackingStatus] || result.data.trackingStatus);
+      history.replaceChildren();
+      for (const event of result.data.history)
+      {
+        const row = document.createElement("li");
+        const description = document.createElement("p");
+        const eventDate = document.createElement("time");
+        description.textContent = [event.description, event.location].filter(Boolean).join(" · ");
+        eventDate.textContent = event.date;
+        row.append(eventDate, description);
+        history.append(row);
+      }
+      history.hidden = history.childElementCount === 0;
+    }
+    catch (error)
+    {
+      status.textContent = error.message;
+    }
+    finally
+    {
+      control.disabled = false;
+    }
   }
 
   function trackingNumber()
@@ -933,6 +1006,12 @@
     }
   }
 
+  function invoiceUrl(orderId)
+  {
+    const path = "/pages/customer/order-invoice.html?orderId=" + encodeURIComponent(orderId);
+    return window.RylvaQueryRouting?.physicalUrl(path) || path;
+  }
+
   async function receipt()
   {
     openDialog("Bukti Pelunasan", `<div class="dialog-body" aria-busy="true"><p>Memuat bukti pelunasan…</p></div>`);
@@ -984,6 +1063,40 @@
       return;
     }
     const action = control.dataset.orderAction || "close";
+    if (action === "sandbox-open" || action === "sandbox-refresh")
+    {
+      if (busy || reading || !snapshot?.sandboxPayment)
+      {
+        return;
+      }
+      busy = true;
+      render();
+      try
+      {
+        const updated = await adapter.payment(action === "sandbox-open" ? "open" : "refresh");
+        if (!validSnapshot(updated))
+        {
+          throw new Error("Informasi pembayaran belum dapat dibaca.");
+        }
+        snapshot = updated;
+        receivedAt = performance.now();
+        announce(action === "sandbox-open" && !snapshot.paymentUrl
+          ? "Tautan pembayaran belum tersedia. Periksa status pembayaran kembali."
+          : "Status pembayaran " + snapshot.paymentStatus + ".");
+      }
+      catch (error)
+      {
+        announce(error.message);
+        connection.textContent = error.message;
+        connection.hidden = false;
+      }
+      finally
+      {
+        busy = false;
+        render();
+      }
+      return;
+    }
     if (action === "refresh")
     {
       if (await load())
@@ -1062,6 +1175,10 @@
     else if (action === "track")
     {
       showTracking();
+    }
+    else if (action === "track-live")
+    {
+      await refreshCarrier(control);
     }
     else if (action === "view-case")
     {

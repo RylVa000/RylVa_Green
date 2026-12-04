@@ -4,6 +4,44 @@ Disusun 21 November 2026 setelah audit UI publik. Tahap berikutnya adalah menghu
 
 ## Kondisi awal
 
+Pembaruan status 28 November: M0 fondasi/staging tersedia; M1 masih dikerjakan
+meskipun jalur inti akun, staf/MFA dan Google telah lulus menurut pemilik.
+Pengaturan sistem dan profil/keamanan staf kini terhubung dan diuji lokal,
+belum dipasang. [Parameter](coverage/system-parameters-m1-2026-11-28.md),
+[profil staf](coverage/staff-profile-security-m1-2026-11-28.md).
+M2 baru fondasi stok yang diuji lokal;
+katalog/admin produk dan alur stok belum terhubung penuh. Migrasi 0002–0005
+sudah diterapkan pada hosting, melanjutkan catatan lama di bawah. Upload
+berikutnya digabung sesuai preferensi pemilik. [Peta milestone](coverage/milestone-status-2026-11-28.md).
+
+Pembaruan 27 November 2026: [hash berversi dan privilege audit](coverage/audit-hardening-m1-2026-11-27.md)
+serta penguatan jangkar cron lulus pengujian lokal MySQL/MariaDB. Migrasi 0005,
+grant, pemisahan filesystem, penjadwalan/peringatan dan UAT hosting belum diterapkan.
+Status tetap M1 dikerjakan; alokasi kalender dan cakupan fase berikutnya tidak berubah.
+
+Pembaruan 26 November 2026: alur staf, pemulihan SuperAdmin, pengajuan penghapusan
+pelanggan dan fondasi buku besar stok direkonsiliasi terhadap spesifikasi. Ada
+migrasi lokal 0003/0004 yang belum diterapkan pada hosting. M1 masih dikerjakan;
+M2 mulai pada fondasi stok, sementara katalog/FEFO/paket belum terhubung. Jadwal
+kalender tetap rencana awal. Lihat [review dan bukti terbaru](coverage/account-lifecycle-and-stock-review-2026-11-26.md).
+
+Pembaruan 24 November 2026: backend staf/enrollment, alamat dan perubahan email
+telah diuji pada MySQL/MariaDB lokal. Bootstrap dua SuperAdmin dan pemetaan
+konfigurasi layanan privat tersedia; satu sesi Snap Sandbox Rp1.000 berhasil
+dibuat tanpa pembayaran. Dua pemegang SuperAdmin sudah divalidasi privat.
+Server/UI Google OIDC kini diuji lokal dengan token sintetis; UAT Google nyata,
+transaksi pesanan/stok dan webhook aplikasi tetap terbuka.
+Lihat [bukti M1](coverage/backend-account-access-m1.md)
+dan [Sandbox](architecture/midtrans-sandbox.md). Hosting tetap menunggu batch;
+keberhasilan tes ini tidak menutup fase atau mengubah estimasi M0–M8.
+
+Pembaruan 23 November 2026: rancangan interaktif empat kelompok akses staf/MFA,
+akun pelanggan lanjutan, Google dan pratinjau katalog telah dikerjakan lokal.
+Lihat [cakupan](coverage/access-catalog-flows.md). Atas permintaan pemilik,
+deployment dikumpulkan dalam batch berikutnya; tidak ada paket lama yang dianggap
+memuat semua perubahan baru. Status integrasi backend M1–M2 tetap terpisah dari
+penyelesaian rancangan frontend ini.
+
 - UI publik, pelanggan, dan autentikasi tersedia pada 34 route. Audit terakhir mencatat 29 suite frontend lulus; ini belum membuktikan integrasi backend.
 - Dua puluh halaman utama dan pendukung staf tersedia sebagai prototipe. Gunakan kembali tampilan tersebut saat menghubungkan layanan.
 - Pemeriksaan `config/routes.php`, `src/Bootstrap.php`, contoh controller Cart/webhook pembayaran, layanan reservasi stok, dan tes konkurensi stok menemukan bagian yang masih berupa kerangka. Sebagian utilitas, seperti pembuat koneksi PDO, sudah memiliki implementasi. Kesiapan tiap bagian dipetakan pada M0.
@@ -20,12 +58,14 @@ Pekerjaan lokal M0 sudah dimulai lebih awal atas permintaan pengguna. Rentang ka
 | Lingkungan PHP/MySQL terpisah | Selesai lokal | PHP pada 4186, MySQL uji pada 13367; konfigurasi pengguna dipertahankan. |
 | Bootstrap/routing/respons/PDO | Selesai untuk fondasi | Beranda/aset/alias lama, error HTTP dan koneksi diagnosis lokal berjalan. API bisnis belum terhubung. |
 | Tes dasar | Selesai untuk fondasi | 61 pemeriksaan PHP, pemeriksaan HTTP/render serta lint lulus; rincian pada laporan M0. |
-| CI | Siap diperiksa di GitHub | Workflow dan perintah lokal lulus, termasuk database baru dan audit dependensi. Matrix GitHub-hosted menunggu commit/push yang diminta pengguna. |
+| CI | Selesai untuk snapshot M0 | [Run 44965848392](https://github.com/RylVa000/RylVa_Green/actions/runs/44965848392) lulus empat job: fondasi PHP 8.2/8.3 dan struktur MySQL 8.4/MariaDB 11.8.6. Perubahan M1 berikutnya memerlukan run baru. |
 | Kontrak/mock adapter | Selesai untuk M0 | Pembayaran/kurir memiliki kontrak serta 59 pemeriksaan; mock terpisah dari staging/production dan tidak mengubah database bisnis. |
 | Paket dan Apache staging lokal | Selesai lokal | Paket ZIP berintegritas dan Apache terlindungi lulus 9 kelompok pemeriksaan. |
-| Staging online | Selesai untuk peninjauan UI/fondasi | [Domain HTTPS](coverage/hosting-staging-online.md) berjalan dengan mode query tanpa perubahan Nginx. 54 dokumen, 9 kelompok HTTP/render dan 10 kelompok navigasi lulus online; rilis 604 berkas terverifikasi. Koneksi database/ekstensi MySQL online belum diperiksa; tidak ada SQL hosting. |
+| Staging online | Selesai untuk peninjauan UI/fondasi | [Domain HTTPS](coverage/hosting-staging-online.md) berjalan dengan mode query tanpa perubahan Nginx. 54 dokumen, 9 kelompok HTTP/render dan 10 kelompok navigasi lulus online; rilis 604 berkas terverifikasi. |
+| Struktur database hosting | Impor dan akses PDO terverifikasi | Metadata mengonfirmasi MariaDB 11.8.6, 68 tabel, 10 view, 23 trigger, tujuh tabel inti dan empat kolom delta M1. Setelah host diperbaiki ke `127.0.0.1`, endpoint akun HTTPS mengonfirmasi PDO dan sesi. |
+| M1 keamanan dan akun | Dikerjakan; backend akun aktif di staging | Pemilik memasang paket manual `20261122_062933_d10ba851`. API/sesi/CSRF/kebijakan dan render login/daftar lulus pemeriksaan HTTPS. SMTP/Turnstile terkonfigurasi; UAT provider nyata, cron, navigasi akun, UI staf dan fitur akun lanjutan masih tersisa. |
 
-Status fase: **M0 Dikerjakan**; **M1–M8 Belum dimulai**. Lihat [bukti fondasi M0](coverage/backend-foundation-m0.md), [lanjutan CI/adapter/staging](coverage/m0-ci-adapters-staging.md), [backlog terurut](implementation-backlog.md) dan [runbook CI/staging](runbook/ci-and-staging.md).
+Status fase per 26 November: **M0 fondasi/staging dan PDO terverifikasi** (latihan pemulihan hosting tetap menjadi gerbang produksi); **M1 Dikerjakan**; **M2 Fondasi stok dikerjakan lokal**; **M3–M8 Belum dimulai**. Lihat [review terbaru](coverage/account-lifecycle-and-stock-review-2026-11-26.md), [bukti fondasi M0](coverage/backend-foundation-m0.md), [backlog terurut](implementation-backlog.md) dan [runbook CI/staging](runbook/ci-and-staging.md).
 
 ## Asumsi jadwal
 
@@ -97,4 +137,4 @@ Gerbang produksi mengikuti Bagian 25.6: kriteria penerimaan terkait, sandbox/web
 - [Kelengkapan prototipe staf](coverage/staff-ui-completion.md).
 - [Cakupan autentikasi staf](coverage/staff-auth-coverage.md).
 
-Langkah berikutnya adalah menjalankan **workflow yang sudah tersedia di GitHub dan staging pada host tujuan** setelah akses/domain tersedia. Kontrak/mock adapter dan backlog telah disiapkan. Sesudah gerbang fondasi terkait terpenuhi, lanjutkan M1 untuk sesi, autentikasi, CSRF, MFA dan otorisasi server. Rencana ini tidak membuat pengingat otomatis; pekerjaan lokal yang sudah dilaksanakan dicatat pada tabel kemajuan.
+Workflow M0, staging, delta M1 dan koneksi akun sudah tersedia. Langkah berikutnya ialah UAT registrasi/CAPTCHA/email nyata, cron retry serta fitur M1 yang tersisa. Paket dipasang melalui File Manager/Web Terminal sehingga transfer FTP besar tidak lagi menjadi prasyarat aktivasi ini. Rencana ini tidak membuat pengingat otomatis.

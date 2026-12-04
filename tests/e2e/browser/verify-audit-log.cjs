@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const nodePath = require("node:path");
+const { pathToFileURL } = require("node:url");
 const puppeteer = require("../../../tools/testing/browser-runtime.cjs");
 
 async function verifyAuditLog()
@@ -10,15 +12,17 @@ async function verifyAuditLog()
     headless: true
   });
   const page = await browser.newPage();
-  const base = "file:///C:/laragon/www/rylva-green/public/";
+  const publicRoot = nodePath.resolve(__dirname, "../../../public");
+  const base = pathToFileURL(publicRoot + nodePath.sep).href;
   const folder = ".impeccable/review/audit-log";
+  fs.mkdirSync(folder, { recursive: true });
   const errors = [];
   const checks = [];
   const captures = [];
   page.on("pageerror", (error) => errors.push(error.message));
   async function go(query = "")
   {
-    await page.goto(base + "audit-log.html" + query, { waitUntil: "networkidle0" });
+    await page.goto(base + "pages/superadmin/audit-log.html" + query, { waitUntil: "networkidle0" });
     await page.evaluate(() => document.fonts.ready);
   }
   async function click(selector)
@@ -114,7 +118,9 @@ async function verifyAuditLog()
     checks.push("Explicit integrity simulation, zero state, load failure and retry retain filters");
     for (const file of ["admin-dashboard", "financial-report", "orders-queue", "products", "production-materials", "customers", "closure-calendar", "bouquet-production"])
     {
-      await page.goto(`${base}${file}.html?role=superadmin`, { waitUntil: "networkidle0" });
+      const audience = ["audit-log", "financial-report", "staff-accounts", "system-parameters"].includes(file)
+        ? "superadmin" : "staff";
+      await page.goto(`${base}pages/${audience}/${file}.html?role=superadmin`, { waitUntil: "networkidle0" });
       const link = await page.$eval("[data-audit-link]", (node) =>
       {
         return { href: node.href, title: node.title, visible: Boolean(node.getClientRects().length) };

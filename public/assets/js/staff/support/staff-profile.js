@@ -2,6 +2,13 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    const script = document.createElement("script");
+    script.src = new URL("staff-profile-backend.js", document.currentScript.src).href;
+    document.head.append(script);
+    return;
+  }
   const hub = window.staffHub;
   const { node, button, link, badge, banner, panel, field, input, value } = hub;
   const allowedTabs = ["profile", "security", "sessions", "activity"];

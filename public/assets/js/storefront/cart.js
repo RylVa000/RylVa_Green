@@ -2,7 +2,7 @@
 
 (() =>
 {
-  const repository = window.RylvaCartPreviewRepository;
+  const repository = window.RylvaCartLiveRepository || window.RylvaCartPreviewRepository;
   const root = document.getElementById("cart-root");
   const notice = document.getElementById("cart-notice");
   const contextLabel = document.getElementById("cart-context");
@@ -10,7 +10,7 @@
   const dialogTitle = document.getElementById("cart-dialog-title");
   const dialogContent = document.getElementById("cart-dialog-content");
   const announcement = document.getElementById("cart-announcement");
-  const contextKey = "rylva-cart-preview-context-v1:" + repository.scenario;
+  const contextKey = repository.live ? "rylva-cart-context-v1" : "rylva-cart-preview-context-v1:" + repository.scenario;
   const selected = new Set();
   const drafts = new Map();
   const errors = new Map();
@@ -63,7 +63,7 @@
     {
       return item.issue || "Produk ini tidak tersedia. Hapus untuk melanjutkan Checkout.";
     }
-    if (!validPrice(item) || !item.unit || !item.productId || !item.variantId)
+    if (!validPrice(item) || !item.unit || !item.productId || (!repository.live && !item.variantId))
     {
       return "Informasi produk perlu diperiksa. Perbarui keranjang sebelum Checkout.";
     }
@@ -175,6 +175,10 @@
     {
       return "Muat keranjang terbaru untuk memastikan isi dan jumlahnya.";
     }
+    if (repository.live && !cart.checkoutAvailable)
+    {
+      return "Checkout belum tersedia.";
+    }
     if (!navigator.onLine)
     {
       return "Sambungkan kembali ke internet sebelum Checkout.";
@@ -211,7 +215,7 @@
     const hasDiscount = validPrice(item) && item.basePrice > item.price;
     const issue = fieldError || problem || item.changeMessage
       || (item.availableStock <= cart.limits.lowStock ? "Stok terbatas: " + item.availableStock + " " + item.unit + "." : "");
-    const photo = failedImages.has(item.lineId)
+    const photo = !item.image || failedImages.has(item.lineId)
       ? '<span class="cart-photo-fallback">Foto belum tersedia</span>'
       : `<img src="${escapeHtml(item.image)}" data-product="${escapeHtml(item.imageKey)}"
           data-cart-image="${lineId}" alt="${name}" loading="eager">`;
@@ -261,7 +265,7 @@
                 ${disabled || !item.available || item.quantity <= 1 ? "disabled" : ""}>−</button>
               <label class="visually-hidden" for="cart-quantity-${lineId}">Jumlah ${name}, maksimal ${maxQuantity}</label>
               <input id="cart-quantity-${lineId}" data-cart-quantity="${lineId}" type="text"
-                inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"
+                inputmode="numeric" pattern="[0-9]*" maxlength="${repository.live ? 7 : 4}" autocomplete="off"
                 value="${escapeHtml(draft)}" aria-describedby="cart-feedback-${lineId}"
                 aria-invalid="${Boolean(fieldError)}" ${disabled || !item.available ? "disabled" : ""}>
               <button type="button" data-cart-action="increase" data-line-id="${lineId}"
@@ -339,16 +343,12 @@
   function renderCart(focusId = null)
   {
     root.setAttribute("aria-busy", String(pending));
-    contextLabel.textContent = cart.mode === "account"
+    contextLabel.textContent = !repository.live && cart.mode === "account"
       ? "Keranjang pelanggan dengan data contoh. Perubahan hanya pada pratinjau ini."
       : "Periksa pilihan dan jumlah sebelum Checkout. Keranjang belum mengunci stok.";
     renderNotice();
-    const totalCount = document.querySelector(".storefront-cart-count");
-    if (totalCount)
-    {
-      totalCount.textContent = cart.items.length;
-      totalCount.closest("button").setAttribute("aria-label", "Keranjang, " + cart.items.length + " jenis produk contoh");
-    }
+    const totalCount = cart.items.reduce((total, item) => total + item.quantity, 0);
+    window.RylvaStorefrontCartBadge.update(totalCount);
     if (!cart.items.length)
     {
       root.innerHTML = `
@@ -388,6 +388,11 @@
   function acceptSnapshot(nextCart)
   {
     cart = nextCart;
+    const mergeNotice = repository.takeMergeNotice?.();
+    if (mergeNotice)
+    {
+      activeNotice = { message: mergeNotice, tone: "info" };
+    }
     if (!selectionInitialized)
     {
       const initial = savedContext?.selected || cart.items.filter((item) => item.selected).map((item) => item.lineId);
@@ -688,6 +693,27 @@
     {
       return;
     }
+    if (repository.live)
+    {
+      const path = "/pages/customer/checkout.html?from=cart";
+      try
+      {
+        sessionStorage.setItem("rylva-checkout-selection-v1", JSON.stringify([...selected]));
+        const previous = JSON.parse(sessionStorage.getItem("rylva-checkout-order-intent-v1"));
+        if (previous?.completed)
+        {
+          sessionStorage.removeItem("rylva-checkout-order-intent-v1");
+        }
+      }
+      catch
+      {
+        setNotice("Pilihan Checkout belum tersimpan. Periksa izin penyimpanan peramban.", "warning");
+        return;
+      }
+      const target = cart.mode === "guest" ? "/pages/auth/customer-login.html?returnTo=" + encodeURIComponent(path) : path;
+      window.location.assign(window.RylvaQueryRouting?.physicalUrl(target) || target);
+      return;
+    }
     pending = true;
     renderCart();
     saveContext();
@@ -858,7 +884,14 @@
     {
       const navigate = () =>
       {
-        if (action === "orders")
+        if (repository.live && (action === "shop" || action === "home" || (action === "product" && item?.slug)))
+        {
+          const target = action === "shop" ? "/pages/public/catalog.html" : action === "home" ? "/pages/public/home.html"
+            : "/pages/public/product-detail.html?product=" + encodeURIComponent(item.slug)
+              + (item.variantId ? "&variant=" + encodeURIComponent(item.variantId) : "");
+          window.location.assign(window.RylvaQueryRouting?.physicalUrl(target) || target);
+        }
+        else if (action === "orders")
         {
           window.location.assign("/pages/customer/my-orders.html");
         }

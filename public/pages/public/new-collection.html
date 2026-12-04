@@ -3,16 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.">
   <meta name="page-type" content="place">
   <meta name="page-kind" content="place">
   <meta name="site-kind" content="other">
   <meta name="theme-color" content="#375534">
-  <meta name="robots" content="noindex, nofollow">
-  <meta property="og:title" content="Koleksi Baru | RylVa Green">
-  <meta property="og:description" content="Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.">
-  <meta property="og:image" content="/assets/images/homepage/hero-monstera.webp">
-  <title>Koleksi Baru | RylVa Green</title>
   <link rel="icon" href="../../assets/images/storefront/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../../assets/css/storefront/storefront-shell.css">
   <link rel="stylesheet" href="../../assets/css/storefront/customer-status.css">
@@ -23,6 +17,9 @@
   <link rel="stylesheet" href="../../assets/css/storefront/shipping-information.css">
   <link rel="stylesheet" href="../../assets/css/storefront/information-policy.css">
   <link rel="stylesheet" href="../../assets/css/storefront/commercial-pages.css">
+  <script src="../../assets/js/shared/backend-client.js" defer></script>
+  <script src="../../assets/js/storefront/cart-live-repository.js" defer></script>
+  <script src="../../assets/js/storefront/wishlist-live-repository.js" defer></script>
   <script src="../../assets/js/storefront/storefront-shell.js" defer></script>
   <script src="../../assets/js/storefront/storefront-product-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/cart-preview-data.js" defer></script>
@@ -39,7 +36,31 @@
   <script src="../../assets/js/storefront/storefront-product-navigation.js" defer></script>
   <script src="../../assets/js/storefront/collections-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/storefront-collections.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/storefront/public-catalog.css">
+  <script src="../../assets/js/storefront/public-catalog-adapter.js" defer></script>
+  <script src="../../assets/js/storefront/public-catalog.js" defer></script>
   <script src="../../assets/js/storefront/catalog-filter.js" defer></script>
+  <title>Koleksi Baru | RylVa Green</title>
+  <meta name="description" content="Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fpublic%2Fnew-collection.html">
+  <meta property="og:title" content="Koleksi Baru | RylVa Green">
+  <meta property="og:description" content="Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fpublic%2Fnew-collection.html">
+  <meta property="og:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:site_name" content="RylVa Green">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image:secure_url" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Koleksi Baru | RylVa Green">
+  <meta name="twitter:description" content="Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.">
+  <meta name="twitter:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta name="twitter:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
 </head>
 <body class="home-page catalog-page collections-page information-collections" data-collection="new">
   <a class="skip-link" href="#home-main">Lewati ke isi utama</a>
@@ -84,9 +105,9 @@
             <img src="../../assets/images/storefront/wishlist.svg" width="24" height="24" alt="">
             <span>Wishlist</span>
           </button>
-          <button class="storefront-account-action" type="button" data-storefront-page="Keranjang" aria-label="Keranjang, 2 produk contoh">
+          <button class="storefront-account-action" type="button" data-storefront-page="Keranjang" aria-label="Keranjang kosong">
             <img src="../../assets/images/storefront/cart.svg" width="24" height="24" alt="">
-            <span class="storefront-cart-count" aria-hidden="true">2</span>
+            <span class="storefront-cart-count" aria-hidden="true" hidden>0</span>
             <span>Keranjang</span>
           </button>
         </nav>
@@ -135,19 +156,6 @@
     Pratinjau koleksi dengan produk contoh.
   </p>
   <main class="collections-main" id="home-main" tabindex="-1">
-    <header class="policy-banner">
-      <div class="shipping-container collection-banner-inner">
-        <nav class="shipping-breadcrumb" aria-label="Breadcrumb">
-          <a href="/pages/public/home.html">Beranda</a>
-          <span aria-hidden="true">/</span>
-          <a href="/pages/public/catalog.html">Katalog</a>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">Koleksi Baru</span>
-        </nav>
-        <h1 id="catalog-title">Koleksi Baru</h1>
-        <p>Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.</p>
-      </div>
-    </header>
     <div class="home-main catalog-main">
       <aside class="catalog-filter-panel" id="catalog-filter-panel" aria-label="Filter produk">
         <div class="catalog-filter-heading">
@@ -248,12 +256,23 @@
           </fieldset>
         </form>
       </aside>
-      <section class="catalog-content" aria-labelledby="catalog-results-title">
+      <section class="catalog-content" aria-labelledby="catalog-title">
+        <nav class="shipping-breadcrumb" aria-label="Breadcrumb">
+          <a href="/pages/public/home.html">Beranda</a>
+          <span aria-hidden="true">/</span>
+          <a href="/pages/public/catalog.html">Katalog</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Koleksi Baru</span>
+        </nav>
         <div class="catalog-heading">
-          <h2 class="collection-results-heading" id="catalog-results-title">Produk dalam koleksi</h2>
+          <div>
+            <h1 id="catalog-title">Koleksi Baru</h1>
+            <p>Temukan produk yang baru ditambahkan ke katalog.</p>
+          </div>
           <div class="catalog-sort">
             <label for="catalog-sort">Urutkan</label>
             <select id="catalog-sort" name="sort">
+              <option value="newest">Terbaru</option>
               <option value="featured">Pilihan RylVa</option>
               <option value="price_asc">Harga terendah</option>
               <option value="price_desc">Harga tertinggi</option>
@@ -293,7 +312,7 @@
         <div class="catalog-active-filters" id="catalog-active-filters" aria-label="Pilihan aktif" hidden></div>
         <p class="catalog-result-count" id="catalog-result-count" role="status" aria-live="polite">Memuat produk…</p>
         <p class="catalog-feedback" id="catalog-feedback" role="status" hidden></p>
-        <div class="home-product-grid catalog-product-grid" id="catalog-products" aria-labelledby="catalog-results-title" aria-busy="true">
+        <div class="home-product-grid catalog-product-grid" id="catalog-products" aria-labelledby="catalog-title" aria-busy="true">
           <p class="home-loading" role="status">Memuat koleksi tanaman…</p>
         </div>
         <div class="catalog-load-more" id="catalog-load-more" aria-busy="false" hidden>

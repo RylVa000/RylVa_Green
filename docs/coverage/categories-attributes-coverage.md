@@ -1,5 +1,11 @@
 # Kategori & Atribut — cakupan pratinjau
 
+Delta 30 November 2026: mode backend kini memakai PHP/database nyata untuk
+kategori, atribut, pilihan, pemakaian dan audit. Rincian serta batas aktual:
+[backend M2](taxonomy-backend-m2-2026-11-30.md). Isi di bawah mendokumentasikan
+mode pratinjau ketika backend dimatikan; tipe tiga kelompok dan relasi
+kategori–atribut contoh tidak menentukan format penyimpanan backend.
+
 Halaman `public/pages/staff/categories-attributes.html` melengkapi area katalog untuk Admin dan SuperAdmin. Akses melalui menu **Kategori & Atribut** di bawah Produk & Varian. Profil pada URL hanya memilih tampilan; bukan otorisasi.
 
 ## Isi dan alur

@@ -3,6 +3,21 @@ declare(strict_types=1);
 
 // Review artifact only. No upload, database import or remote deployment is performed here.
 $projectRoot = dirname(__DIR__, 2);
+$metadataProcess = proc_open(['node', $projectRoot . '/tools/maintenance/prepare-page-metadata.cjs'],
+  [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $metadataPipes, $projectRoot);
+if (!is_resource($metadataProcess))
+{
+  throw new RuntimeException('The page metadata generator could not be started.');
+}
+fclose($metadataPipes[0]);
+stream_get_contents($metadataPipes[1]);
+$metadataError = stream_get_contents($metadataPipes[2]);
+fclose($metadataPipes[1]);
+fclose($metadataPipes[2]);
+if (proc_close($metadataProcess) !== 0)
+{
+  throw new RuntimeException('Page metadata preparation failed: ' . $metadataError);
+}
 $reportDirectory = $projectRoot . '/storage/reports/staging';
 if (!is_dir($reportDirectory))
 {
@@ -10,8 +25,31 @@ if (!is_dir($reportDirectory))
 }
 $releaseId = gmdate('Ymd_His') . '_' . bin2hex(random_bytes(4));
 $archivePath = $reportDirectory . '/rylva-staging-' . $releaseId . '.zip';
-$files = ['composer.json', 'composer.lock'];
-foreach (['public', 'src', 'config', 'vendor', 'deploy'] as $directory)
+$files = [
+  'composer.json', 'composer.lock',
+  'bin/cron/notification-retry.php', 'bin/cron/audit-chain-verify.php', 'bin/cron/poll-sandbox-payments.php',
+  'bin/staff-bootstrap.php',
+  'bin/system-parameters.php',
+  'bin/catalog-media-cleanup.php', 'bin/catalog-image-process.php',
+  'database/schema/rylva-staging-structure.sql',
+  'database/migrations/0002_security_runtime.sql',
+  'database/migrations/0003_customer_deletion_request.sql',
+  'database/migrations/0004_stock_balance_guards.sql',
+  'database/migrations/0005_audit_hash_v2.sql',
+  'database/shipping_setup.sql',
+  'config/audit-privileges.example.json',
+  'tools/maintenance/prepare-audit-privileges.php',
+  'tools/maintenance/check-audit-privileges.php',
+  'tools/maintenance/check-uat-audit.php',
+  'tools/maintenance/prepare-uat-migrations.php',
+  'docs/runbook/audit-hardening-and-cutover.md',
+  'docs/runbook/audit-hardening-preflight.sql',
+  'docs/runbook/stock-guards-preflight.sql',
+  'docs/adr/ADR-006-versioned-audit-and-definer-gateway.md',
+  'docs/adr/ADR-007-shared-account-hosting-uat.md',
+  'docs/design/assets/auth-garden-hd-prompts-2026-11-27.txt',
+];
+foreach (['public', 'src', 'services', 'config', 'vendor', 'deploy'] as $directory)
 {
   if (!is_dir($projectRoot . '/' . $directory))
   {
@@ -32,7 +70,8 @@ foreach (['public', 'src', 'config', 'vendor', 'deploy'] as $directory)
       continue;
     }
     if (str_starts_with($relative, 'config/')
-      && $file->getExtension() !== 'php' && $relative !== 'config/preview-pages.json')
+      && $file->getExtension() !== 'php'
+      && !in_array($relative, ['config/preview-pages.json', 'config/page-metadata.json', 'config/system-parameters.json'], true))
     {
       continue;
     }
@@ -55,7 +94,7 @@ foreach ($files as $relative)
 $archive->buildFromIterator(new ArrayIterator($sources));
 $manifest = [
   'releaseId' => $releaseId, 'source' => 'working_tree', 'builtAtUtc' => gmdate(DATE_ATOM),
-  'purpose' => 'Protected staging review; business services are not integrated.',
+  'purpose' => 'Protected staging review; account services depend on private backend configuration. Other business modules remain previews.',
   'files' => $hashes,
 ];
 $archive->addFromString('release-manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
@@ -65,7 +104,8 @@ if (extension_loaded('zlib'))
 }
 unset($archive);
 $verify = new PharData($archivePath);
-if (!isset($verify['public/.htaccess'], $verify['public/index.php'], $verify['vendor/autoload.php']))
+if (!isset($verify['public/.htaccess'], $verify['public/index.php'], $verify['vendor/autoload.php'],
+  $verify['config/system-parameters.json'], $verify['bin/system-parameters.php']))
 {
   throw new RuntimeException('The release archive is missing a required runtime file.');
 }

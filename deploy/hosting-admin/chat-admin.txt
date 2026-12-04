@@ -1,0 +1,45 @@
+Halo Admin, saya ingin memperbarui staging RylVa Green pada https://rylvagreen.biz.id.
+Aplikasi memakai PHP Native 8.2+ dan database MariaDB yang sudah ada, berryl_rylva_green.
+Saya lampirkan ZIP teknis administrator; paket ini tidak berisi password/API key.
+
+Mohon bantu konfirmasi dan konfigurasi berikut:
+
+1. Backup file dan database, lalu maintenance selama migrasi, perubahan akun DB,
+   pemasangan file dan pemeriksaan. Database sudah berisi struktur; jangan impor
+   ulang dump awal. Mohon periksa status migrasi 0002, kemudian terapkan hanya
+   0003–0005 yang belum ada, dengan preflight stok dan audit terlebih dahulu.
+
+2. Audit membutuhkan akun runtime baru dengan DML per tabel operasional dan
+   EXECUTE prosedur audit, akun verifier read-only, serta dua akun definer yang
+   login-nya dikunci: writer INSERT-only dan owner trigger/view. Mohon konfirmasi
+   paket hosting mendukung CREATE ROUTINE, pengaturan DEFINER, ACCOUNT LOCK dan
+   grant per tabel/routine. Kredensial admin/migrasi tidak dipakai aplikasi.
+   Mohon cek juga grant warisan PUBLIC/anonymous atau role yang terlalu luas.
+
+3. Mohon pastikan PHP web dan CLI sama-sama 8.2+ dengan pdo_mysql, mbstring,
+   openssl dan json; sodium dan fileinfo bila tersedia. Kode, vendor dan .env
+   berada di _rylva_green_private di luar semua document root domain. Mohon
+   sesuaikan permission/open_basedir agar PHP bisa membaca rilis privat dan
+   menulis folder runtime tanpa membuka konfigurasi ke web.
+
+4. Nginx: mode query /index.php?route=... tetap dapat dipakai tanpa rewrite.
+   Bila diizinkan, mohon integrasikan fallback try_files untuk URL aplikasi,
+   termasuk .html yang tidak berupa file publik, ke index.php. Pertahankan
+   HTTPS, sertifikat/ACME, query string, metode POST dan header Authorization.
+   Jangan cache respons dinamis akun/API. Jalankan nginx -t sebelum reload.
+   Contoh pada ZIP adalah panduan integrasi, bukan pengganti seluruh vhost.
+
+5. Mohon siapkan cron retry email tiap menit dan verifikasi audit harian dengan
+   environment verifier terpisah. Jangkar audit harus di luar hak tulis PHP web
+   dan disalin ke penyimpanan tepercaya terpisah. Jika hosting memakai user OS
+   yang sama untuk web/cron, mohon jelaskan keterbatasan pemisahannya. Pantau exit
+   cron 1/2 dan kegagalan jadwal; jangan inisialisasi ulang jangkar pada jadwal.
+
+6. Mohon izinkan koneksi keluar SMTP TLS sesuai konfigurasi privat serta HTTPS
+   443 untuk Google, Turnstile, Midtrans Sandbox dan pemeriksaan sandi HIBP.
+   Bila ada reverse proxy, mohon informasikan CIDR proxy tepercaya yang benar.
+
+Mohon balas: dukungan fitur database di poin 2, path absolut folder akun/domain,
+PHP CLI dan user/socket PHP-FPM, metode maintenance, zona waktu cron, serta
+jadwal bantuan cutover. Password/key mohon melalui kanal privat panel atau
+secret manager, jangan ditempel pada chat tiket umum. Terima kasih.

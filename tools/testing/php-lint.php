@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 $projectRoot = dirname(__DIR__, 2);
 $files = [];
-foreach (['src', 'config', 'bin', 'public', 'tests', 'tools'] as $directory)
+foreach (['src', 'services', 'config', 'bin', 'public', 'tests', 'tools', 'deploy'] as $directory)
 {
   $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(
     $projectRoot . '/' . $directory, FilesystemIterator::SKIP_DOTS

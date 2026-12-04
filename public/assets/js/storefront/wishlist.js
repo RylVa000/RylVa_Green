@@ -3,7 +3,7 @@
 (() =>
 {
   const store = window.RylvaWishlistStore;
-  const repository = window.RylvaWishlistPageAdapter || window.RylvaWishlistPreviewRepository;
+  const repository = window.RylvaWishlistPageAdapter || window.RylvaWishlistLiveRepository || window.RylvaWishlistPreviewRepository;
   const { escapeHtml } = window.RylvaProductCard;
   const grid = document.getElementById("wishlist-products");
   const count = document.getElementById("wishlist-count");
@@ -61,7 +61,8 @@
   const header = window.RylvaHomepageHeader.init(
   {
     readCart: () => repository.readCart(),
-    removeItem: (lineId) => window.RylvaCartPreviewRepository.mutate(lineId, null, cart.revision),
+    removeItem: (lineId) => repository.live ? repository.remove(lineId)
+      : window.RylvaCartPreviewRepository.mutate(lineId, null, cart.revision),
     onCartChange: (value) => updateCart(value),
     openDetail: (slug) => openDetail(slug),
     openSaved: () => location.assign("/pages/customer/wishlist.html"),
@@ -120,8 +121,7 @@
   {
     cart = value;
     const total = value?.items.reduce((sum, item) => sum + item.quantity, 0) || 0;
-    document.querySelectorAll(".storefront-cart-count").forEach((element) => element.textContent = total);
-    document.querySelector('header [data-storefront-page="Keranjang"]')?.setAttribute("aria-label", `Keranjang, ${total} unit produk contoh`);
+    window.RylvaStorefrontCartBadge.update(total);
   }
 
   function filtered()
@@ -178,6 +178,7 @@
 
   function renderMode()
   {
+    document.getElementById("wishlist-mode").hidden = repository.live && state.status !== "ready";
     const account = state.mode === "account";
     document.getElementById("wishlist-mode-title").textContent = account ? state.preview ? "Wishlist akun pratinjau" : "Pilihan tersimpan di akun"
       : "Wishlist sementara";
@@ -186,7 +187,8 @@
         : "Buka kembali pilihan Anda saat masuk dengan akun yang sama."
       : state.memoryOnly ? "Penyimpanan peramban tidak tersedia. Pilihan baru hanya bertahan pada halaman ini."
         : "Disimpan di tab ini. Masuk untuk menyimpannya di akun.";
-    document.getElementById("wishlist-login").hidden = account && !["session", "verification"].includes(state.status);
+    document.getElementById("wishlist-login").hidden = state.status === "loading"
+      || (account && !["session", "verification"].includes(state.status));
   }
 
   function renderNotices()
@@ -387,6 +389,7 @@
         return;
       }
       products = result.products;
+      Object.assign(categoryNames, result.categoryNames || {});
       productMap = new Map(products.map((product) => [product.productId, product]));
       store.registerProducts?.(products);
       productsVersion++;

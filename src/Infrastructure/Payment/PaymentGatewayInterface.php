@@ -13,6 +13,6 @@ interface PaymentGatewayInterface
 
   public function requestRefund(array $request): array;
 
-  /** Verifies the original bytes before parsing; never changes the order/payment database. */
+  /** Verifies the notification using the provider protocol; never changes the order/payment database. */
   public function verifyWebhook(string $rawBody, array $headers): array;
 }

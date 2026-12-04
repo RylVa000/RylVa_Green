@@ -1201,6 +1201,61 @@ svg.icon--small {
     padding-top: var(--space-xl);
   }
 }
+.dashboard-session-status,
+.dashboard-session-notice
+{
+  padding: var(--space-lg);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-input);
+  background: var(--card-background);
+  color: var(--primary-dark);
+}
+
+.dashboard-session-status
+{
+  display: none;
+  width: min(100% - 2 * var(--space-md), 40rem);
+  margin: var(--space-xl) auto;
+  gap: var(--space-md);
+}
+
+.dashboard-session-notice
+{
+  margin-bottom: var(--space-lg);
+  font-size: 14px;
+}
+
+.dashboard-session-status[hidden],
+.dashboard-session-notice[hidden],
+#dashboard-staff-logout[hidden],
+#staff-session-retry[hidden]
+{
+  display: none;
+}
+
+#dashboard-staff-logout
+{
+  min-height: 44px;
+  padding: var(--space-2xs) var(--space-sm);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-input);
+  background: var(--card-background);
+  color: var(--primary-dark);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+html[data-backend-enabled="true"]:not([data-staff-session="ready"]) .app-shell
+{
+  display: none;
+}
+
+html[data-backend-enabled="true"]:not([data-staff-session="ready"]) .dashboard-session-status
+{
+  display: grid;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

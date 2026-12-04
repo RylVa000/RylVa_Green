@@ -7,11 +7,7 @@
   function updateCart(snapshot)
   {
     const count = snapshot.items.reduce((total, item) => total + item.quantity, 0);
-    const badge = document.querySelector(".storefront-cart-count");
-    badge.hidden = count === 0;
-    badge.textContent = String(count);
-    document.querySelector('header [data-storefront-page="Keranjang"]')
-      .setAttribute("aria-label", `Keranjang, ${count} unit produk contoh`);
+    window.RylvaStorefrontCartBadge.update(count);
   }
 
   window.RylvaHomepageHeader.init(

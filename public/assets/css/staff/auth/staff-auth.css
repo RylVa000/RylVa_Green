@@ -8,6 +8,57 @@
   --auth-warning-border: var(--queue-warning-border);
 }
 
+.auth-enrollment,
+.auth-backup-list
+{
+  padding: var(--space-md);
+  border-block: 1px solid var(--primary-light);
+  margin-block: var(--space-md);
+}
+
+.auth-enrollment h2
+{
+  font-size: 16px;
+}
+
+.auth-enrollment-key
+{
+  display: block;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-sm);
+  user-select: all;
+  font-size: 13px;
+}
+
+.auth-steps.auth-steps-four
+{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.auth-backup-list
+{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  list-style: none;
+}
+
+.auth-backup-confirm
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 44px;
+}
+
+.auth-backup-confirm input
+{
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
 .auth-shell
 {
   --text-xs: 0.8125rem;

@@ -100,9 +100,7 @@
   function updateCartCount()
   {
     const count = cart?.items.reduce((total, item) => total + item.quantity, 0) || 0;
-    document.querySelectorAll(".storefront-cart-count").forEach((element) => element.textContent = count);
-    document.querySelectorAll('[data-storefront-page="Keranjang"]').forEach((element) =>
-      element.setAttribute("aria-label", `Keranjang, ${count} unit produk contoh`));
+    window.RylvaStorefrontCartBadge.update(count);
   }
 
   async function load(recover = false)
@@ -159,6 +157,19 @@
     const aliases = { indoor: "plants", outdoor: "plants", bouquet: "bouquet", terrarium: "terrarium",
       pots: "pots", nutrients: "media", media: "media", seeds: "seeds" };
     const categoryId = aliases[category];
+    if (repository.isLiveCatalog)
+    {
+      const destination = category === "promo" ? "/pages/public/special-offers.html"
+        : category === "new" ? "/pages/public/new-collection.html"
+          : category === "all" ? "/pages/public/catalog.html" : repository.categoryUrl(category);
+      const target = new URL(destination, location.origin);
+      if (search.trim())
+      {
+        target.searchParams.set("q", search.trim().slice(0, 100));
+      }
+      location.assign(target);
+      return;
+    }
     const destination = categoryId ? window.RylvaStorefrontCategories.url(categoryId) : null;
     const target = new URL(destination || "/pages/public/catalog.html", location.origin);
     if (aliases[category])
@@ -179,7 +190,7 @@
   function openDetail(slug)
   {
     header.close();
-    window.RylvaProductNavigation.open(slug);
+    window.RylvaProductNavigation.open(slug, repository.isLiveCatalog ? products.find((item) => item.slug === slug)?.variantId : null);
   }
 
   function showMessage(message, error = false, destination = "cart")

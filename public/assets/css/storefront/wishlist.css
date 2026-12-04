@@ -610,6 +610,7 @@
   .wishlist-grid .home-product .home-stock
   {
     position: static;
+    max-width: none;
     font-size: 12px;
   }
 

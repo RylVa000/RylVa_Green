@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true" && document.body.dataset.staffPage === "reconciliation")
+  {
+    return;
+  }
   const hub = window.staffHub;
   const demo = window.superadminReview;
   const { node, button, link, badge, banner, panel, value } = hub;

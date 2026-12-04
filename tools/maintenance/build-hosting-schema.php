@@ -106,6 +106,35 @@ foreach (['tables', 'alterations', 'views'] as $group)
 $output .= "DELIMITER $$\n" . implode("$$\n\n", $groups['triggers']) . "$$\nDELIMITER ;\n";
 $target = $root . '/database/schema/rylva-staging-structure.sql';
 file_put_contents($target, $output);
+$inventory = [];
+foreach (['tables' => 'BASE TABLE', 'views' => 'VIEW', 'triggers' => 'TRIGGER'] as $group => $type)
+{
+  foreach ($groups[$group] as $statement)
+  {
+    $pattern = $group === 'tables' ? '/^CREATE TABLE `([^`]+)`/'
+      : ($group === 'views' ? '/\bVIEW\s+`([^`]+)`/' : '/^CREATE TRIGGER `([^`]+)`/');
+    if (!preg_match($pattern, $statement, $object) || !preg_match('/^[a-z0-9_]+$/', $object[1]))
+    {
+      throw new RuntimeException('A schema object name could not be verified.');
+    }
+    $inventory[] = "  SELECT '" . $object[1] . "' AS objectName, '" . $type . "' AS objectType";
+  }
+}
+$inventorySql = "-- Pilih database RylVa di phpMyAdmin terlebih dahulu. Hanya SELECT metadata.\n"
+  . "-- Acuan: 68 tabel, 10 view, 23 trigger, 136 foreign key, 10 view INVOKER.\n"
+  . "-- Kueri terakhir harus kosong; setiap baris menunjukkan objek yang belum ditemukan.\n"
+  . file_get_contents($root . '/docs/runbook/hosting-database-readonly.sql') . "\n"
+  . "SELECT\n"
+  . "  (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()) AS foreignKeys,\n"
+  . "  (SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE() AND SECURITY_TYPE = 'INVOKER') AS invokerViews;\n\n"
+  . "SELECT expected.objectType, expected.objectName AS missingObject\nFROM (\n"
+  . implode("\n  UNION ALL\n", $inventory) . "\n) AS expected\nLEFT JOIN (\n"
+  . "  SELECT TABLE_NAME AS objectName, TABLE_TYPE AS objectType FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()\n"
+  . "  UNION ALL\n"
+  . "  SELECT TRIGGER_NAME AS objectName, 'TRIGGER' AS objectType FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()\n"
+  . ") AS actual ON actual.objectName = expected.objectName AND actual.objectType = expected.objectType\n"
+  . "WHERE actual.objectName IS NULL\nORDER BY expected.objectType, expected.objectName;\n";
+file_put_contents($root . '/docs/runbook/hosting-database-inventory.sql', $inventorySql);
 $reportDirectory = $root . '/storage/reports/staging';
 if (!is_dir($reportDirectory))
 {

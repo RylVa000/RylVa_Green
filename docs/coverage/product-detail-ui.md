@@ -1,5 +1,12 @@
 # Cakupan UI Detail Produk
 
+Delta 1 Desember 2026: detail mode aktif berasal dari PHP/database, dengan
+SKU/foto/harga/diskon/stok tersedia/perawatan yang tersimpan serta metadata
+server pada routing query. Produk nonpublik ditolak. Galeri, zoom dan desain
+existing dipertahankan; pembelian/wishlist contoh/kuotasi dinonaktifkan pada
+irisan baca ini. [Cakupan backend](public-catalog-m2-2026-12-01.md).
+Bagian berikut adalah riwayat prototipe, yang tetap tersedia pada preview.
+
 Diperbarui 17 November 2026. Route: /pages/public/product-detail.html?product=monstera. Alias /product-detail.html dan /detail-produk.html. Detail dibuka dari kartu katalog; header/footer dan kartu bersama tetap dipakai. Homepage mempertahankan quick preview sebelumnya.
 
 ## Selesai

@@ -84,7 +84,8 @@ function adaptHtml(source, logicalPath, origin)
       return match;
     }
     const url = new URL(href.replaceAll("&amp;", "&"), new URL(logicalPath, origin));
-    if (url.origin !== origin || (!url.pathname.endsWith(".html") && !["/", "/index.php"].includes(url.pathname)))
+    if (url.origin !== origin || (url.pathname === "/index.php" && url.searchParams.has("route"))
+      || (!url.pathname.endsWith(".html") && !["/", "/index.php"].includes(url.pathname)))
     {
       return match;
     }

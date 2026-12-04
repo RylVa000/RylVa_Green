@@ -1,0 +1,30 @@
+Permisi Bapak/Ibu, saya ingin memperbarui proyek RylVa Green pada domain
+rylvagreen.biz.id. Instalasi aplikasi, migrasi database, file .env dan pengaturan
+proyek akan saya kerjakan sendiri. Mohon bantuan untuk kebutuhan server berikut;
+yang sudah tersedia cukup dikonfirmasi, tidak perlu diubah.
+
+1. Rewrite Nginx agar URL halaman/API yang bukan file fisik diteruskan ke
+   index.php. Jika ada handler .html yang langsung memberi 404, mohon
+   disesuaikan juga. Contoh terlampir; nginx -t sebelum reload.
+
+2. Konfirmasi PHP web dan CLI 8.2+ dengan pdo_mysql, mbstring, openssl dan json,
+   serta akses PHP ke folder _rylva_green_private di luar document root.
+   Jika dibatasi open_basedir/permission, mohon izinkan folder proyek tersebut.
+
+3. Database audit memerlukan procedure/trigger/view dengan DEFINER terpisah,
+   akun INSERT-only/read-only, ACCOUNT LOCK dan grant per tabel/routine.
+   Mohon konfirmasi dukungannya. Jika tidak bisa diatur melalui akun panel saya,
+   mohon bantu bagian hak akses yang dibatasi hosting; SQL-nya akan saya siapkan.
+   Akun aplikasi tidak perlu diberi hak administrator/root.
+
+4. Mohon konfirmasi fitur cron dan akses terminal tersedia agar job email dan
+   audit dapat saya pasang sendiri. Untuk folder jangkar audit, apakah izin
+   tulisnya bisa dipisahkan dari user PHP web? Jika perlu pengaturan user/ACL
+   server, mohon bantuan bagian tersebut.
+
+5. Pastikan koneksi keluar SMTP TLS dan HTTPS 443 provider tidak diblokir.
+   Jika memakai reverse proxy, mohon informasikan IP/CIDR proxy tepercaya.
+
+Mohon informasikan juga path PHP CLI dan folder akun yang benar. Pekerjaan
+instalasi dan pengujian proyek tetap saya tangani sendiri. Terima kasih atas
+bantuannya, Bapak/Ibu.

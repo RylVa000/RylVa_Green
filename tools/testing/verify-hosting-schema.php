@@ -114,8 +114,26 @@ if ($invokerViews !== 10)
 {
   throw new RuntimeException('A view retained elevated definer security.');
 }
+$inventorySql = preg_replace('/^\s*--[^\r\n]*$/m', '',
+  file_get_contents($root . '/docs/runbook/hosting-database-inventory.sql'));
+$inventoryResults = [];
+foreach (explode(';', $inventorySql) as $statement)
+{
+  if (trim($statement) !== '')
+  {
+    if (!preg_match('/^\s*SELECT\b/i', $statement))
+    {
+      throw new RuntimeException('The hosting inventory must contain only SELECT statements.');
+    }
+    $inventoryResults[] = $connection->query($statement)->fetchAll(PDO::FETCH_ASSOC);
+  }
+}
+if (count($inventoryResults) !== 3 || $inventoryResults[2] !== [])
+{
+  throw new RuntimeException('The read-only hosting inventory does not match the imported baseline.');
+}
 $report = ['passed' => true, 'checkedAt' => gmdate(DATE_ATOM), 'engine' => $engine, 'databaseVersion' => $identity['version'],
   'baseTables' => count($tables), 'views' => $views, 'triggers' => $triggers, 'foreignKeys' => $foreignKeys,
-  'fixtureRows' => 0, 'invokerViews' => $invokerViews, 'databaseName' => $databaseName];
+  'fixtureRows' => 0, 'invokerViews' => $invokerViews, 'inventoryMissingObjects' => 0, 'databaseName' => $databaseName];
 file_put_contents($root . '/storage/reports/staging/schema-' . $engine . '.json', json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 echo json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL;

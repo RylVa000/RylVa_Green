@@ -1,5 +1,11 @@
 # Cakupan UI Kategori Produk
 
+Delta 1 Desember 2026: direktori dan landing kategori pada mode aktif membaca
+nama, slug, deskripsi dan keanggotaan produk dari DB, termasuk kategori
+sekunder/turunan. Definisi nonaktif tidak menjadi navigasi publik.
+[Cakupan backend](public-catalog-m2-2026-12-01.md). Kontrak preview berikut
+tetap berlaku untuk mode prototipe lokal.
+
 19 November 2026. Ekstensi Katalog publik berdasarkan PRODUCT.md, DESIGN.md,
 baseline v2.6 dan persetujuan pengguna untuk judul/deskripsi serta filter kategori.
 Frontend pratinjau, bukan integrasi database atau transaksi produksi.

@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+  <link rel="stylesheet" href="../../assets/css/shared/staff-session.css">
+  <script src="../../assets/js/shared/backend-client.js" defer></script>
+  <script src="../../assets/js/shared/staff-session.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Antrean pemenuhan pesanan RylVa Green berdasarkan jadwal kirim dan kasus yang perlu ditindaklanjuti.">
-  <title>Antrean Pesanan | RylVa Green</title>
   <link rel="stylesheet" href="../../assets/css/staff/orders/orders-queue.css">
   <link rel="stylesheet" href="../../assets/css/staff/orders/order-workflows.css">
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
@@ -15,10 +16,32 @@
   </script>
   <script src="../../assets/js/staff/orders/orders-queue.js" defer>
   </script>
+  <script src="../../assets/js/staff/orders/order-fulfillment-live.js" defer></script>
   <script src="../../assets/js/staff/orders/order-corrections.js" defer>
   </script>
   <script src="../../assets/js/staff/orders/order-workflows.js" defer>
   </script>
+  <title>Antrean Pesanan | RylVa Green</title>
+  <meta name="description" content="Antrean pemenuhan pesanan RylVa Green berdasarkan jadwal kirim dan kasus yang perlu ditindaklanjuti.">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="canonical" href="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Forders-queue.html">
+  <meta property="og:title" content="Antrean Pesanan | RylVa Green">
+  <meta property="og:description" content="Antrean pemenuhan pesanan RylVa Green berdasarkan jadwal kirim dan kasus yang perlu ditindaklanjuti.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Forders-queue.html">
+  <meta property="og:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:site_name" content="RylVa Green">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image:secure_url" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Antrean Pesanan | RylVa Green">
+  <meta name="twitter:description" content="Antrean pemenuhan pesanan RylVa Green berdasarkan jadwal kirim dan kasus yang perlu ditindaklanjuti.">
+  <meta name="twitter:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta name="twitter:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbol-library" aria-hidden="true">
@@ -545,7 +568,20 @@
             </div>
             <div id="detail-action-buttons" class="work-actions">
               <button id="prepare-button" class="queue-button queue-button--primary" type="button">Mulai siapkan</button>
+              <button id="handoff-order" class="queue-button queue-button--primary" type="button" hidden>Serahkan ke kurir</button>
+              <button id="deliver-order" class="queue-button queue-button--primary" type="button" hidden>Catat paket terkirim</button>
+              <button id="confirm-cod" class="queue-button queue-button--primary" type="button" hidden>Konfirmasi pembayaran COD</button>
+              <button class="queue-button" type="button" data-aftercare-action="cancel" hidden>Batalkan pesanan</button>
+              <button class="queue-button queue-button--primary" type="button" data-aftercare-action="approve-cancel" hidden>Setujui pembatalan</button>
+              <button class="queue-button" type="button" data-aftercare-action="decline-cancel" hidden>Tolak pembatalan</button>
+              <button class="queue-button queue-button--primary" type="button" data-aftercare-action="return-received" hidden>Catat paket kembali</button>
+              <button class="queue-button queue-button--primary" type="button" data-aftercare-action="return-saleable" hidden>Kembalikan stok layak jual</button>
+              <button class="queue-button" type="button" data-aftercare-action="return-damaged" hidden>Catat paket tidak layak jual</button>
+              <button class="queue-button queue-button--primary" type="button" data-aftercare-action="approve-refund" hidden>Setujui refund</button>
+              <button class="queue-button" type="button" data-aftercare-action="decline-refund" hidden>Tolak refund</button>
+              <button class="queue-button" type="button" data-aftercare-action="check-refund" hidden>Proses atau periksa refund</button>
             </div>
+            <p id="detail-aftercare-summary" hidden></p>
           </section>
           <p id="detail-action-result" class="work-feedback" role="status" tabindex="-1" hidden></p>
           <nav id="detail-tabs" class="work-tabs" aria-label="Bagian detail pesanan">
@@ -687,6 +723,44 @@
     </form>
   </dialog>
 
+  <dialog id="order-fulfillment-dialog" class="prepare-dialog fulfillment-dialog"
+    aria-labelledby="order-fulfillment-title" aria-describedby="order-fulfillment-copy">
+    <form>
+      <h2 id="order-fulfillment-title"></h2>
+      <p id="order-fulfillment-copy"></p>
+      <label data-fulfillment-field="tracking" hidden>
+        Nomor resi
+        <input name="tracking" maxlength="150">
+      </label>
+      <label data-fulfillment-field="recipient" hidden>
+        Nama penerima
+        <input name="recipient" maxlength="100">
+      </label>
+      <label data-fulfillment-field="amount" hidden>
+        Nominal setoran (Rp)
+        <input name="amount" type="number" min="1" step="1">
+      </label>
+      <label data-fulfillment-field="evidence" hidden>
+        <span id="order-evidence-label">Foto bukti</span>
+        <input name="evidence" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="order-evidence-formats">
+        <small id="order-evidence-formats">JPG, PNG, atau WebP.</small>
+      </label>
+      <label data-fulfillment-field="reason" hidden>
+        Alasan
+        <textarea name="reason" minlength="5" maxlength="500" rows="3"></textarea>
+      </label>
+      <label data-fulfillment-field="unpacked" hidden>
+        <input name="unpacked" type="checkbox">
+        Barang sudah diperiksa, masih layak jual, dan belum dikemas atau diserahkan.
+      </label>
+      <p id="order-fulfillment-error" role="alert" tabindex="-1"></p>
+      <div class="dialog-actions">
+        <button class="queue-button" type="button" data-fulfillment-cancel>Kembali</button>
+        <button class="queue-button queue-button--primary" type="submit">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
   <template id="order-row-template">
     <tr>
       <th scope="row" class="order-identity">
@@ -729,10 +803,13 @@
   </template>
   <template id="detail-item-template">
     <li>
-      <div>
-        <strong data-field="name"></strong>
-        <span data-field="variant" class="secondary-text"></span>
-        <span data-field="sku" class="secondary-text"></span>
+      <div class="detail-item-product">
+        <img data-item-image alt="" width="56" height="56" loading="lazy" hidden>
+        <div>
+          <strong data-field="name"></strong>
+          <span data-field="variant" class="secondary-text"></span>
+          <span data-field="sku" class="secondary-text"></span>
+        </div>
       </div>
       <div class="detail-item-price">
         <strong data-field="lineTotal" class="tabular"></strong>
@@ -742,9 +819,7 @@
   </template>
   <template id="history-template">
     <li>
-      <svg class="icon icon--small" aria-hidden="true">
-        <use href="#i-check"/>
-      </svg>
+      <span class="detail-history-point" aria-hidden="true"></span>
       <div>
         <strong data-field="label"></strong>
         <span data-field="actor" class="secondary-text"></span>

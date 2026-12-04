@@ -9,15 +9,17 @@
   const feedbackElement = document.getElementById("staff-feedback");
   const params = new URLSearchParams(location.search);
   const pageSize = 5;
+  const backendEnabled = document.documentElement.dataset.backendEnabled === "true";
+  const adapter = window.RylvaStaffAccountsAdapter;
 
-  if (!root || !dialog || !window.staffAccountsFixture)
+  if (!root || !dialog || (!backendEnabled && !window.staffAccountsFixture))
   {
     return;
   }
 
   const appState =
   {
-    role: params.get("role") === "admin" ? "admin" : "superadmin",
+    role: backendEnabled ? "superadmin" : params.get("role") === "admin" ? "admin" : "superadmin",
     view: params.get("view") === "detail" && params.get("user") ? "detail" : "list",
     selectedId: params.get("user") || "",
     detailTab: ["overview", "permissions", "activation", "security", "activity"].includes(params.get("tab"))
@@ -30,12 +32,13 @@
     sort: params.get("sort") || "attention",
     page: Math.max(1, Number(params.get("page")) || 1),
     filtersOpen: params.get("filters") === "1",
-    loadState: "full",
+    loadState: backendEnabled ? "loading" : "full",
+    loadError: "",
     busy: false,
     pendingAction: null
   };
 
-  let users = window.staffAccountsFixture.map(clone);
+  let users = backendEnabled ? [] : window.staffAccountsFixture.map(clone);
   let feedbackTimer = null;
 
   function clone(value)
@@ -132,7 +135,7 @@
   {
     if (!value)
     {
-      return "Belum pernah";
+      return backendEnabled ? "Belum tersedia" : "Belum pernah";
     }
 
     const date = new Date(value);
@@ -186,7 +189,7 @@
 
     if (user.activationStatus === "EXPIRED")
     {
-      return ["Undangan kedaluwarsa", "warning", "clock"];
+      return [backendEnabled ? "Tidak ada undangan aktif" : "Undangan kedaluwarsa", "warning", "clock"];
     }
 
     if (user.activationStatus === "PENDING")
@@ -257,7 +260,14 @@
   function updateUrl()
   {
     const next = new URLSearchParams();
-    next.set("role", appState.role);
+    if (params.has("route"))
+    {
+      next.set("route", params.get("route"));
+    }
+    if (!backendEnabled)
+    {
+      next.set("role", appState.role);
+    }
 
     if (appState.view === "detail" && appState.selectedId)
     {
@@ -395,9 +405,18 @@
       makeNode("p", "", "Kelola undangan Admin, kesiapan MFA, dan akses sesi tanpa membuka kredensial.")
     );
     const actions = makeNode("div", "staff-heading-actions");
-    actions.append(makeButton("Undang Admin", "open-invite", { primary: true }));
+    actions.append(makeButton("Undang Admin", "open-invite",
+    {
+      primary: true,
+      disabled: backendEnabled && appState.loadState !== "full"
+    }));
     heading.append(copy, actions);
     root.append(heading);
+
+    if (backendEnabled)
+    {
+      return;
+    }
 
     const note = makeNode("div", "staff-demo-note");
     const description = "Pratinjau lokal. Data contoh hanya tersimpan di tab ini; undangan, MFA, sesi, "
@@ -429,7 +448,7 @@
         "",
         attentionCount
           ? "Buka akun dengan aktivasi, MFA, atau login yang tertahan."
-          : "Tidak ada status tertunda pada data contoh."
+          : backendEnabled ? "Tidak ada status tertunda pada daftar ini." : "Tidak ada status tertunda pada data contoh."
       )
     );
     const attentionAction = makeNode("span", "hook-action", attentionCount ? "Buka daftar" : "Tinjau daftar");
@@ -556,6 +575,28 @@
   function renderList()
   {
     renderHeading();
+    if (backendEnabled && appState.recoveries?.length)
+    {
+      const section = makeNode("section", "staff-detail-section");
+      section.append(sectionHeading("Pemulihan SuperAdmin", "Pemilik telah membuktikan kata sandi dan kode email. Keputusan memerlukan SuperAdmin lain; permintaan berlaku 24 jam."));
+      for (const request of appState.recoveries)
+      {
+        const item = makeNode("div", "staff-summary-item");
+        item.append(makeNode("strong", "", request.name), makeNode("p", "", request.reason));
+        if (String(request.accountId) !== String(appState.actor.id))
+        {
+          for (const action of ["approve-recovery", "reject-recovery"])
+          {
+            const button = makeButton(action === "approve-recovery" ? "Setujui pemulihan" : "Tolak permintaan", action);
+            button.dataset.requestId = String(request.id);
+            button.dataset.userId = String(request.accountId);
+            item.append(button);
+          }
+        }
+        section.append(item);
+      }
+      root.append(section);
+    }
     renderPriorityHooks();
     renderSummary();
     const sheet = makeNode("section", "staff-sheet");
@@ -633,7 +674,8 @@
     {
       sheet.append(renderEmptyState(
         "Akun tidak ditemukan",
-        "Coba kata kunci atau filter lain. Tidak ada data yang dihapus dari pratinjau.",
+        backendEnabled ? "Coba kata kunci atau filter lain."
+          : "Coba kata kunci atau filter lain. Tidak ada data yang dihapus dari pratinjau.",
         "Reset pencarian",
         "reset-filters"
       ));
@@ -744,7 +786,7 @@
   {
     return renderEmptyState(
       "Data akun belum dapat dimuat",
-      "Periksa koneksi atau coba lagi. Tidak ada tindakan yang dijalankan saat data belum pasti.",
+      appState.loadError || "Periksa koneksi atau coba lagi. Tidak ada tindakan yang dijalankan saat data belum pasti.",
       "Coba lagi",
       "reload"
     );
@@ -799,12 +841,16 @@
     );
     identity.lastChild.append(status);
     const actions = makeNode("div", "staff-detail-actions");
-    if (user.activationStatus === "PENDING" || user.activationStatus === "EXPIRED")
+    if (user.role === "ADMIN" && (user.activationStatus === "PENDING" || user.activationStatus === "EXPIRED"))
     {
       actions.append(makeButton("Kirim ulang aktivasi", "reissue", { userId: user.id }));
+      if (backendEnabled && user.invitationExpiresAt)
+      {
+        actions.append(makeButton("Batalkan undangan", "revoke", { userId: user.id }));
+      }
     }
 
-    if (user.role === "ADMIN" && user.mfaStatus === "RESET_REQUIRED" && user.accountStatus === "ACTIVE")
+    if (user.role === "ADMIN" && (backendEnabled || user.mfaStatus === "RESET_REQUIRED") && user.accountStatus === "ACTIVE")
     {
       actions.append(makeButton("Mulai reset MFA", "reset-mfa", { userId: user.id }));
     }
@@ -812,6 +858,11 @@
     if (user.role === "ADMIN" && user.accountStatus === "ACTIVE")
     {
       actions.append(makeButton("Nonaktifkan akun", "deactivate", { userId: user.id }));
+    }
+
+    if (backendEnabled && user.role === "ADMIN" && user.accountStatus === "DEACTIVATED")
+    {
+      actions.append(makeButton("Aktifkan kembali", "reactivate", { userId: user.id }));
     }
 
     heading.append(identity, actions);
@@ -879,7 +930,7 @@
     const values =
     [
       ["Email staf", user.email],
-      ["Nomor telepon", user.phone || "Tidak diisi"],
+      ["Nomor telepon", user.phone || (backendEnabled ? "Belum tersedia" : "Tidak diisi")],
       ["Dibuat", formatDate(user.createdAt)],
       ["Login terakhir", formatDate(user.lastLogin)],
       [
@@ -943,6 +994,7 @@
     note.textContent = user.role === "SUPERADMIN"
       ? "Akun SuperAdmin tidak dapat dibuat dari formulir undangan Admin. "
         + "Penetapan awal mengikuti prosedur peluncuran dan membutuhkan dokumentasi terpisah."
+      : backendEnabled ? "Akses Admin mengikuti peran yang diperiksa server. Hak akses per area belum dapat diubah dari halaman ini."
       : "Model granular per area belum menjadi kolom pada skema prototipe. "
         + "Jangan menganggap checkbox UI sebagai enforcement server.";
     section.append(note);
@@ -952,6 +1004,18 @@
   function renderActivationSection(user)
   {
     const section = makeNode("section", "staff-detail-section");
+    if (backendEnabled)
+    {
+      section.append(
+        sectionHeading("Aktivasi & undangan", "Admin aktif setelah kata sandi dan MFA selesai didaftarkan."),
+        makeBadge(activationStatus(user)[0], activationStatus(user)[1], "mail"),
+        makeNode("p", "", user.invitationExpiresAt
+          ? `Undangan aktif sampai ${formatDate(user.invitationExpiresAt)}. Status ini belum membuktikan email diterima.`
+          : "Tidak ada tautan aktivasi aktif yang tercatat."),
+        makeNode("p", "staff-inline-note", "Tautan berlaku 24 jam dan hanya dapat dipakai sekali. Kata sandi dibuat sendiri oleh penerima.")
+      );
+      return section;
+    }
     section.append(sectionHeading(
       "Aktivasi & undangan",
       "Admin aktif hanya setelah kata sandi dan MFA selesai dibuat oleh penerima."
@@ -1010,6 +1074,15 @@
   function renderSecurityPanel(user)
   {
     const panel = makeNode("section", "staff-context-panel");
+    if (backendEnabled)
+    {
+      panel.append(
+        makeNode("h2", "", "Keamanan & sesi"),
+        makeBadge(`MFA: ${mfaStatus(user)[0]}`, mfaStatus(user)[1], "shield"),
+        makeNode("p", "", "Penonaktifan dan reset MFA mencabut sesi aktif melalui server. Rincian perangkat dan jumlah sesi belum tersedia pada daftar ini.")
+      );
+      return panel;
+    }
     panel.append(
       makeNode("h2", "", "Keamanan & sesi"),
       makeNode(
@@ -1090,6 +1163,11 @@
   {
     const section = makeNode("section", "staff-detail-section staff-history");
     section.append(sectionHeading("Aktivitas akun", "Riwayat hanya baca. Detail lengkap tetap berada di Audit Log."));
+    if (backendEnabled)
+    {
+      section.append(makeNode("p", "", "Perubahan akun dicatat dalam audit server. Riwayat audit belum tersedia untuk ditampilkan di halaman ini."));
+      return section;
+    }
     user.activity.forEach((entry, index) =>
     {
       const details = document.createElement("details");
@@ -1124,14 +1202,25 @@
     updateUrl();
     root.replaceChildren();
 
-    if (appState.role !== "superadmin")
+    if (backendEnabled && appState.loadState !== "full")
+    {
+      renderHeading();
+      root.append(appState.loadState === "loading" ? renderLoading() : renderDataError());
+      if (["session", "denied"].includes(appState.loadState))
+      {
+        const link = makeNode("a", "queue-text-button", "Masuk dengan akun staf");
+        link.href = "../auth/staff-login.html";
+        root.append(link);
+      }
+    }
+    else if (appState.role !== "superadmin")
     {
       renderAccessDenied();
       syncPreviewControls();
       return;
     }
 
-    if (appState.view === "detail")
+    else if (appState.view === "detail")
     {
       renderDetail();
     }
@@ -1145,6 +1234,12 @@
 
   function syncPreviewControls()
   {
+    if (backendEnabled)
+    {
+      document.querySelector(".staff-preview-controls").hidden = true;
+      document.getElementById("preview-role").textContent = appState.actor?.name || "Akses staf";
+      return;
+    }
     const roleSelect = document.getElementById("staff-profile");
     const loadSelect = document.getElementById("staff-load-state");
     if (roleSelect)
@@ -1213,7 +1308,7 @@
         "Undangan dikirim ke alamat ini.",
         { required: true, maxLength: 254 }
       ),
-      formField("Nomor telepon (opsional)", "staff-invite-phone", "tel", "+62xxxxxxxxx", { maxLength: 20 }),
+      ...(backendEnabled ? [] : [formField("Nomor telepon (opsional)", "staff-invite-phone", "tel", "+62xxxxxxxxx", { maxLength: 20 })]),
       formField(
         "Peran",
         "staff-invite-role",
@@ -1234,6 +1329,10 @@
       )
     );
     form.append(note);
+    if (backendEnabled)
+    {
+      appendPasswordField(form);
+    }
     const actions = makeNode("div", "staff-form-actions");
     actions.append(makeButton("Batal", "close-dialog"));
     const submit = makeButton("Buat undangan", "submit-invite", { primary: true });
@@ -1289,14 +1388,14 @@
     const copy = makeNode("p", "", actionCopy(action, user));
     form.append(copy);
 
-    if (action === "deactivate" || action === "reset-mfa")
+    if (action === "deactivate" || action === "reset-mfa" || (backendEnabled && ["reactivate", "revoke", "approve-recovery", "reject-recovery"].includes(action)))
     {
       const fields = makeNode("div", "staff-form-grid");
       fields.append(formField(
         "Alasan tindakan",
         "staff-action-reason",
         "text",
-        "Minimal 5 karakter, maksimal 500 karakter.",
+        backendEnabled ? "Minimal 10 karakter, maksimal 500 karakter." : "Minimal 5 karakter, maksimal 500 karakter.",
         { required: true, maxLength: 500, full: true }
       ));
       form.append(fields);
@@ -1306,12 +1405,14 @@
       input.id = "staff-action-confirm";
       input.required = true;
       check.append(input, makeNode("span", "", action === "deactivate"
-        ? "Saya paham login akan ditolak, sesi dicabut maksimal 1 menit, dan pesanan berjalan dikembalikan ke antrean."
-        : "Saya paham Admin tidak dapat memakai akses operasional sampai MFA didaftarkan ulang."));
+        ? "Saya paham login akan ditolak dan seluruh sesi aktif akun ini dicabut."
+        : ["reset-mfa", "approve-recovery"].includes(action)
+          ? "Saya telah memverifikasi identitas pemilik akun dan memahami bahwa kata sandi serta MFA lama akan dihapus."
+          : "Saya telah memeriksa akun dan alasan tindakan ini."));
       form.append(check);
     }
 
-    if (action === "reissue")
+    if (action === "reissue" && !backendEnabled)
     {
       const note = makeNode("p", "staff-dialog-note");
       note.append(
@@ -1326,13 +1427,20 @@
       form.append(note);
     }
 
+    if (backendEnabled)
+    {
+      appendPasswordField(form);
+    }
     const actions = makeNode("div", "staff-form-actions");
     actions.append(makeButton("Batal", "close-dialog"));
     const submitLabel = action === "deactivate"
       ? "Nonaktifkan akun"
       : action === "reset-mfa"
-        ? "Tandai reset MFA"
-        : "Kirim ulang undangan";
+        ? (backendEnabled ? "Reset MFA dan undang ulang" : "Tandai reset MFA")
+        : action === "reactivate" ? "Aktifkan kembali"
+          : action === "approve-recovery" ? "Setujui pemulihan"
+            : action === "reject-recovery" ? "Tolak permintaan"
+          : action === "revoke" ? "Batalkan undangan" : "Kirim ulang undangan";
     const submit = makeButton(submitLabel, "submit-action", { primary: true });
     submit.type = "submit";
     actions.append(submit);
@@ -1346,6 +1454,10 @@
   {
     return {
       deactivate: "Nonaktifkan akun",
+      reactivate: "Aktifkan kembali Admin",
+      revoke: "Batalkan undangan Admin",
+      "approve-recovery": "Setujui pemulihan SuperAdmin",
+      "reject-recovery": "Tolak pemulihan SuperAdmin",
       "reset-mfa": "Reset MFA Admin",
       reissue: "Kirim ulang aktivasi"
     }[action] || "Tindakan akun staf";
@@ -1353,6 +1465,20 @@
 
   function actionCopy(action, user)
   {
+    if (backendEnabled)
+    {
+      const descriptions =
+      {
+        deactivate: "Login akan ditolak dan sesi aktif dicabut. Riwayat akun dipertahankan.",
+        reactivate: "Akun yang sudah pernah menyelesaikan aktivasi dapat masuk kembali memakai kata sandi dan MFA miliknya.",
+        revoke: "Tautan aktivasi tidak dapat digunakan lagi. Akun tetap belum aktif dan dapat diundang ulang.",
+        reissue: "Tautan lama dibatalkan. Tautan baru berlaku 24 jam; status antrean email belum membuktikan email diterima.",
+        "approve-recovery": "Setelah identitas pemilik Anda periksa, setujui reset. Kata sandi dan MFA lama dihapus, sesi dicabut, lalu tautan aktivasi ulang dikirim ke email pemilik.",
+        "reject-recovery": "Permintaan ditolak tanpa mengubah kata sandi, MFA, atau sesi akun pemilik.",
+        "reset-mfa": "Kata sandi dan MFA lama dihapus, sesi dicabut, lalu undangan aktivasi baru diantrekan. Admin menetapkan kata sandi dan MFA kembali."
+      };
+      return `${user.name}: ${descriptions[action]}`;
+    }
     if (action === "deactivate")
     {
       return `Akun ${user.name} akan ditandai dinonaktifkan. `
@@ -1376,7 +1502,7 @@
     const errors = [];
     const name = form.elements.namedItem("staff-invite-name").value.trim();
     const email = form.elements.namedItem("staff-invite-email").value.trim().toLowerCase();
-    const phone = form.elements.namedItem("staff-invite-phone").value.trim();
+    const phone = form.elements.namedItem("staff-invite-phone")?.value.trim() || "";
 
     if (name.length < 2 || name.length > 100)
     {
@@ -1422,12 +1548,182 @@
 
   function closeDialog()
   {
+    if (appState.busy)
+    {
+      return;
+    }
     appState.pendingAction = null;
     dialog.close();
   }
 
+  function appendPasswordField(form)
+  {
+    const field = formField("Kata sandi SuperAdmin Anda", "staff-current-password", "password",
+      "Konfirmasikan kata sandi akun yang sedang digunakan.", { required: true, maxLength: 128 });
+    field.querySelector("input").autocomplete = "current-password";
+    field.querySelector("input").removeAttribute("placeholder");
+    form.append(field);
+  }
+
+  async function loadServerUsers()
+  {
+    if (appState.busy)
+    {
+      return false;
+    }
+    appState.busy = true;
+    appState.loadState = "loading";
+    appState.loadError = "";
+    render();
+    try
+    {
+      if (!adapter)
+      {
+        throw new Error("Layanan akun belum dimuat. Muat ulang halaman.");
+      }
+      const snapshot = await adapter.load();
+      users = snapshot.users;
+      appState.actor = snapshot.actor;
+      appState.recoveries = snapshot.recoveries;
+      appState.role = "superadmin";
+      appState.loadState = "full";
+      return true;
+    }
+    catch (error)
+    {
+      users = [];
+      appState.actor = null;
+      appState.loadState = error.code === "AUTHENTICATION_REQUIRED" ? "session"
+        : error.status === 403 ? "denied" : "error";
+      appState.loadError = error.message;
+      return false;
+    }
+    finally
+    {
+      appState.busy = false;
+      render();
+    }
+  }
+
+  async function submitServerCommand(form, action, userId = null)
+  {
+    if (appState.busy || form.dataset.uncertain === "true")
+    {
+      return;
+    }
+    const errors = action === "invite" ? validateInvite(form) : [];
+    const password = form.elements.namedItem("staff-current-password");
+    const reason = form.elements.namedItem("staff-action-reason")?.value.trim();
+    const confirmation = form.elements.namedItem("staff-action-confirm");
+    if (!password?.value)
+    {
+      errors.push("Masukkan kata sandi SuperAdmin Anda.");
+    }
+    if (reason !== undefined && (Array.from(reason).length < 10 || Array.from(reason).length > 500))
+    {
+      errors.push("Alasan harus berisi 10–500 karakter.");
+    }
+    if (confirmation && !confirmation.checked)
+    {
+      errors.push("Centang konfirmasi setelah memeriksa dampak tindakan.");
+    }
+    if (errors.length)
+    {
+      showDialogErrors(errors);
+      return;
+    }
+    const values = { currentPassword: password.value };
+    if (action === "invite")
+    {
+      values.name = form.elements.namedItem("staff-invite-name").value.trim();
+      values.email = form.elements.namedItem("staff-invite-email").value.trim();
+    }
+    else
+    {
+      values.accountId = userId;
+      if (["approve-recovery", "reject-recovery"].includes(action))
+      {
+        values.requestId = appState.pendingAction.requestId;
+      }
+      if (reason !== undefined)
+      {
+        values.reason = reason;
+      }
+      if (["reset-mfa", "approve-recovery"].includes(action))
+      {
+        values.identityVerified = confirmation.checked;
+      }
+    }
+    appState.busy = true;
+    dialog.setAttribute("aria-busy", "true");
+    const controls = [...dialog.querySelectorAll("button, input")];
+    const enabledControls = controls.filter((control) => !control.disabled);
+    enabledControls.forEach((control) => control.disabled = true);
+    showDialogErrors([]);
+    let succeeded = false;
+    try
+    {
+      await adapter.perform(action, values);
+      succeeded = true;
+    }
+    catch (error)
+    {
+      showDialogErrors([error.message]);
+      if (error.status === 409)
+      {
+        form.dataset.uncertain = "true";
+        form.append(makeButton("Tutup dan periksa daftar", "check-server-state"));
+      }
+      if (["timeout", "service", "offline"].includes(error.code) || error.status >= 500 || !error.code)
+      {
+        form.dataset.uncertain = "true";
+        form.append(makeButton("Tutup dan periksa daftar", "check-server-state"));
+      }
+      if (error.code === "AUTHENTICATION_REQUIRED")
+      {
+        const login = makeNode("a", "queue-text-button", "Masuk dengan akun staf");
+        login.href = "../auth/staff-login.html";
+        form.append(login);
+      }
+    }
+    finally
+    {
+      password.value = "";
+      delete values.currentPassword;
+      appState.busy = false;
+      dialog.removeAttribute("aria-busy");
+      enabledControls.forEach((control) => control.disabled = false);
+      if (form.dataset.uncertain === "true")
+      {
+        form.querySelector("[type='submit']").disabled = true;
+      }
+    }
+    if (succeeded)
+    {
+      closeDialog();
+      const refreshed = await loadServerUsers();
+      const messages =
+      {
+        invite: "Undangan Admin diantrekan. Penerimaan email belum dikonfirmasi.",
+        reissue: "Undangan baru diantrekan dan tautan lama dibatalkan.",
+        revoke: "Undangan dibatalkan. Akun tetap belum aktif.",
+        deactivate: "Akun dinonaktifkan dan sesi aktif dicabut.",
+        reactivate: "Akun Admin diaktifkan kembali.",
+        "approve-recovery": "Pemulihan disetujui. Sesi pemilik dicabut dan undangan aktivasi ulang diantrekan.",
+        "reject-recovery": "Permintaan pemulihan ditolak. Kredensial pemilik tetap berlaku.",
+        "reset-mfa": "MFA dan kata sandi lama dihapus. Undangan aktivasi ulang diantrekan."
+      };
+      showFeedback(messages[action] + (refreshed ? "" : " Perubahan tersimpan; daftar terbaru belum dapat dimuat."));
+    }
+  }
+
   function submitInvite(form)
   {
+    if (backendEnabled)
+    {
+      submitServerCommand(form, "invite");
+      return;
+    }
     const errors = validateInvite(form);
     if (errors.length)
     {
@@ -1478,6 +1774,15 @@
 
   function submitAction(form)
   {
+    if (backendEnabled)
+    {
+      const pending = appState.pendingAction;
+      if (pending)
+      {
+        submitServerCommand(form, pending.action, pending.userId);
+      }
+      return;
+    }
     const pending = appState.pendingAction;
     const user = pending ? findUser(pending.userId) : null;
 
@@ -1590,6 +1895,11 @@
     {
       closeDialog();
     }
+    else if (action === "check-server-state")
+    {
+      closeDialog();
+      loadServerUsers();
+    }
     else if (action === "detail")
     {
       navigate({ view: "detail", selectedId: control.dataset.userId, detailTab: "overview" });
@@ -1644,6 +1954,11 @@
     }
     else if (action === "reload")
     {
+      if (backendEnabled)
+      {
+        loadServerUsers();
+        return;
+      }
       appState.loadState = "full";
       render();
       showFeedback("Data contoh dimuat kembali. Tidak ada perubahan server yang dijalankan.");
@@ -1656,12 +1971,16 @@
     {
       location.assign(`../staff/admin-dashboard.html?role=${appState.role}`);
     }
-    else if (action === "reissue" || action === "reset-mfa" || action === "deactivate")
+    else if (["reissue", "reset-mfa", "deactivate", "reactivate", "revoke", "approve-recovery", "reject-recovery"].includes(action))
     {
       const user = findUser(control.dataset.userId);
       if (user)
       {
         renderActionDialog(action, user);
+        if (control.dataset.requestId)
+        {
+          appState.pendingAction.requestId = Number(control.dataset.requestId);
+        }
       }
     }
   });
@@ -1698,15 +2017,27 @@
     appState.view = "list";
     render();
   });
-  dialog.addEventListener("cancel", () =>
+  dialog.addEventListener("cancel", (event) =>
   {
+    if (appState.busy)
+    {
+      event.preventDefault();
+      return;
+    }
     appState.pendingAction = null;
   });
 
-  window.staffAccountsDemo = Object.freeze(
+  if (!backendEnabled)
   {
-    snapshot: () => clone({ users, appState })
-  });
+    window.staffAccountsDemo = Object.freeze(
+    {
+      snapshot: () => clone({ users, appState })
+    });
+  }
 
   render();
+  if (backendEnabled)
+  {
+    loadServerUsers();
+  }
 })();

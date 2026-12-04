@@ -51,7 +51,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_mysql, mbstring, json, curl
+          extensions: pdo_mysql, mbstring, json, curl, dom, gd, fileinfo
           coverage: none
           tools: composer:v2
       - uses: actions/setup-node@v7
@@ -78,6 +78,10 @@ jobs:
       - name: Check workflow and PHP syntax
         run: |
           node tools/testing/verify-ci-workflow.cjs
+          node tools/testing/verify-service-readiness.cjs
+          php tools/testing/verify-midtrans-sandbox.php
+          php tools/testing/verify-integration-configuration.php
+          php tools/testing/verify-google-oidc.php
           php tools/testing/php-lint.php
       - name: Audit locked dependencies
         run: |
@@ -92,14 +96,35 @@ jobs:
         run: |
           php tests/foundation.php
           php tests/integration/schema-checksum.php
+          php tests/integration/security-foundation.php
+          php tests/integration/policy-release.php
+          php tests/integration/verification-email.php
+          php tests/integration/password-email.php
+          php tests/integration/page-metadata.php
           php tests/integration/provider-contracts.php
           php tests/integration/deployment-readiness.php
           php tools/maintenance/audit-testing-schema.php
       - name: Run real HTTP and browser regression
+        env:
+          MYSQL_PWD: ci-root-fixture-only
         run: |
           export RYLVA_PHP_BIN="$(command -v php)"
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
           node tools/testing/verify-foundation-http.cjs
+          node tools/testing/verify-auth-browser.cjs
+          node tools/testing/verify-auth-browser.cjs --query
+          node tools/testing/verify-staff-auth-navigation.cjs --query
+          node tools/testing/verify-staff-shell-session.cjs --query
+          node tools/testing/verify-google-browser.cjs
+          node tools/testing/verify-staff-management-browser.cjs --query
+          node tools/testing/verify-system-parameters-browser.cjs
+          node tools/testing/verify-staff-profile-browser.cjs
+          node tools/testing/verify-taxonomy-browser.cjs
+          node tools/testing/verify-products-browser.cjs
+          node tools/testing/verify-public-catalog-browser.cjs
+          node tools/testing/verify-catalog-admin-public.cjs
+          node tools/testing/verify-auth-preview.cjs
+          node tools/testing/verify-access-catalog-flows.cjs
       - name: Preserve test evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -112,8 +137,39 @@ jobs:
             storage/reports/foundation/php-tests.json
             storage/reports/foundation/http-tests.json
             storage/reports/foundation/provider-contracts.json
+            storage/reports/foundation/security-tests.json
+            storage/reports/foundation/policy-release.json
             storage/reports/foundation/deployment-readiness.json
             storage/reports/foundation/screenshots/*.png
+            storage/reports/foundation/auth-browser/*.json
+            storage/reports/foundation/auth-browser/*.png
+            storage/reports/foundation/auth-browser/query/*.json
+            storage/reports/foundation/auth-browser/query/*.png
+            storage/reports/foundation/staff-auth-navigation/**/*.json
+            storage/reports/foundation/staff-auth-navigation/**/*.png
+            storage/reports/foundation/staff-shell-session/**/*.json
+            storage/reports/foundation/staff-shell-session/**/*.png
+            storage/reports/foundation/auth-preview/tests.json
+            storage/reports/access-catalog-flows/tests.json
+            storage/reports/service-readiness-tests.json
+            storage/reports/midtrans-sandbox-contract.json
+            storage/reports/integration-configuration.json
+            storage/reports/google-oidc-contract.json
+            storage/reports/foundation/google-browser/tests.json
+            storage/reports/foundation/google-browser/*.png
+            storage/reports/foundation/staff-management-browser/query/tests.json
+            storage/reports/foundation/staff-management-browser/query/*.png
+            storage/reports/foundation/system-parameters/**/*.json
+            storage/reports/foundation/system-parameters/**/*.png
+            storage/reports/foundation/staff-profile/**/*.json
+            storage/reports/foundation/staff-profile/**/*.png
+            storage/reports/foundation/taxonomy/**/*.json
+            storage/reports/foundation/taxonomy/**/*.png
+            storage/reports/foundation/products/**/*.json
+            storage/reports/foundation/products/**/*.png
+            storage/reports/foundation/public-catalog/**/*.json
+            storage/reports/foundation/public-catalog/**/*.png
+            storage/reports/access-catalog-flows/*.png
 
   schema-compatibility:
     runs-on: ubuntu-24.04
@@ -142,9 +198,12 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: pdo_mysql, mbstring, json
+          extensions: pdo_mysql, mbstring, json, gd, fileinfo
           coverage: none
           tools: composer:v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
       - name: Install client and dependencies
         run: |
           sudo apt-get update
@@ -156,6 +215,24 @@ jobs:
         run: |
           php tools/maintenance/build-hosting-schema.php
           php tools/testing/verify-hosting-schema.php "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-auth-http.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-staff-bootstrap.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-initial-owner-conversion.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-google-http.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-audit-chain.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-audit-hardening.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-audit-reader.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-staff-management.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-staff-management-http.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-superadmin-recovery.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-customer-deletion.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-system-parameters.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-staff-profile.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-taxonomy.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-products.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-public-catalog.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-stock-ledger.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
+          node tools/testing/verify-stock-concurrency.cjs "${{ startsWith(matrix.database, 'mariadb:') && 'mariadb' || 'mysql' }}"
       - name: Preserve schema evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -163,4 +240,22 @@ jobs:
           name: schema-${{ strategy.job-index }}
           retention-days: 7
           if-no-files-found: warn
-          path: storage/reports/staging/schema-*.json
+          path: |
+            storage/reports/staging/schema-*.json
+            storage/reports/foundation/auth-http-*.json
+            storage/reports/foundation/staff-bootstrap-*.json
+            storage/reports/foundation/initial-owner-conversion-*.json
+            storage/reports/foundation/google-http-*.json
+            storage/reports/foundation/system-parameters/*.json
+            storage/reports/foundation/staff-profile/*.json
+            storage/reports/foundation/taxonomy/*.json
+            storage/reports/foundation/products/*.json
+            storage/reports/foundation/public-catalog/*.json
+            storage/reports/foundation/audit-chain-*.json
+            storage/reports/foundation/audit-hardening-*.json
+            storage/reports/foundation/audit-reader-*.json
+            storage/reports/foundation/staff-management-*.json
+            storage/reports/foundation/superadmin-recovery-*.json
+            storage/reports/foundation/customer-deletion-*.json
+            storage/reports/foundation/stock-ledger-*.json
+            storage/reports/foundation/stock-concurrency-*.json

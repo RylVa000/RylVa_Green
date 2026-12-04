@@ -4,13 +4,15 @@
 window.RylvaCustomerAuthPreview = (() =>
 {
   const query = new URLSearchParams(location.search);
-  const development = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+  const development = document.documentElement.dataset.backendEnabled !== "true"
+    && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
     && query.get("preview") === "auth";
   const scenarios =
   {
     normal: ["login", "Login normal"], register: ["register", "Registrasi normal"],
     verify: ["verify", "Kode verifikasi"], forgot: ["forgot", "Lupa kata sandi"],
     reset: ["reset", "Kata sandi baru"], loading: ["login", "Loading awal"],
+    emailNotRegistered: ["forgot", "Email belum terdaftar"],
     loadError: ["login", "Gagal memuat"], invalidCredentials: ["login", "Kredensial salah"],
     unverified: ["login", "Akun belum terverifikasi — pesan generik"],
     suspended: ["login", "Akun dibatasi — pesan generik"], captchaRequired: ["login", "Perlu pemeriksaan keamanan"],
@@ -123,6 +125,10 @@ window.RylvaCustomerAuthPreview = (() =>
     }
     if (action === "forgot")
     {
+      if (state === "emailNotRegistered")
+      {
+        throw error("emailNotRegistered", "Email ini belum terdaftar sebagai akun pelanggan.");
+      }
       return { challenge: challenge("reset", values.email), outcome: "recoveryRequested", isPreview: true };
     }
     if (action === "verify" || action === "resend")

@@ -3,6 +3,13 @@
 (() =>
 {
   document.documentElement.classList.add("js");
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    const script = document.createElement("script");
+    script.src = new URL("./system-parameters-backend.js", document.currentScript.src).href;
+    document.head.append(script);
+    return;
+  }
   const { groups, parameters } = window.systemParameterData;
   const root = document.getElementById("settings-view");
   const dialog = document.getElementById("settings-dialog");

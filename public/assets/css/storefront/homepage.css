@@ -776,6 +776,12 @@ body.home-page
   width: 100%;
 }
 
+.home-product-heading > .home-stock
+{
+  justify-self: end;
+  white-space: nowrap;
+}
+
 .home-stock
 {
   flex-shrink: 0;
@@ -1734,14 +1740,16 @@ body.home-page
 
   .home-product
   {
+    --home-card-mobile-padding: 8px;
     container-type: normal;
+    position: relative;
     display: grid;
     grid-row: span 4;
     grid-template-rows: subgrid;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     min-height: 0;
-    padding: 8px 8px 10px;
+    padding: var(--home-card-mobile-padding) var(--home-card-mobile-padding) 10px;
     border-radius: 14px;
   }
 
@@ -1775,15 +1783,18 @@ body.home-page
     line-height: 1.25;
   }
 
-  .home-product .home-stock
+  .home-product-heading > .home-stock
   {
     position: absolute;
     z-index: 1;
-    top: 96px;
-    right: 14px;
+    top: calc(var(--home-card-mobile-padding) + 8px);
+    right: calc(var(--home-card-mobile-padding) + 6px);
+    max-width: calc(100% - 60px);
     margin: 0;
     padding: 3px 5px;
-    font-size: 12px;
+    font-size: 11px;
+    white-space: normal;
+    overflow-wrap: anywhere;
     pointer-events: none;
   }
 
@@ -1809,7 +1820,6 @@ body.home-page
 
   .home-product .home-price small
   {
-    display: block;
     font-size: 12px;
   }
 
@@ -1824,13 +1834,6 @@ body.home-page
     line-height: 1.4;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-
-  .home-product .home-price--long small
-  {
-    display: block;
-    font-size: 12px;
-    white-space: normal;
   }
 
   .home-product-actions

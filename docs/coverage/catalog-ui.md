@@ -1,5 +1,12 @@
 # Katalog RylVa Green
 
+Delta 1 Desember 2026: mode backend memakai PHP/database untuk publikasi,
+harga/stok per SKU, kategori/atribut dinamis, filter, pagination dan pemulihan.
+Infinite scroll serta tombol muat membaca halaman server. Kartu memiliki
+tautan nama produk yang terlihat pada mobile; pembelian simulasi tidak
+memproses produk DB. [Cakupan baru](public-catalog-m2-2026-12-01.md) menjadi
+acuan mode aktif; uraian berikut mendokumentasikan prototipe visual.
+
 Implementasi frontend 16 November 2026, dilanjutkan dengan revisi sticky filter,
 infinite scroll dan panel HP berdasarkan enam screenshot pengguna. Referensi
 awal: Figma file LcUKB3k9C38G0g6KWo5zIU, frame Katalog 267:297.

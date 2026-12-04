@@ -58,19 +58,37 @@ $environment = [
   'APP_BASE_URL' => $configuration['stagingUrl'],
   'DB_HOST' => $database['host'], 'DB_PORT' => (string) $database['port'],
   'DB_NAME' => $database['name'], 'DB_USER' => $database['username'], 'DB_PASSWORD' => $database['password'],
-  'PAYMENT_PROVIDER' => 'unconfigured', 'COURIER_PROVIDER' => 'unconfigured',
 ];
-$lines = [];
-foreach ($environment as $key => $value)
+$backendPath = $projectRoot . '/config/backend.local.json';
+if (is_file($backendPath))
 {
-  if (!is_string($value) || strpbrk($value, "\r\n") !== false)
-  {
-    throw new RuntimeException('Invalid deployment environment field: ' . $key);
-  }
-  putenv($key);
-  $lines[] = $key . '="' . $value . '"';
+  $backend = json_decode(file_get_contents($backendPath), true, 32, JSON_THROW_ON_ERROR);
+  $environment += [
+    'BACKEND_ENABLED' => !empty($backend['enabled']) ? 'true' : 'false',
+    'APP_KEY' => $backend['appKey'] ?? '', 'SESSION_SECRET' => $backend['sessionSecret'] ?? '',
+    'POLICY_VERSION' => $backend['policyVersion'] ?? '',
+    'AUTH_LOGIN_IP_LIMIT' => (string) ($backend['loginIpFailureLimit'] ?? 20),
+    'SMTP_HOST' => $backend['smtp']['host'] ?? '', 'SMTP_PORT' => (string) ($backend['smtp']['port'] ?? 587),
+    'SMTP_USER' => $backend['smtp']['username'] ?? '', 'SMTP_PASSWORD' => $backend['smtp']['password'] ?? '',
+    'SMTP_ENCRYPTION' => $backend['smtp']['encryption'] ?? 'tls', 'EMAIL_FROM' => $backend['smtp']['fromAddress'] ?? '',
+    'CAPTCHA_PROVIDER' => $backend['captcha']['provider'] ?? '', 'CAPTCHA_SITE_KEY' => $backend['captcha']['siteKey'] ?? '',
+    'CAPTCHA_SECRET_KEY' => $backend['captcha']['secretKey'] ?? '',
+  ];
 }
-$writeFile('private/config/.env', implode("\n", $lines) . "\n", $privateFtpRoot . '/config/.env', 'private');
+$integrationPath = $projectRoot . '/config/integrations.local.json';
+$integrations = [];
+if (is_file($integrationPath))
+{
+  $source = preg_replace('/^\xEF\xBB\xBF/', '', file_get_contents($integrationPath));
+  $integrations = json_decode($source, true, 32, JSON_THROW_ON_ERROR);
+}
+$environment += RylvaGreen\Config\IntegrationConfiguration::environment($integrations, $configuration['stagingUrl']);
+$encodedEnvironment = RylvaGreen\Config\EnvironmentFile::encode($environment);
+foreach (array_keys($environment) as $key)
+{
+  putenv($key);
+}
+$writeFile('private/config/.env', $encodedEnvironment, $privateFtpRoot . '/config/.env', 'private');
 RylvaGreen\Config\AppConfig::boot($localRoot . '/private/config/.env');
 
 $credentialPath = $projectRoot . '/config/staging-review.local.json';

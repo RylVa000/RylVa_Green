@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    return;
+  }
   const root = document.getElementById("taxonomy-root");
   const dialog = document.getElementById("taxonomy-dialog");
   const body = document.getElementById("taxonomy-dialog-body");
@@ -742,7 +746,8 @@
     const discard = node("div", "taxonomy-notice taxonomy-discard");
     discard.hidden = true;
     discard.append(node("p", "", "Perubahan belum disimpan."),
-      button("Lanjutkan edit", "keep-editing"), button("Buang perubahan", "discard"));
+      button("Lanjutkan edit", "keep-editing", {}, "queue-button queue-button--primary"),
+      button("Buang perubahan", "discard"));
     body.append(form, discard);
     initialForm = formSignature();
     dialog.showModal();

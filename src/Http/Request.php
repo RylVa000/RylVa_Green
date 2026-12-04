@@ -45,12 +45,19 @@ final class Request
     {
       $headers['content-type'] = $_SERVER['CONTENT_TYPE'];
     }
-    return new self($method, $path, $_GET, $headers, file_get_contents('php://input') ?: '');
+    $body = file_get_contents('php://input', false, null, 0, 8 * 1024 * 1024 + 1) ?: '';
+    if (strlen($body) > 8 * 1024 * 1024)
+    {
+      throw new HttpException(413, 'PAYLOAD_TOO_LARGE', 'Isi permintaan terlalu besar.');
+    }
+    return new self($method, $path, $_GET, $headers, $body);
   }
 
   public function prefersJson(): bool
   {
     return str_starts_with($this->path, '/api/')
+      || $this->path === '/me' || str_starts_with($this->path, '/me/')
+      || str_starts_with($this->path, '/auth/') || str_starts_with($this->path, '/staff/auth/')
       || str_contains(strtolower($this->headers['accept'] ?? ''), 'application/json')
       || $this->path === '/health';
   }

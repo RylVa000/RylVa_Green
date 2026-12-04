@@ -1,0 +1,44 @@
+.catalog-live td,
+.catalog-live p:not(#product-editor-view p)
+{
+  overflow-wrap: anywhere;
+}
+
+.catalog-live [hidden]
+{
+  display: none;
+}
+
+@media (max-width: 639px)
+{
+  html[data-backend-enabled="true"] .queue-topbar:has(.product-breadcrumb),
+  html[data-backend-enabled="true"] .topbar-leading:has(.product-breadcrumb)
+  {
+    gap: var(--space-xs);
+  }
+
+  html[data-backend-enabled="true"] .topbar-leading:has(.product-breadcrumb)
+  {
+    flex: 1;
+  }
+
+  html[data-backend-enabled="true"] .product-breadcrumb
+  {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  html[data-backend-enabled="true"] .product-breadcrumb > a,
+  html[data-backend-enabled="true"] .product-breadcrumb > span[aria-hidden]
+  {
+    display: none;
+  }
+
+  html[data-backend-enabled="true"] .queue-topbar:has(.product-breadcrumb) .topbar-account
+  {
+    flex-shrink: 0;
+    gap: var(--space-xs);
+  }
+}

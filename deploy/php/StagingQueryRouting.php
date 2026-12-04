@@ -4,6 +4,8 @@ declare(strict_types=1);
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
 use RylvaGreen\Http\Response;
+use RylvaGreen\Http\PageMetadata;
+use RylvaGreen\Config\AppConfig;
 
 final class StagingQueryRouting
 {
@@ -36,6 +38,7 @@ final class StagingQueryRouting
 
   public static function response(Response $response, Request $request): Response
   {
+    $response = PageMetadata::apply($response, $request);
     $headers = $response->headers;
     if (isset($headers['Location']))
     {
@@ -49,6 +52,10 @@ final class StagingQueryRouting
       $base = htmlspecialchars(self::href($logicalUrl), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
       $body = preg_replace('/<base\b[^>]*>/i', '', $body) ?? $body;
       $body = preg_replace('/<head>/i', '<head>' . "\n  " . '<base href="' . $base . '">', $body, 1) ?? $body;
+      if (AppConfig::boolean('BACKEND_ENABLED'))
+      {
+        $body = preg_replace('/<html\b/i', '<html data-backend-enabled="true"', $body, 1) ?? $body;
+      }
     }
     return new Response($body, $response->status, $headers);
   }

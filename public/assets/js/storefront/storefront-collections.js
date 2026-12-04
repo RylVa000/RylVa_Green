@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    return;
+  }
   const kind = document.body.dataset.collection;
   const isNew = kind === "new";
   const title = isNew ? "Koleksi Baru" : "Promo Spesial";

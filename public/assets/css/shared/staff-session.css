@@ -1,0 +1,41 @@
+html[data-backend-enabled="true"]:not([data-staff-session="ready"]) .app-shell
+{
+  display: none;
+}
+
+.staff-context-status
+{
+  display: none;
+  width: min(100% - 2 * var(--space-md), 40rem);
+  margin: var(--space-xl) auto;
+  padding: var(--space-lg);
+  gap: var(--space-md);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-input);
+  background: var(--card-background);
+  color: var(--primary-dark);
+}
+
+html[data-backend-enabled="true"]:not([data-staff-session="ready"]) #staff-session-status
+{
+  display: grid;
+}
+
+html[data-backend-enabled="true"] .product-preview-controls,
+html[data-backend-enabled="true"] .staff-preview-controls
+{
+  display: none !important;
+}
+
+.staff-context-logout
+{
+  min-height: 44px;
+}
+
+.staff-profile-live-actions
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-block: var(--space-md);
+}

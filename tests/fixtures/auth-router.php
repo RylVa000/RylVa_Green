@@ -1,0 +1,270 @@
+<?php
+declare(strict_types=1);
+
+use RylvaGreen\Http\Controllers\Auth\AuthController;
+use RylvaGreen\Http\Controllers\Customer\ProfileAndAddressController;
+use RylvaGreen\Http\ErrorResponder;
+use RylvaGreen\Http\HttpException;
+use RylvaGreen\Http\Kernel;
+use RylvaGreen\Http\Request;
+use RylvaGreen\Http\Response;
+
+require __DIR__ . '/auth-runtime.php';
+$fixture = authFixture();
+$request = Request::fromGlobals();
+$reviewAuthorization = getenv('RYLVA_CATALOG_FIXTURE_REVIEW_AUTHORIZATION');
+if ($reviewAuthorization !== false && !hash_equals($reviewAuthorization, $_SERVER['HTTP_AUTHORIZATION'] ?? ''))
+{
+  (new Response('Masuk dengan akun peninjau staging.', 401, [
+    'Content-Type' => 'text/plain; charset=utf-8',
+    'WWW-Authenticate' => 'Basic realm="RylVa staging", charset="UTF-8"',
+    'Cache-Control' => 'no-store'
+  ]))->send($request->method === 'HEAD');
+  return;
+}
+$queryMode = getenv('RYLVA_AUTH_QUERY_MODE') === 'true';
+if ($queryMode)
+{
+  require_once $fixture['root'] . '/deploy/php/StagingQueryRouting.php';
+  if ($request->path === '/index.php')
+  {
+    $request = StagingQueryRouting::request($request);
+  }
+}
+$publicRoot = realpath($fixture['root'] . '/public');
+$file = realpath($publicRoot . $request->path);
+if ($file !== false && is_file($file) && str_starts_with($file, $publicRoot . DIRECTORY_SEPARATOR)
+  && in_array($request->method, ['GET', 'HEAD'], true))
+{
+  $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+  $types = ['html' => 'text/html; charset=utf-8', 'js' => 'text/javascript; charset=utf-8',
+    'css' => 'text/css; charset=utf-8', 'svg' => 'image/svg+xml', 'png' => 'image/png',
+    'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'woff2' => 'font/woff2'];
+  if (isset($types[$extension]))
+  {
+    $prepared = $fixture['directory'] . '/query' . $request->path;
+    $body = file_get_contents($queryMode && is_file($prepared) ? $prepared : $file);
+    if ($extension === 'html')
+    {
+      $body = preg_replace('/<html\b/', '<html data-backend-enabled="true"', $body, 1);
+    }
+    $response = new Response($body, 200, ['Content-Type' => $types[$extension], 'Cache-Control' => 'no-store']);
+    if ($queryMode && $extension === 'html')
+    {
+      $response = StagingQueryRouting::response($response, $request);
+    }
+    $response->send($request->method === 'HEAD');
+    return;
+  }
+}
+$baseUrl = getenv('RYLVA_AUTH_FIXTURE_ORIGIN');
+if (!preg_match('~^http://127\.0\.0\.1:[0-9]+$~D', $baseUrl ?: ''))
+{
+  throw new RuntimeException('Only the private test HTTP origin is supported.');
+}
+$settings = [...$fixture['settings'], 'baseUrl' => $baseUrl];
+$settings['googleAvailable'] = getenv('RYLVA_GOOGLE_FIXTURE') === '1';
+$settings['captchaProvider'] = 'turnstile';
+$settings['captchaSiteKey'] = 'fixture-only';
+$connection = authFixtureConnection($fixture);
+$gateway = null;
+if (getenv('RYLVA_CHECKOUT_PAYMENT_FIXTURE') === 'true' && \RylvaGreen\Http\Controllers\Customer\CheckoutController::available())
+{
+  require_once __DIR__ . '/midtrans-sandbox.php';
+  $gateway = checkoutFixtureGateway($fixture['directory']);
+}
+$gateway ??= \RylvaGreen\Http\Controllers\Customer\CheckoutController::sandboxGateway();
+$controller = new AuthController($connection, $settings,
+  static function (string $token, string $action): void
+  {
+    if (!hash_equals('local-fixture-' . $action, $token))
+    {
+      throw new HttpException(422, 'CAPTCHA_REQUIRED', 'Selesaikan pemeriksaan keamanan.');
+    }
+  }, static fn (string $password): bool => false, new AuthFixtureMailTransport($fixture['directory']));
+$routes = [];
+$routes[] = ['method' => 'GET', 'path' => '/api/superadmin/financial-report',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection))->handle($request)];
+foreach ([['GET', '/api/superadmin/payment-reconciliation', 'read'],
+  ['POST', '/api/superadmin/payment-reconciliation/verify', 'verify']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\SuperAdmin\PaymentReconciliationController($connection, $baseUrl,
+        $settings['sessionSecret'], $gateway))->handle($request, $action)];
+}
+foreach (['/api/catalog' => false, '/api/catalog/product' => true] as $path => $detail)
+{
+  $routes[] = ['method' => 'GET', 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\PublicStore\CatalogController($connection, $settings))->handle($request, $detail)];
+}
+foreach ([['GET', '/api/cart', 'read'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
+  ['POST', '/api/cart/merge', 'merge']]
+  as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Customer\CartController($connection, $settings))->handle($request, $action)];
+}
+foreach ([['GET', '/api/wishlist', 'read'], ['POST', '/api/wishlist/save', 'save'],
+  ['POST', '/api/wishlist/merge', 'merge']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Customer\WishlistController($connection, $settings))->handle($request, $action)];
+}
+foreach ([['GET', '/api/checkout', 'read'], ['POST', '/api/checkout/quote', 'quote'],
+  ['POST', '/api/checkout/place', 'place'], ['GET', '/api/checkout/order', 'inspect'],
+  ['POST', '/api/checkout/payment', 'payment']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Customer\CheckoutController($connection,
+        [...$settings, 'paymentGateway' => $gateway]))->handle($request, $action)];
+}
+$routes[] = ['method' => 'POST', 'path' => '/webhooks/midtrans',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Webhooks\PaymentWebhookController($gateway === null ? null
+      : new \RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm($connection, $gateway)))->handle($request)];
+foreach ([['/api/orders', false], ['/api/orders/detail', true]] as [$path, $detail])
+{
+  $routes[] = ['method' => 'GET', 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Customer\CustomerOrderController($connection, $baseUrl, $gateway))->handle($request, $detail)];
+}
+foreach ([['/api/staff/orders', false], ['/api/staff/orders/detail', true]] as [$path, $detail])
+{
+  $routes[] = ['method' => 'GET', 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Staff\OrderManagementController($connection))->handle($request, $detail)];
+}
+$routes[] = ['method' => 'POST', 'path' => '/api/staff/orders/action',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\OrderManagementController($connection,
+      [...$settings, 'orderEvidenceDirectory' => $fixture['directory'] . '/order-evidence']))->handle($request, 'action')];
+$routes[] = ['method' => 'POST', 'path' => '/api/orders/complete',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Customer\CustomerOrderController($connection, $baseUrl))->handle($request, 'complete')];
+$routes[] = ['method' => 'POST', 'path' => '/api/orders/aftercare',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Customer\CustomerOrderController($connection, $baseUrl, $gateway))->handle($request, 'aftercare')];
+$routes[] = ['method' => 'POST', 'path' => '/api/staff/orders/aftercare',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\OrderManagementController($connection,
+      [...$settings, 'paymentGateway' => $gateway, 'orderEvidenceDirectory' => $fixture['directory'] . '/order-evidence']))->handle($request, 'aftercare')];
+foreach ([['GET', '/api/staff/products', 'read'], ['POST', '/api/staff/products/save', 'save'],
+  ['POST', '/api/staff/products/delete', 'delete'], ['POST', '/api/staff/products/variant-delete', 'variant-delete'],
+  ['POST', '/api/staff/products/upload', 'upload'], ['POST', '/api/staff/products/stock-receipt', 'stock-receipt'],
+  ['GET', '/catalog/image', 'image']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Staff\ProductAdminController($connection,
+        [...$settings, 'catalogMediaDirectory' => $fixture['directory'] . '/catalog-media']))->handle($request, $action)];
+}
+foreach ([['GET', '/api/staff/taxonomy', 'read'], ['POST', '/api/staff/taxonomy/save', 'save'],
+  ['POST', '/api/staff/taxonomy/delete', 'delete'], ['POST', '/api/staff/taxonomy/option-save', 'option-save'],
+  ['POST', '/api/staff/taxonomy/option-delete', 'option-delete']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Staff\CategoryAndAttributeController($connection, $settings))->handle($request, $action)];
+}
+foreach ([['GET', '/staff/me', 'snapshot'], ['PATCH', '/staff/me', 'profile'],
+  ['POST', '/staff/me/password', 'password'], ['POST', '/staff/me/sessions/revoke', 'revokeSession']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new RylvaGreen\Http\Controllers\Auth\StaffProfileController($connection, $settings, static fn (string $password): bool => false))
+        ->handle($request, $action)];
+}
+foreach ([['GET', '/super/parameters', 'list'], ['PUT', '/super/parameters', 'save'],
+  ['GET', '/super/parameters/history', 'history']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new RylvaGreen\Http\Controllers\SuperAdmin\SystemParameterController($connection, $settings))->handle($request, $action)];
+}
+if ($settings['googleAvailable'])
+{
+  require __DIR__ . '/google-provider.php';
+  $google = new RylvaGreen\Http\Controllers\Auth\GoogleOidcController($connection, $settings, googleFixtureProvider($fixture),
+    static function (string $token, string $action): void
+    {
+      if (!hash_equals('local-fixture-' . $action, $token))
+      {
+        throw new HttpException(422, 'CAPTCHA_REQUIRED', 'Selesaikan pemeriksaan keamanan.');
+      }
+    }, new AuthFixtureMailTransport($fixture['directory']));
+  foreach ([['POST', 'start'], ['GET', 'callback'], ['GET', 'context'], ['POST', 'create'],
+    ['POST', 'request-code'], ['POST', 'link'], ['POST', 'cancel']] as [$method, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => '/auth/google/' . $action,
+      'handler' => static function (Request $request) use ($google, $action, $connection): Response
+      {
+        if ($action === 'callback')
+        {
+          // The synthetic provider signs the nonce from the current server session, never an HTTP-supplied nonce.
+          $session = new RylvaGreen\Infrastructure\Security\SessionService($connection, 'PELANGGAN');
+          $session->start();
+          $_SESSION['googleFixtureNonce'] = $_SESSION['googleAuthorization']['nonce'] ?? '';
+        }
+        return $google->handle($request, $action);
+      }];
+  }
+}
+$profile = new ProfileAndAddressController($connection, $settings, static fn (string $password): bool => false,
+  new AuthFixtureMailTransport($fixture['directory']));
+foreach ([['GET', '/me', 'snapshot'], ['PATCH', '/me', 'profile'],
+  ['POST', '/me/password', 'password'], ['POST', '/me/deletion', 'deletion'], ['POST', '/me/sessions/revoke', 'revokeSession'],
+  ['POST', '/me/addresses/save', 'address'], ['POST', '/me/addresses/primary', 'primary'],
+  ['POST', '/me/addresses/remove', 'removeAddress'], ['POST', '/me/email', 'email'],
+  ['POST', '/me/email/verify', 'verifyEmail'], ['POST', '/me/email/resend', 'resend']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response => $profile->handle($request, $action)];
+}
+$privacy = new RylvaGreen\Http\Controllers\SuperAdmin\CustomerDeletionController($connection, $settings);
+$audit = new RylvaGreen\Http\Controllers\SuperAdmin\AuditLogViewerController($connection, $settings);
+$routes[] = ['method' => 'GET', 'path' => '/api/staff/audit',
+  'handler' => static fn (Request $request): Response => $audit->handle($request)];
+$routes[] = ['method' => 'GET', 'path' => '/api/staff/audit/entry',
+  'handler' => static fn (Request $request): Response => $audit->handle($request, true)];
+$routes[] = ['method' => 'GET', 'path' => '/api/staff/customer-deletions',
+  'handler' => static fn (Request $request): Response => $privacy->handle($request)];
+$routes[] = ['method' => 'POST', 'path' => '/api/staff/customer-deletions/anonymize',
+  'handler' => static fn (Request $request): Response => $privacy->handle($request, true)];
+$staffManagement = new RylvaGreen\Http\Controllers\SuperAdmin\StaffUserManagementController($connection, $settings,
+  new AuthFixtureMailTransport($fixture['directory']));
+foreach ([['GET', '/api/staff/accounts', 'list'],
+  ['POST', '/api/staff/accounts/resend-invitation', 'resend-invitation'],
+  ['POST', '/api/staff/accounts/revoke-invitation', 'revoke-invitation'],
+  ['POST', '/api/staff/accounts/deactivate', 'deactivate'],
+  ['POST', '/api/staff/accounts/reactivate', 'reactivate'],
+  ['POST', '/api/staff/accounts/reset-mfa', 'reset-mfa'],
+  ['POST', '/api/staff/accounts/approve-recovery', 'approve-recovery'],
+  ['POST', '/api/staff/accounts/reject-recovery', 'reject-recovery']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response => $staffManagement->handle($request, $action)];
+}
+foreach (['PELANGGAN' => '/auth/', 'STAF' => '/staff/auth/'] as $channel => $prefix)
+{
+  $actions = $channel === 'STAF' ? ['login', 'mfa', 'logout', 'invite', 'enrollment-begin', 'enrollment-complete', 'recovery-code', 'recovery-request']
+    : ['login', 'register', 'logout', 'verify-email', 'resend-code', 'request-verification', 'forgot-password', 'reset-context', 'reset-password'];
+  $names = ['verify-email' => 'verify', 'resend-code' => 'resend', 'forgot-password' => 'forgot', 'reset-password' => 'reset'];
+  foreach (['config', 'session', ...$actions] as $name)
+  {
+    $action = $names[$name] ?? $name;
+    $routes[] = ['method' => in_array($name, ['config', 'session'], true) ? 'GET' : 'POST', 'path' => $prefix . $name,
+      'handler' => static fn (Request $request) => $controller->handle($request, $action, $channel)];
+  }
+}
+$response = (new Kernel($routes, new ErrorResponder($fixture['root'])))->handle($request);
+if ($queryMode)
+{
+  $response = StagingQueryRouting::response($response, $request);
+}
+$response->send($request->method === 'HEAD');
