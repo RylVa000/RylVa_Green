@@ -2,10 +2,29 @@
 
 (() =>
 {
+  if (window.RylvaGoogleAuth?.isActive)
+  {
+    return;
+  }
   const root = document.getElementById("customer-auth-root");
   const notice = document.getElementById("auth-announcement");
   const dialog = document.getElementById("auth-dialog");
-  const repository = window.RylvaCustomerAuthAdapter || window.RylvaCustomerAuthPreview;
+  const backendEnabled = document.documentElement.dataset.backendEnabled === "true";
+  const unavailableBackend =
+  {
+    isPreview: false,
+    async load()
+    {
+      throw new Error("Layanan akun belum dapat dimuat. Muat ulang halaman untuk mencoba kembali.");
+    },
+    recover: () => location.reload()
+  };
+  const repository = backendEnabled ? (window.RylvaCustomerAuthAdapter || unavailableBackend)
+    : window.RylvaCustomerAuthPreview;
+  if (backendEnabled)
+  {
+    document.querySelector(".auth-preview-note")?.setAttribute("hidden", "");
+  }
   const query = new URLSearchParams(location.search);
   let view = document.body.dataset.authView;
   const routes = { login: "customer-login.html", register: "customer-register.html", verify: "verify-email.html",
@@ -22,7 +41,60 @@
   let pendingDestination = null;
   let retainedEmail = "";
   let reloadRequired = false;
+  let policyReloadRequired = false;
   let navigating = false;
+  let captchaWidget = null;
+  let lastVerificationCode = "";
+  let verificationRetryAvailable = false;
+  let activeAction = "";
+
+  function requiresCaptcha()
+  {
+    return configuration?.isPreview === false && ["login", "register"].includes(view);
+  }
+
+  function submissionBlocked()
+  {
+    return reloadRequired || Date.now() < retryAt
+      || (configuration?.isPreview === false && view === "register" && configuration.registrationAvailable === false)
+      || (requiresCaptcha() && !captchaWidget?.getToken());
+  }
+
+  function mountCaptcha()
+  {
+    captchaWidget?.remove();
+    captchaWidget = null;
+    const existing = document.getElementById("auth-captcha-area");
+    existing?.remove();
+    if (!requiresCaptcha() || (view === "register" && configuration.registrationAvailable === false))
+    {
+      return;
+    }
+    const submit = document.getElementById("auth-submit");
+    if (!submit)
+    {
+      return;
+    }
+    submit.insertAdjacentHTML("beforebegin", `
+      <div class="auth-captcha" id="auth-captcha-area" aria-labelledby="auth-captcha-label">
+        <p class="auth-helper" id="auth-captcha-label">Pemeriksaan keamanan</p>
+        <div id="auth-captcha-widget"></div>
+        <p class="auth-helper" id="auth-captcha-state" role="status"></p>
+        ${actionButton("captcha-retry", "Muat Ulang Pemeriksaan", true, "hidden")}
+      </div>`);
+    captchaWidget = window.RylvaTurnstile.mount(document.getElementById("auth-captcha-widget"),
+      configuration.captcha, view, (state) =>
+      {
+        const status = document.getElementById("auth-captcha-state");
+        const retry = document.querySelector('[data-auth-action="captcha-retry"]');
+        if (status)
+        {
+          status.textContent = state.message;
+          retry.hidden = !state.failed;
+          tick();
+        }
+      });
+  }
 
   function needsChallenge()
   {
@@ -76,18 +148,37 @@
   function field(name, label, options = {})
   {
     const password = options.type === "password";
+    const placeholders =
+    {
+      name: "Nama lengkap Anda",
+      phone: "Contoh: 081234567890",
+      email: "Contoh: nama@contoh.com",
+      password: view === "login" ? "Masukkan kata sandi Anda" : "8–128 karakter",
+      confirmPassword: "Ulangi kata sandi"
+    };
     return `
       <div class="auth-field ${options.full ? "auth-field-full" : ""}">
         <label for="auth-${name}">${label}</label>
         <div class="auth-input-wrap">
           <input id="auth-${name}" name="${name}" type="${options.type || "text"}"
+            placeholder="${escapeHtml(placeholders[name] || label)}"
             autocomplete="${options.autocomplete || "off"}" ${options.inputmode ? `inputmode="${options.inputmode}"` : ""}
             ${options.maximum ? `maxlength="${options.maximum}"` : ""}
             aria-describedby="auth-${name}-error${options.help ? " auth-" + name + "-help" : ""}"
             aria-invalid="false" ${options.optional ? "" : "required"}>
           ${password ? `<button class="auth-password-toggle" type="button" data-auth-action="password"
             data-input="auth-${name}" aria-label="Tampilkan ${label.toLowerCase()}" aria-pressed="false">
-            <img src="../../assets/images/auth/eye.svg" alt="" width="47" height="33">
+            <svg data-password-icon="hidden" width="24" height="24" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A11 11 0 0 1 12 5c5 0 9 7 9 7a17 17 0 0 1-3.1 3.8M6.1 6.1A18 18 0 0 0 3 10c-.6.8-1 2-1 2s4 7 10 7a10 10 0 0 0 5-1.4"></path>
+            </svg>
+            <svg data-password-icon="visible" width="24" height="24" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true" focusable="false" hidden>
+              <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
           </button>` : ""}
         </div>
         ${options.help ? `<p class="auth-helper" id="auth-${name}-help">${options.help}</p>` : ""}
@@ -97,9 +188,13 @@
 
   function googleButton()
   {
+    if (configuration?.isPreview === false && !configuration.googleAvailable)
+    {
+      return "";
+    }
     return `
       <button class="auth-google" type="button" data-auth-action="google">
-        <img src="../../assets/images/auth/google.png" alt="" width="60" height="51">
+        <img src="../../assets/images/auth/google-g.png" alt="" width="200" height="204">
         <span>Masuk dengan Google</span>
       </button>
       <div class="auth-divider">
@@ -111,14 +206,19 @@
   {
     return `
       <div class="auth-field">
-        <label for="auth-code">Kode verifikasi 6 digit</label>
+        <label for="auth-code">Kode verifikasi</label>
         <div class="auth-code" id="auth-code-group">
           <input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
-            maxlength="6" pattern="[0-9]{6}" aria-describedby="auth-code-help auth-code-error" required>
+            maxlength="6" pattern="[0-9]{6}" placeholder="6 digit kode dari email"
+            aria-describedby="auth-code-expiry auth-code-error auth-code-status" aria-invalid="false" required>
           <div class="auth-code-slots" aria-hidden="true">${Array.from({ length: 6 }, () => "<span></span>").join("\n")}</div>
         </div>
-        <p class="auth-helper" id="auth-code-help">Anda dapat mengetik atau menempelkan seluruh kode sekaligus.</p>
-        <p class="auth-field-error" id="auth-code-error" hidden></p>
+        <div class="auth-code-feedback" aria-live="polite" aria-atomic="true">
+          <p class="auth-helper" id="auth-code-expiry"></p>
+          <p class="auth-helper" id="auth-code-status" hidden></p>
+          <p class="auth-field-error" id="auth-code-error" hidden></p>
+          <button type="button" class="auth-text-action" data-auth-action="verify-retry" id="auth-verify-retry" hidden>Coba Lagi</button>
+        </div>
       </div>`;
   }
 
@@ -138,6 +238,10 @@
 
   function render()
   {
+    lastVerificationCode = "";
+    verificationRetryAvailable = false;
+    captchaWidget?.remove();
+    captchaWidget = null;
     let fields = "";
     let introduction = "";
     let before = "";
@@ -174,6 +278,8 @@
             <button type="button" class="auth-policy-link" data-auth-action="policy" data-policy="Kebijakan Privasi">Kebijakan Privasi</button>
           </div>
         </div>
+        ${configuration?.isPreview === false && configuration.policyVersion
+          ? `<p class="auth-helper" id="auth-policy-version">Versi kebijakan: ${escapeHtml(configuration.policyVersion)}</p>` : ""}
         <p class="auth-field-error" id="auth-consent-error" hidden></p>`;
     }
     else if (view === "verify")
@@ -182,10 +288,9 @@
         ? `<h1 id="auth-title" tabindex="-1">Verifikasi Email</h1>
           <p class="auth-introduction">Masukkan email Anda untuk meminta kode verifikasi.</p>`
         : `<h1 id="auth-title" tabindex="-1">Periksa Email Anda</h1>
-        <p class="auth-introduction">Masukkan kode 6 digit untuk memverifikasi email
+        <p class="auth-introduction">Masukkan kode 6 digit dari email
           <strong>${escapeHtml(configuration.challenge?.email || "Anda")}</strong>.</p>`;
       fields = needsChallenge() ? field("email", "Alamat Email", { type: "email", autocomplete: "email", maximum: 254 }) : codeField();
-      after = needsChallenge() ? "" : '<p class="auth-helper" id="auth-code-expiry"></p>';
     }
     else if (view === "forgot")
     {
@@ -215,21 +320,33 @@
             ${fields}
           </div>
           ${after}
-          <button class="auth-action auth-submit" type="submit" id="auth-submit">${
+          ${view === "verify" && !needsChallenge() ? "" : `<button class="auth-action auth-submit" type="submit" id="auth-submit">${
             needsChallenge() ? "Kirim Kode Verifikasi"
               : view === "verify" ? "Verifikasi Email"
                 : view === "forgot" ? "Kirim Tautan Pemulihan"
                   : view === "reset" ? "Simpan Kata Sandi" : titles[view]
-          }</button>
+          }</button>`}
         </form>
         ${view === "login" ? `<p class="auth-switch">Belum punya akun? <a href="${route("register")}">Daftar</a></p>
           <a class="auth-verification-link" href="${route("verify")}">Verifikasi email</a>` : view === "register" ? `<p class="auth-switch">Sudah punya akun? <a href="${route("login")}">Masuk</a></p>` : ""}
         ${view === "verify" && !needsChallenge() ? `
-          ${actionButton("resend", "Kirim Ulang Kode", true, 'id="auth-resend"')}
-          <p class="auth-helper" id="auth-resend-time" aria-live="off"></p>
-          ${actionButton("restart", "Gunakan Email Lain", true)}` : ""}
+          <div class="auth-verification-actions">
+            <p class="auth-helper">Belum menerima kode? Periksa folder Spam.</p>
+            <button type="button" class="auth-text-action" data-auth-action="resend" id="auth-resend">Kirim Ulang Kode</button>
+            <button type="button" class="auth-text-action" data-auth-action="restart">Gunakan Email Lain</button>
+          </div>` : ""}
       </section>`;
     root.setAttribute("aria-busy", "false");
+    if (configuration.isPreview === false)
+    {
+      document.querySelector(".auth-preview-note")?.setAttribute("hidden", "");
+    }
+    mountCaptcha();
+    if (configuration.isPreview === false && view === "register" && configuration.registrationAvailable === false)
+    {
+      showNotice("Registrasi belum tersedia. Silakan coba lagi nanti.", true);
+    }
+    tick();
     window.RylvaCustomerAuthMotion.mount(root);
     if (view === "verify")
     {
@@ -342,7 +459,7 @@
     {
       submit.textContent = value ? "Memproses..." : needsChallenge() ? "Kirim Kode Verifikasi" : view === "verify" ? "Verifikasi Email"
         : view === "forgot" ? "Kirim Tautan Pemulihan" : view === "reset" ? "Simpan Kata Sandi" : titles[view];
-      submit.disabled = value || reloadRequired || Date.now() < retryAt;
+      submit.disabled = value || submissionBlocked();
     }
     tick();
     window.RylvaCustomerAuthMotion.sync();
@@ -351,8 +468,8 @@
   function result(outcome, isPreview = true)
   {
     const supported = isPreview
-      ? ["previewLogin", "previewVerified", "previewReset", "recoveryRequested"]
-      : ["authenticated", "emailVerified", "passwordReset", "recoveryRequested"];
+      ? ["previewLogin", "previewVerified", "previewReset", "recoveryRequested", "emailNotRegistered"]
+      : ["authenticated", "emailVerified", "passwordReset", "recoveryRequested", "emailNotRegistered"];
     if (!supported.includes(outcome))
     {
       throw new Error("Hasil belum dapat dikonfirmasi. Coba kembali tanpa menutup formulir.");
@@ -362,32 +479,50 @@
     const content = outcome === "previewReset"
       ? ["Pratinjau Kata Sandi Selesai", "Tidak ada kata sandi akun nyata yang diubah.", "Masuk"]
       : outcome === "recoveryRequested"
-        ? ["Periksa Email Anda", "Jika email terdaftar dan akunnya aktif, tautan pemulihan akan dikirim. Pada pratinjau ini tidak ada email nyata yang dikirim.", "Kembali ke Masuk"]
+        ? ["Permintaan Diterima", "Jika email terdaftar dan akunnya aktif, tautan pemulihan akan dikirim. Pada pratinjau ini tidak ada email nyata yang dikirim.", "Kembali ke Masuk"]
         : [outcome === "previewVerified" ? "Pratinjau Verifikasi Selesai" : "Pratinjau Masuk Selesai",
           "Halaman selanjutnya memakai data akun contoh. Tidak ada sesi autentikasi produksi yang dibuat.", "Lanjutkan Pratinjau"];
     if (!isPreview && ["authenticated", "emailVerified"].includes(outcome))
     {
       bypassLeave = true;
-      location.assign(returnTo);
+      const finish = () => location.assign(window.RylvaQueryRouting?.physicalUrl(returnTo) || returnTo);
+      if (window.RylvaCartLiveRepository)
+      {
+        window.RylvaCartLiveRepository.mergeAfterLogin().then(finish, finish);
+      }
+      else
+      {
+        finish();
+      }
       return;
     }
     if (!isPreview)
     {
-      content[0] = outcome === "passwordReset" ? "Kata Sandi Berhasil Diubah" : "Periksa Email Anda";
+      content[0] = outcome === "passwordReset" ? "Kata Sandi Berhasil Diubah" : "Permintaan Diterima";
       content[1] = outcome === "passwordReset" ? "Masuk kembali menggunakan kata sandi baru Anda."
         : "Jika email terdaftar dan akunnya aktif, tautan pemulihan akan dikirim.";
       content[2] = "Kembali ke Masuk";
     }
+    const emailNotRegistered = outcome === "emailNotRegistered";
+    if (emailNotRegistered)
+    {
+      content[0] = "Email Belum Terdaftar";
+      content[1] = "Email ini belum terdaftar sebagai akun pelanggan. Periksa kembali alamat email Anda.";
+      content[2] = "Kembali ke Formulir";
+    }
+    const resultAction = emailNotRegistered ? "edit-email"
+      : (["previewReset", "passwordReset", "recoveryRequested"].includes(outcome) ? "login" : "continue");
+    root.classList.add("auth-has-result");
     formArea.innerHTML = `
       <div class="auth-result">
-        <span class="auth-result-check" aria-hidden="true">
-          <svg width="28" height="28">
+        ${emailNotRegistered ? "" : `<span class="auth-result-check" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24">
             <use href="#auth-check"></use>
           </svg>
-        </span>
+        </span>`}
         <h1 id="auth-title" tabindex="-1">${content[0]}</h1>
         <p>${content[1]}</p>
-        ${actionButton(["previewReset", "passwordReset", "recoveryRequested"].includes(outcome) ? "login" : "continue", content[2])}
+        ${actionButton(resultAction, content[2])}
         ${outcome === "recoveryRequested" ? actionButton("edit-email", "Ubah Email", true) : ""}
       </div>`;
     document.getElementById("auth-title").focus();
@@ -399,11 +534,31 @@
     {
       return;
     }
+    activeAction = action;
     setBusy(true);
     showNotice("");
     try
     {
+      if (action !== "google" && requiresCaptcha())
+      {
+        values.captchaToken = captchaWidget?.getToken() || "";
+        if (!values.captchaToken)
+        {
+          throw Object.assign(new Error("Selesaikan pemeriksaan keamanan sebelum melanjutkan."), { code: "captcha" });
+        }
+      }
       const response = await repository.request(action, values);
+      if (action === "google" && response.isPreview === false && typeof response.authorizationUrl === "string")
+      {
+        const authorization = new URL(response.authorizationUrl);
+        if (authorization.origin !== "https://accounts.google.com" || authorization.pathname !== "/o/oauth2/v2/auth")
+        {
+          throw new Error("Tujuan masuk Google tidak valid. Mulai kembali.");
+        }
+        bypassLeave = true;
+        location.assign(authorization.href);
+        return;
+      }
       if (response.challenge)
       {
         configuration.challenge = response.challenge;
@@ -420,15 +575,17 @@
           history.replaceState(null, "", route("verify"));
         }
         render();
-        showNotice(action === "register" ? "Jika email belum terdaftar, kode verifikasi telah dikirim."
-          : "Jika email dapat diverifikasi, kode verifikasi telah dikirim.");
         document.getElementById("auth-title").focus();
       }
       else if (action === "resend")
       {
+        lastVerificationCode = "";
+        verificationRetryAvailable = false;
         document.getElementById("auth-code").value = "";
         updateCode();
-        showNotice("Permintaan kode baru diterima. Kode sebelumnya tidak berlaku lagi pada pratinjau.");
+        showErrors({});
+        notice.textContent = repository.isPreview ? "Periksa email untuk kode terbaru."
+          : "Permintaan kode baru diterima. Periksa email Anda sesaat lagi.";
       }
       else
       {
@@ -437,6 +594,15 @@
     }
     catch (error)
     {
+      if (action === "forgot" && error.code === "emailNotRegistered")
+      {
+        result("emailNotRegistered", configuration?.isPreview !== false);
+        return;
+      }
+      if (action === "verify")
+      {
+        verificationRetryAvailable = !["verifyLocked", "lockedCode", "INVALID_CODE", "invalidCode", "wrongCode", "expiredCode"].includes(error.code);
+      }
       if (repository.isPreview)
       {
         configuration.challenge = repository.read();
@@ -448,8 +614,9 @@
         timeout: "Konfirmasi belum diterima. Periksa email Anda sebelum mencoba lagi.",
         maintenance: "Layanan sedang dalam pemeliharaan. Silakan coba kembali nanti.",
         csrfExpired: "Sesi formulir sudah berakhir. Muat ulang halaman sebelum mencoba kembali.",
-        rateLimited: "Terlalu banyak percobaan. Tunggu 15 menit sebelum mencoba kembali.",
-        captcha: "Pemeriksaan keamanan diperlukan. Layanan verifikasi belum tersedia pada pratinjau ini.",
+        rateLimited: "Terlalu banyak percobaan. Tunggu hingga percobaan berikutnya tersedia.",
+        captcha: configuration?.isPreview === false ? "Selesaikan pemeriksaan keamanan lalu coba lagi."
+          : "Pemeriksaan keamanan diperlukan. Layanan verifikasi belum tersedia pada pratinjau ini.",
         googleCancelled: "Proses masuk dengan Google dibatalkan. Anda dapat menggunakan email dan kata sandi.",
         googleUnavailable: "Masuk dengan Google belum tersedia. Gunakan email dan kata sandi.",
         googleLinkRequired: "Akun lokal perlu diverifikasi sebelum ditautkan ke Google. Masuk dengan kata sandi atau gunakan verifikasi email. Tidak ada penautan otomatis."
@@ -465,15 +632,37 @@
           retryAt = error.retryAt;
         }
       }
-      if (error.code === "csrfExpired")
+      if (["csrfExpired", "policyChanged"].includes(error.code))
       {
         reloadRequired = true;
+        policyReloadRequired = error.code === "policyChanged";
       }
-      if (error.field)
+      if (error.code === "verifyLocked" && configuration?.challenge)
       {
-        showErrors({ [error.field]: error.message });
+        configuration.challenge.errors = 5;
       }
-      showNotice(messages[error.code] || error.message || "Permintaan belum berhasil. Silakan coba lagi.", true);
+      const codeError = action === "verify" && !reloadRequired;
+      let message = messages[error.code] || error.message || "Permintaan belum berhasil. Silakan coba lagi.";
+      if (reloadRequired)
+      {
+        showNotice(message, true);
+      }
+      else if (codeError)
+      {
+        message = verificationRetryAvailable ? "Kode belum dapat diperiksa."
+          : configuration.challenge?.errors >= 5 ? "Batas percobaan tercapai. Kirim ulang kode."
+            : "Kode tidak cocok atau kedaluwarsa. Coba lagi atau kirim ulang.";
+        showNotice("");
+        showErrors({ code: message });
+      }
+      else if (error.field)
+      {
+        showErrors({ [error.field]: message });
+      }
+      else
+      {
+        showNotice(message, true);
+      }
       if (reloadRequired)
       {
         document.getElementById("auth-notice").insertAdjacentHTML("beforeend", actionButton("reload", "Muat Ulang Formulir", true));
@@ -481,7 +670,22 @@
     }
     finally
     {
+      captchaWidget?.reset();
+      activeAction = "";
       setBusy(false);
+      if (action === "verify" && !completed)
+      {
+        const codeInput = document.getElementById("auth-code");
+        codeInput?.focus();
+        if (!verificationRetryAvailable)
+        {
+          codeInput?.select();
+        }
+      }
+      else if (action === "resend")
+      {
+        document.getElementById("auth-code")?.focus();
+      }
     }
   }
 
@@ -493,7 +697,15 @@
       return;
     }
     const value = input.value.replace(/[^0-9]/g, "").slice(0, 6);
-    input.value = value;
+    if (input.value !== value)
+    {
+      input.value = value;
+    }
+    if (value.length < 6)
+    {
+      lastVerificationCode = "";
+      verificationRetryAvailable = false;
+    }
     document.querySelectorAll(".auth-code-slots span").forEach((element, index) =>
     {
       element.textContent = value[index] || "";
@@ -501,12 +713,63 @@
     });
   }
 
+  function verifyCompletedCode(explicitRetry = false)
+  {
+    const input = document.getElementById("auth-code");
+    const current = configuration?.challenge;
+    if (!input || busy || completed || reloadRequired || Date.now() < retryAt
+      || !current || current.used || current.errors >= 5 || Date.now() >= current.expiresAt
+      || !/^[0-9]{6}$/.test(input.value)
+      || (!explicitRetry && input.value === lastVerificationCode))
+    {
+      return;
+    }
+    if (!navigator.onLine)
+    {
+      verificationRetryAvailable = true;
+      showErrors({ code: "Koneksi terputus. Sambungkan kembali." });
+      tick();
+      return;
+    }
+    lastVerificationCode = input.value;
+    verificationRetryAvailable = false;
+    showErrors({});
+    submit("verify", { code: input.value });
+  }
+
+  function positionCodeSelection(event)
+  {
+    const input = event.target;
+    if (input.id !== "auth-code" || input.disabled || input.readOnly)
+    {
+      return;
+    }
+    event.preventDefault();
+    input.focus({ preventScroll: true });
+    const slots = [...root.querySelectorAll(".auth-code-slots span")];
+    const selectedSlot = slots.findIndex((slot) => event.clientX <= slot.getBoundingClientRect().right);
+    const index = Math.min(selectedSlot < 0 ? 5 : selectedSlot, input.value.length);
+    if (input.getAttribute("aria-invalid") === "true" && input.value.length === 6)
+    {
+      input.select();
+    }
+    else
+    {
+      input.setSelectionRange(index, Math.min(index + 1, input.value.length));
+    }
+    updateCode();
+  }
+
   function tick()
   {
     const submit = document.getElementById("auth-submit");
     if (submit && view !== "verify")
     {
-      submit.disabled = busy || reloadRequired || Date.now() < retryAt;
+      submit.disabled = busy || submissionBlocked();
+      if (!busy && Date.now() < retryAt)
+      {
+        submit.textContent = "Coba Lagi dalam " + Math.ceil((retryAt - Date.now()) / 1000) + " detik";
+      }
     }
     const current = configuration?.challenge;
     const resend = document.getElementById("auth-resend");
@@ -515,17 +778,51 @@
       return;
     }
     const seconds = current ? Math.max(0, Math.ceil((Math.max(current.resendAt, resendRetryAt) - Date.now()) / 1000)) : 0;
-    resend.disabled = busy || !current || current.purpose !== "verify" || current.used || seconds > 0;
-    document.getElementById("auth-resend-time").textContent = seconds ? "Kirim ulang tersedia dalam " + seconds + " detik." : "";
+    resend.disabled = busy || completed || reloadRequired || !navigator.onLine || !current || current.purpose !== "verify" || current.used || seconds > 0;
+    resend.textContent = busy && activeAction === "resend" ? "Meminta kode baru…"
+      : seconds ? "Kirim Ulang Kode (" + seconds + " dtk)" : "Kirim Ulang Kode";
     const expired = current && (Date.now() >= current.expiresAt || current.errors >= 5 || current.used);
+    const codeInput = document.getElementById("auth-code");
+    if (codeInput)
+    {
+      codeInput.readOnly = busy || completed || reloadRequired || Boolean(expired) || Date.now() < retryAt;
+    }
+    const retryVerification = document.getElementById("auth-verify-retry");
+    if (retryVerification)
+    {
+      retryVerification.hidden = !verificationRetryAvailable || Boolean(expired);
+      retryVerification.disabled = busy || reloadRequired || Date.now() < retryAt || !navigator.onLine;
+    }
     if (submit)
     {
       submit.disabled = busy || reloadRequired || !current || current.purpose !== "verify" || Boolean(expired) || Date.now() < retryAt;
     }
-    document.getElementById("auth-code-expiry").textContent = !current ? ""
-      : current.errors >= 5 ? "Kode tidak dapat digunakan lagi. Minta kode baru."
-        : Date.now() >= current.expiresAt ? "Kode kedaluwarsa. Minta kode baru."
-          : "Kode berlaku selama 10 menit sejak permintaan terakhir.";
+    const codeExpiry = document.getElementById("auth-code-expiry");
+    const codeError = document.getElementById("auth-code-error");
+    const hasError = Boolean(codeError?.textContent);
+    const waiting = Date.now() < retryAt;
+    if (codeError)
+    {
+      codeError.hidden = !hasError || busy || completed || reloadRequired || waiting;
+    }
+    codeExpiry.textContent = !current ? ""
+      : current.errors >= 5 ? "Kode tidak dapat digunakan lagi. Kirim ulang kode."
+        : Date.now() >= current.expiresAt ? "Kode kedaluwarsa. Kirim ulang kode."
+          : "Kode berlaku 10 menit.";
+    const codeStatus = document.getElementById("auth-code-status");
+    if (codeStatus)
+    {
+      const statusText = completed ? "Email terverifikasi. Membuka akun…"
+        : busy ? activeAction === "resend" ? "Mengirim ulang kode…" : "Memeriksa kode…"
+          : Date.now() < retryAt ? "Coba lagi dalam " + Math.ceil((retryAt - Date.now()) / 1000) + " detik."
+            : "";
+      if (codeStatus.textContent !== statusText)
+      {
+        codeStatus.textContent = statusText;
+      }
+      codeStatus.hidden = !statusText || (hasError && !waiting && !busy && !completed) || reloadRequired;
+      codeExpiry.hidden = hasError || !codeStatus.hidden || reloadRequired;
+    }
   }
 
   function dirty()
@@ -582,6 +879,16 @@
     {
       configuration = await repository.load(view, { token: query.get("token") });
       render();
+      if (query.get("googleResult") === "cancelled")
+      {
+        showNotice("Proses masuk dengan Google dibatalkan. Anda dapat menggunakan email dan kata sandi.");
+      }
+      else if (configuration.isPreview === false && ["failed", "expired", "unverified"].includes(query.get("googleResult")))
+      {
+        showNotice(query.get("googleResult") === "unverified"
+          ? "Gunakan akun Google dengan email yang sudah terverifikasi."
+          : "Masuk dengan Google belum selesai. Silakan mulai kembali atau gunakan email dan kata sandi.");
+      }
       clearInterval(timer);
       timer = setInterval(tick, 1000);
     }
@@ -609,9 +916,26 @@
     try
     {
       repository.recover?.();
+      const previousVersion = configuration?.policyVersion;
       configuration = await repository.load(view, { token: query.get("token") });
       reloadRequired = false;
-      showNotice("Formulir siap digunakan kembali. Periksa isian Anda sebelum mengirim.");
+      mountCaptcha();
+      const policyLabel = document.getElementById("auth-policy-version");
+      if (policyLabel)
+      {
+        policyLabel.textContent = "Versi kebijakan: " + configuration.policyVersion;
+      }
+      if (configuration.isPreview === false && view === "register"
+        && (policyReloadRequired || previousVersion !== configuration.policyVersion))
+      {
+        document.getElementById("auth-consent").checked = false;
+        showNotice("Ketentuan terbaru sudah dimuat. Baca kembali dokumen dan berikan persetujuan ulang. Isian Anda tetap tersedia.");
+      }
+      else
+      {
+        showNotice("Formulir siap digunakan kembali. Periksa isian Anda sebelum mengirim.");
+      }
+      policyReloadRequired = false;
     }
     catch (error)
     {
@@ -635,6 +959,11 @@
       return;
     }
     const values = Object.fromEntries(new FormData(event.target));
+    if (view === "verify" && !needsChallenge())
+    {
+      verifyCompletedCode(true);
+      return;
+    }
     values.email = values.email?.trim();
     values.name = values.name?.trim();
     values.consent = values.consent === "on";
@@ -648,11 +977,27 @@
   {
     if (event.target.name === "code")
     {
+      if (event.target.getAttribute("aria-invalid") === "true" && event.target.value !== lastVerificationCode)
+      {
+        showErrors({});
+      }
       updateCode();
+      verifyCompletedCode();
+      tick();
     }
   });
   root.addEventListener("focusin", updateCode);
   root.addEventListener("keyup", updateCode);
+  root.addEventListener("pointerdown", positionCodeSelection);
+  root.addEventListener("click", positionCodeSelection);
+  root.addEventListener("change", (event) =>
+  {
+    if (event.target.name === "code")
+    {
+      updateCode();
+      verifyCompletedCode();
+    }
+  });
   document.addEventListener("click", (event) =>
   {
     const target = event.target.closest("[data-auth-action]");
@@ -668,18 +1013,60 @@
       input.type = visible ? "text" : "password";
       target.setAttribute("aria-pressed", String(visible));
       target.setAttribute("aria-label", (visible ? "Sembunyikan " : "Tampilkan ") + input.labels[0].textContent.toLowerCase());
+      target.querySelector('[data-password-icon="hidden"]').toggleAttribute("hidden", visible);
+      target.querySelector('[data-password-icon="visible"]').toggleAttribute("hidden", !visible);
     }
     else if (action === "google" || action === "resend")
     {
+      if (action === "google" && configuration?.isPreview !== false
+        && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+        && !["googleCancelled", "googleError", "googleLinkRequired"].includes(repository.state))
+      {
+        const destination = new URL(route("login"), location.origin);
+        destination.searchParams.set("preview", "auth");
+        destination.searchParams.set("googleFlow", "new");
+        navigate(destination.pathname + destination.search);
+        return;
+      }
       submit(action);
+    }
+    else if (action === "verify-retry")
+    {
+      verifyCompletedCode(true);
     }
     else if (action === "policy")
     {
-      openDialog(target.dataset.policy, "Dokumen kebijakan belum dipublikasikan pada pratinjau ini. Persetujuan formulir tidak membuat akun atau perjanjian produksi.");
+      const policyPaths =
+      {
+        "Syarat dan Ketentuan": "/pages/public/terms-conditions.html",
+        "Kebijakan Privasi": "/pages/public/privacy-policy.html"
+      };
+      const policyTitle = target.dataset.policy;
+      if (!Object.hasOwn(policyPaths, policyTitle))
+      {
+        return;
+      }
+      openDialog(policyTitle,
+        "Baca dokumen di tab baru agar isian formulir tetap tersedia. Membuka dokumen tidak mencentang persetujuan."
+        + (configuration?.isPreview === false ? "" : " Alur ini masih berupa pratinjau."));
+      const paragraph = document.createElement("p");
+      const policyLink = document.createElement("a");
+      policyLink.className = "auth-policy-link";
+      policyLink.href = policyPaths[policyTitle];
+      policyLink.target = "_blank";
+      policyLink.rel = "noopener";
+      policyLink.textContent = "Baca dokumen (tab baru)";
+      policyLink.setAttribute("aria-label", "Baca " + policyTitle + " (tab baru)");
+      paragraph.append(policyLink);
+      dialog.querySelector(".auth-dialog-actions").before(paragraph);
     }
     else if (action === "close")
     {
       dialog.close();
+    }
+    else if (action === "captcha-retry")
+    {
+      mountCaptcha();
     }
     else if (action === "leave")
     {
@@ -786,8 +1173,26 @@
       event.returnValue = "";
     }
   });
-  window.addEventListener("offline", () => showNotice("Koneksi terputus. Isian Anda tetap tersedia; sambungkan kembali sebelum melanjutkan.", true));
-  window.addEventListener("pagehide", () => clearInterval(timer));
+  window.addEventListener("offline", () =>
+  {
+    const codeInput = document.getElementById("auth-code");
+    if (codeInput)
+    {
+      verificationRetryAvailable = codeInput.value.length === 6;
+      showNotice("");
+      showErrors({ code: "Koneksi terputus. Sambungkan kembali." });
+      tick();
+      return;
+    }
+    showNotice("Koneksi terputus. Sambungkan kembali untuk melanjutkan.", true);
+  });
+  window.addEventListener("online", tick);
+  window.addEventListener("pagehide", () =>
+  {
+    clearInterval(timer);
+    captchaWidget?.remove();
+    captchaWidget = null;
+  });
   window.addEventListener("pageshow", (event) =>
   {
     if (event.persisted)
@@ -796,6 +1201,7 @@
       bypassLeave = false;
       clearInterval(timer);
       timer = setInterval(tick, 1000);
+      mountCaptcha();
     }
   });
   load();

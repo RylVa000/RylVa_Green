@@ -1,0 +1,47 @@
+# OPTIONAL: merge into the EXISTING HTTPS vhost for rylvagreen.biz.id.
+# Query routing already works without this change. Keep existing TLS/ACME settings.
+# root remains the actual PUBLIC domain directory, NOT _rylva_green_private.
+# Do not add duplicate location blocks; review the panel's location precedence.
+
+location /
+{
+  try_files $uri $uri/ /index.php?$query_string;
+}
+
+# Replace an existing .html handler that returns =404 for private application pages.
+location ~* \.html$
+{
+  try_files $uri /index.php?$query_string;
+}
+
+# Merge with the existing index.php/FPM handler. Fill the real socket first.
+location = /index.php
+{
+  include fastcgi_params;
+  fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+  fastcgi_param HTTP_AUTHORIZATION $http_authorization;
+  fastcgi_param HTTPS $https if_not_empty;
+  fastcgi_pass unix:__ACTUAL_PHP_FPM_SOCKET__;
+  fastcgi_intercept_errors off;
+  fastcgi_cache off;
+}
+
+# The public package uses one PHP gateway. Do not expose other PHP scripts.
+location ~* \.php(?:/|$)
+{
+  return 404;
+}
+
+# Keep the hosting's existing explicit ACME location/exception.
+location ~ /\.(?!well-known(?:/|$))
+{
+  return 404;
+}
+
+location ^~ /_rylva_green_private/
+{
+  return 404;
+}
+
+# Validate the final merged vhost: nginx -t; reload only after success.
+# Confirm GET/HEAD, POST, Basic Authorization and query routes over real HTTPS.

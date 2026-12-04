@@ -1,0 +1,19 @@
+Tool: built-in imagegen edit. No CLI/API fallback.
+Purpose: sharper decorative login/register garden photos requested by the owner.
+Original Figma raster files remain unchanged. New photos are generated reconstructions,
+not new original Figma exports or real inventory/product photographs.
+
+LOGIN
+Input/edit target: public/assets/images/auth/login-garden.png
+Output: public/assets/images/auth/login-garden-hd-v2.png (1024 x 1536 native pixels)
+Prompt:
+Edit target: the supplied existing login-page raster. Reconstruct ONLY its garden photograph on the RIGHT as a separate high-definition decorative photo asset; REMOVE all UI, logos, words, buttons, input fields, green graphic overlays and white canvas margins. Full-bleed PORTRAIT 2:3 composition, preferably at least 2048 x 3072 pixels. Match the original garden's recognizable arrangement and colors: clear bright blue sky, fresh trailing heart-shaped pothos leaves entering from the upper right and right edge, delicate white daisy/chamomile blossoms with yellow centers growing through the lower middle, warm off-white textured stucco parapet in the lower portion, leafy stems casting soft natural sunlight shadows. Keep the main leaves and blossoms in the center-right with airy blue sky behind them. Improve actual petal edges, leaf veins, stems and wall texture with crisp natural photographic detail, no pixelation, no blurry enlarged screenshot look, no oversharpening halos. Preserve the sunny gentle botanical mood and original subjects; no new decorative objects, no people, no text, no borders. The organic green wave will be drawn separately by website code, so this output must be garden photo only and fill the canvas edge to edge.
+
+REGISTER
+Input/edit target: public/assets/images/auth/register-garden.png
+Output: public/assets/images/auth/register-garden-hd-v2.png (941 x 1672 native pixels)
+Prompt:
+Edit target: the supplied existing registration garden image. Faithfully reconstruct it as a much sharper high-definition full-bleed PORTRAIT 9:16 decorative garden photograph, preferably 2160 x 3840 pixels or similarly high native resolution. Preserve the same composition: calm clear blue sky taking the top half, vivid green clover/oxalis leaves on slim stems and scattered white daisy/chamomile flowers with yellow centers across the lower half, dew droplets on the central leaves, a cream-white sunlit stucco garden wall along the bottom with natural plant shadows. Keep the tall isolated clover stems above the main foliage and the sunny fresh green-and-blue palette. Improve actual detail: crisp delicate petals, plausible leaf textures and veins, small dew droplets, clean stems and fine wall grain. Natural photographic detail, bright soft daylight, no illustration-style outlines, no plastic 3D look, no oversharpening halos and no upscaled blur. Do not add UI, text, logos, frames, borders, people or extra objects. Fill the whole canvas with the garden image, no padding or empty strips. This replaces a decorative website background; the native HTML form and wave overlay are separate.
+
+The requested preferred 2K/4K sizes are prompt targets, not claims about delivered size.
+Actual native dimensions above are measured from the delivered PNG headers.

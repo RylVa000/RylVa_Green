@@ -529,6 +529,12 @@ body
   color: var(--color-muted);
 }
 
+[data-backend-enabled="true"] .staff-empty
+{
+  justify-items: center;
+  text-align: center;
+}
+
 .staff-skeleton
 {
   display: grid;

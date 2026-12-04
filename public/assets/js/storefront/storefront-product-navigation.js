@@ -2,7 +2,10 @@
 
 window.RylvaProductNavigation = (() =>
 {
-  const allowedPaths = ["/pages/public/catalog.html", "/pages/public/home.html", "/pages/customer/wishlist.html"];
+  const allowedPaths = ["/pages/public/catalog.html", "/pages/public/category.html", "/pages/public/care-guides.html",
+    "/pages/public/care-guide-detail.html",
+    "/pages/public/new-collection.html", "/pages/public/special-offers.html",
+    "/pages/public/home.html", "/pages/customer/wishlist.html"];
   const parameters = new URLSearchParams(location.search);
 
   function safeList(value)
@@ -18,11 +21,15 @@ window.RylvaProductNavigation = (() =>
     }
   }
 
-  function open(slug)
+  function open(slug, variantId = null)
   {
     const source = safeList(location.href);
     const target = new URL("/pages/public/product-detail.html", location.origin);
     target.searchParams.set("product", slug);
+    if (variantId)
+    {
+      target.searchParams.set("variant", variantId);
+    }
     if (source)
     {
       if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)

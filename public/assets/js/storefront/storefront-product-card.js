@@ -12,12 +12,12 @@ window.RylvaProductCard = (() =>
   function money(value)
   {
     return Number.isSafeInteger(value) && value >= 0
-      ? "Rp" + new Intl.NumberFormat("id-ID").format(value) : "Harga belum tersedia";
+      ? window.RylvaStorefrontFormat.money(value) : "Harga belum tersedia";
   }
 
   function canBuy(product)
   {
-    return product.available && product.availableStock > 0
+    return product.purchasable !== false && product.available && product.availableStock > 0
       && Number.isSafeInteger(product.price) && product.price >= 0;
   }
 
@@ -25,13 +25,17 @@ window.RylvaProductCard = (() =>
     purchaseAction = "add" } = {})
   {
     const available = product.available && product.availableStock > 0;
-    const sale = canBuy(product) && product.basePrice > product.price;
+    const sale = (product.purchasable === false ? Number.isSafeInteger(product.price) && product.price >= 0 : canBuy(product))
+      && product.basePrice > product.price;
     const discount = sale ? Math.round((product.basePrice - product.price) / product.basePrice * 100) : 0;
     const priceText = money(product.price);
     const priceClass = canBuy(product) && priceText.length > 12 ? " home-price--long" : "";
     const saved = window.RylvaWishlistStore ? window.RylvaWishlistStore.has(product.productId) : savedProducts.has(product.slug);
     const unit = product.unit ? `<small> / ${escapeHtml(product.unit)}</small>` : "";
     const actionLabel = purchaseAction === "detail" ? "Pilih varian" : purchaseAction === "custom" ? "Racik buket" : "Tambah ke keranjang";
+    const logicalDetail = "/pages/public/product-detail.html?product=" + encodeURIComponent(product.slug)
+      + (product.variantId ? "&variant=" + encodeURIComponent(product.variantId) : "");
+    const detailUrl = window.RylvaQueryRouting?.physicalUrl(logicalDetail) || logicalDetail;
     const membership = window.RylvaWishlistStore?.snapshot();
     savePending ||= Boolean(membership && (membership.status !== "ready"
       || membership.pending.includes(product.productId) || membership.uncertain.includes(product.productId)
@@ -44,7 +48,7 @@ window.RylvaProductCard = (() =>
         </div>
         <div class="home-product-info">
           <div class="home-product-heading">
-            <h3>${escapeHtml(product.name)}</h3>
+            <h3>${product.purchasable === false ? `<a href="${escapeHtml(detailUrl)}" data-home-detail="${escapeHtml(product.slug)}">${escapeHtml(product.name)}</a>` : escapeHtml(product.name)}</h3>
             <span class="home-stock ${available ? product.stockTone === "low" ? "is-low" : "" : "is-unavailable"}">
               ${available ? escapeHtml(product.stockLabel || "Tersedia") : escapeHtml(product.stockLabel === "Tidak tersedia" ? "Tidak tersedia" : "Stok habis")}
             </span>
@@ -70,12 +74,12 @@ window.RylvaProductCard = (() =>
             <button
               class="home-favorite-button"
               type="button"
-              data-home-save="${escapeHtml(product.slug)}"
+              ${product.wishlistAvailable === false ? "" : `data-home-save="${escapeHtml(product.slug)}"`}
               data-wishlist-product-id="${escapeHtml(product.productId)}"
               aria-pressed="${saved}"
               aria-busy="${savePending}"
               aria-label="${saved ? "Hapus" : "Simpan"} ${escapeHtml(product.name)} ${saved ? "dari" : "ke"} Wishlist"
-              ${savePending ? "disabled" : ""}>
+              ${savePending || product.wishlistAvailable === false ? "disabled" : ""}>
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <use href="#home-heart-icon"></use>
               </svg>

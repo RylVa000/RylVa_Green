@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+  <link rel="stylesheet" href="../../assets/css/shared/staff-session.css">
+  <script src="../../assets/js/shared/backend-client.js" defer></script>
+  <script src="../../assets/js/shared/staff-session.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#FBF7F4">
-  <meta name="description" content="Dashboard operasional RylVa Green untuk memantau antrean pesanan, pengiriman, pembayaran, dan stok toko.">
-  <title>Dashboard Admin | RylVa Green</title>
   <link rel="stylesheet" href="../../assets/css/staff/dashboard/dashboard.css">
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
   <script src="../../assets/js/shared/admin-controls.js" defer></script>
-  
+  <script src="../../assets/js/staff/dashboard/staff-dashboard-session.js" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     if (window.tailwind)
@@ -37,6 +38,27 @@
       };
     }
   </script>
+  <title>Dashboard Admin | RylVa Green</title>
+  <meta name="description" content="Dashboard operasional RylVa Green untuk memantau antrean pesanan, pengiriman, pembayaran, dan stok toko.">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="canonical" href="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Fadmin-dashboard.html">
+  <meta property="og:title" content="Dashboard Admin | RylVa Green">
+  <meta property="og:description" content="Dashboard operasional RylVa Green untuk memantau antrean pesanan, pengiriman, pembayaran, dan stok toko.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rylvagreen.biz.id/index.php?route=%2Fpages%2Fstaff%2Fadmin-dashboard.html">
+  <meta property="og:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:site_name" content="RylVa Green">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image:secure_url" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Dashboard Admin | RylVa Green">
+  <meta name="twitter:description" content="Dashboard operasional RylVa Green untuk memantau antrean pesanan, pengiriman, pembayaran, dan stok toko.">
+  <meta name="twitter:image" content="https://rylvagreen.biz.id/assets/images/social/rylva-green-share.png">
+  <meta name="twitter:image:alt" content="RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.">
 </head>
 <body>
 
@@ -117,6 +139,13 @@
   
   <div id="mobile-backdrop" class="mobile-backdrop hidden" aria-hidden="true"></div>
   
+  <section id="staff-session-status" class="dashboard-session-status" role="status">
+    <h1>Memeriksa sesi staf</h1>
+    <p id="staff-session-message">Menyiapkan dashboard setelah verifikasi keamanan.</p>
+    <button id="staff-session-retry" class="button-primary" type="button" hidden>Periksa kembali sesi</button>
+    <a href="../auth/staff-login.html" class="text-link">Kembali ke masuk staf</a>
+  </section>
+
   <div class="app-shell">
     
     <!-- Sidebar -->
@@ -220,6 +249,7 @@
           <p class="breadcrumb">Ruang kerja <span aria-hidden="true">/</span><strong>Operasional</strong></p>
         </div>
         <div class="topbar-account">
+          <button id="dashboard-staff-logout" class="text-link" type="button" hidden>Keluar</button>
           <span id="preview-role" class="role-caption">Pratinjau Admin</span>
           <span aria-label="Contoh notifikasi">
             <svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>
@@ -229,6 +259,7 @@
       </header>
 
       <main id="Operasional" class="dashboard">
+        <div id="dashboard-data-notice" class="dashboard-session-notice" hidden></div>
         
         <section id="ringkasan" class="page-heading" aria-labelledby="page-title">
           <div>
@@ -825,7 +856,8 @@
 
   <script>
     const urlParams = new URLSearchParams(window.location.search);
-    const role = urlParams.get('role') === 'superadmin' ? 'superadmin' : 'admin';
+    const role = document.documentElement.dataset.backendEnabled !== 'true'
+      && urlParams.get('role') === 'superadmin' ? 'superadmin' : 'admin';
     
     if (role === 'superadmin')
     {

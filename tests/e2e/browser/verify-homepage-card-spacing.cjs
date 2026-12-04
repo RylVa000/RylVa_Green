@@ -39,7 +39,7 @@ async function verifyCardSpacing()
     });
   }
 
-  async function badgeGeometry(text)
+  async function badgeGeometry(text = "2")
   {
     return page.$eval('header [data-storefront-page="Keranjang"]', (button, nextText) =>
     {
@@ -47,6 +47,7 @@ async function verifyCardSpacing()
       if (nextText)
       {
         badge.textContent = nextText;
+        badge.hidden = false;
       }
       const badgeRect = badge.getBoundingClientRect();
       const buttonRect = button.getBoundingClientRect();

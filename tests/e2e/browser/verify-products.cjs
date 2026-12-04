@@ -22,7 +22,7 @@ async function verifyProducts()
     const page = await browser.newPage();
     page.on("pageerror", (error) => browserErrors.push(error.message));
     page.on("dialog", (dialog) => dialog.accept());
-    const pageUrl = pathToFileURL(path.resolve("public/pages/staff/products.html")).href;
+    const pageUrl = process.env.RYLVA_PRODUCTS_URL || pathToFileURL(path.resolve("public/pages/staff/products.html")).href;
     await page.setViewport({ width: 1440, height: 1000 });
 
     async function open(query = "")

@@ -1,0 +1,18 @@
+# TEMPLATES ONLY: replace every __...__ value before use.
+# Do not paste a line containing placeholders into the hosting scheduler.
+# Use the actual account paths and release ID from README.md.
+# Choose one timezone in the hosting scheduler; application timestamps remain UTC.
+
+# Retry account email every minute (worker limit: 45 seconds / 20 messages).
+* * * * * RYLVA_ENV_FILE=__PRIVATE_RELEASE__/config/.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/notification-retry.php >> __PRIVATE_LOGS__/email-worker.log 2>&1
+
+# Audit daily at 02:15 WIB when this crontab is configured in UTC (19:15 UTC).
+# If scheduler timezone is Asia/Jakarta, use 15 2 * * * instead.
+15 19 * * * RYLVA_ENV_FILE=__PRIVATE_ENV__/audit-verifier.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php >> __PRIVATE_LOGS__/audit-verifier.log 2>&1
+
+# Initialize an absent FIRST trusted anchor manually after review, never in cron:
+# RYLVA_ENV_FILE=__PRIVATE_ENV__/audit-verifier.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php --initialize-anchor
+# Preserve an existing trusted anchor. Read-only verifier exit 2 means tampering.
+# Monitor nonzero exits AND absence of successful daily runs through the host monitor.
+# Redirecting to a log alone does not provide alert delivery; configure that separately.
+# Stop old jobs and transfer the trusted anchor under maintenance before changing releases.

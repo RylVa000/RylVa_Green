@@ -1,0 +1,25 @@
+{
+  "google": {
+    "enabled": false,
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUri": "https://rylvagreen.biz.id/index.php?route=%2Fauth%2Fgoogle%2Fcallback"
+  },
+  "payment": {
+    "enabled": false,
+    "provider": "midtrans",
+    "mode": "sandbox",
+    "merchantId": "",
+    "clientKey": "",
+    "serverKey": "",
+    "signatureSecretKey": ""
+  },
+  "courier": {
+    "enabled": false,
+    "provider": "unconfigured",
+    "mode": "mock",
+    "apiKey": "",
+    "webhookSecret": "",
+    "allowBillableRequests": false
+  }
+}

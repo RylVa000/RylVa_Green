@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const nodePath = require("node:path");
+const { pathToFileURL } = require("node:url");
 const puppeteer = require("../../../tools/testing/browser-runtime.cjs");
 
 async function verifyAuditStates()
@@ -10,8 +12,9 @@ async function verifyAuditStates()
     headless: true
   });
   const page = await browser.newPage();
-  const base = "file:///C:/laragon/www/rylva-green/public/pages/superadmin/audit-log.html";
+  const base = pathToFileURL(nodePath.resolve(__dirname, "../../../public/pages/superadmin/audit-log.html")).href;
   const folder = ".impeccable/review/audit-log";
+  fs.mkdirSync(folder, { recursive: true });
   const checks = [];
   const errors = [];
   const captures = [];

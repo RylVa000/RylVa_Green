@@ -1,0 +1,452 @@
+<?php
+declare(strict_types=1);
+
+namespace RylvaGreen\Domain\Orders;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use PDO;
+use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Domain\Accounts\Services\CustomerAddressService;
+use RylvaGreen\Domain\Audit\Services\AuditLogService;
+use RylvaGreen\Domain\Catalog\CartService;
+use RylvaGreen\Domain\Catalog\PublicCatalogRepository;
+use RylvaGreen\Domain\Catalog\TaxonomyInput;
+use RylvaGreen\Domain\Settings\SystemParameterStore;
+use RylvaGreen\Domain\Stock\Services\StockLedgerService;
+use RylvaGreen\Domain\Stock\Services\StockReservationService;
+use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
+use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
+use RylvaGreen\Http\HttpException;
+use RylvaGreen\Infrastructure\Courier\MockCourierProviderAdapter;
+use RylvaGreen\Infrastructure\Integration\MockWebhookVerifier;
+use RylvaGreen\Shipping\ShippingRateService;
+
+final class CheckoutService
+{
+  private readonly CartService $cart;
+  private readonly SystemParameterStore $parameters;
+
+  public function __construct(private readonly PDO $connection, private readonly string $secret,
+    private readonly string $policyVersion, private readonly string $environment, private readonly bool $sandboxEnabled = false)
+  {
+    $this->cart = new CartService($connection);
+    $this->parameters = new SystemParameterStore($connection);
+  }
+
+  public function state(int $owner): array
+  {
+    $slots = $this->rows("SELECT kode_slot, jam_mulai_wib, jam_selesai_wib FROM slot_pengiriman
+      WHERE status_aktif = 'AKTIF' ORDER BY urutan_tampil, id");
+    return ['cart' => $this->cart->read($owner), 'addresses' => (new CustomerAddressService($this->connection))->list($owner),
+      'addressLimit' => $this->parameters->value('P-26')['addresses'], 'giftLimit' => $this->parameters->value('P-10')['characters'],
+      'schedule' => ['lead' => $this->parameters->value('P-06'), 'days' => $this->parameters->value('P-07')['days'],
+        'slots' => array_column(array_map(static fn (array $slot): array =>
+          ['code' => $slot['kode_slot'], 'label' => substr($slot['jam_mulai_wib'], 0, 5) . '–' . substr($slot['jam_selesai_wib'], 0, 5) . ' WIB'],
+          $slots), 'label', 'code')],
+      'simulatedShipping' => !AppConfig::boolean('SHIPPING_RATES_ENABLED'), 'sandboxPayment' => $this->sandboxEnabled];
+  }
+
+  public function quote(int $owner, array $input): array
+  {
+    $calculation = $this->calculate($owner, $input);
+    $expires = time() + 300;
+    return ['items' => $calculation['items'], 'services' => $calculation['services'],
+      'packageWeightGrams' => self::packageWeight($calculation['items']), 'liveRates' => AppConfig::boolean('SHIPPING_RATES_ENABLED'),
+      'subtotal' => $calculation['subtotal'], 'shipping' => $calculation['service']['price'] ?? null,
+      'total' => $calculation['total'], 'expires' => $expires,
+      'signature' => $calculation['total'] === null ? null : $this->signature($owner, $expires, $calculation)];
+  }
+
+  public function place(int $owner, array $input, string $key): array
+  {
+    $prefix = $this->idempotencyPrefix($owner, $key);
+    TaxonomyInput::fields($input, ['checkout', 'expires', 'signature', 'consent']);
+    if (!is_array($input['checkout'] ?? null) || ($input['consent'] ?? null) !== true || !is_int($input['expires'] ?? null)
+      || !is_string($input['signature'] ?? null))
+    {
+      TaxonomyInput::fail('Setujui kuotasi dan rincian pesanan sebelum membuat pesanan.');
+    }
+    $checkout = $input['checkout'];
+    $digest = substr(hash('sha256', json_encode($input, JSON_THROW_ON_ERROR)), 0, 32);
+    $this->connection->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    return (new AuditLogService($this->connection))->run(function (PDO $connection, callable $audit) use
+      ($owner, $input, $checkout, $prefix, $digest): array
+    {
+      $this->cart->lockOwner($owner);
+      $previous = $this->order($owner, $prefix);
+      if ($previous !== null)
+      {
+        if (!hash_equals($prefix . ':' . $digest, $previous['kunci_idempotensi_checkout']))
+        {
+          throw new HttpException(409, 'ORDER_KEY_CONFLICT', 'Kunci pesanan sudah dipakai untuk rincian yang berbeda.');
+        }
+        return $this->result($previous);
+      }
+      $method = $checkout['method'] ?? null;
+      $cod = $method === 'cod';
+      if ($input['expires'] <= time() || $this->policyVersion === '' || (!$cod && (!$this->sandboxEnabled || $method !== 'qris')))
+      {
+        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Perbarui kuotasi dan pilih metode pembayaran yang tersedia.');
+      }
+      $selection = $this->selection($owner, $checkout);
+      $ids = array_values(array_unique(array_column($selection, 'productId')));
+      $marks = implode(', ', array_fill(0, count($ids), '?'));
+      $this->rows("SELECT id FROM produk WHERE id IN ($marks) ORDER BY id FOR UPDATE", $ids);
+      $data = $this->calculate($owner, $checkout, true);
+      if ($data['total'] === null || ($cod && !$data['service']['cod'])
+        || !hash_equals($this->signature($owner, $input['expires'], $data), $input['signature']))
+      {
+        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Rincian pesanan berubah. Perbarui total dan setujui kembali.');
+      }
+      $this->schedule($data['date'], $data['slot'], $data['perishable'], true);
+      $number = $this->number();
+      $now = gmdate('Y-m-d H:i:s');
+      $minutes = $cod ? 0 : $this->parameters->value('P-40')['qris'];
+      if (!$cod && ($minutes < 6 || $minutes > 10080))
+      {
+        throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Durasi QRIS belum sesuai dengan Midtrans Sandbox.');
+      }
+      $deadline = $cod ? null : gmdate('Y-m-d H:i:s', time() + $minutes * 60);
+      $orderStatus = $cod ? 'SIAP_DIPROSES' : 'MENUNGGU_PEMBAYARAN';
+      $paymentMethod = $cod ? 'COD' : 'QRIS';
+      $orderId = $this->insert('pesanan', [
+        'nomor_pesanan' => $number, 'kunci_idempotensi_checkout' => $prefix . ':' . $digest,
+        'akun_pengguna_id' => $owner, 'status_pesanan' => $orderStatus,
+        'metode_pembayaran_utama' => $paymentMethod, 'status_adalah_cod' => (int) $cod,
+        'snapshot_alamat_pengiriman' => json_encode($data['address'], JSON_THROW_ON_ERROR),
+        'mengandung_produk_mudah_layu' => (int) $data['perishable'], 'tanggal_pengiriman' => $data['date'] ?: null,
+        'slot_pengiriman_kode' => $data['slot'] ?: null, 'kode_kurir_pilihan' => $data['service']['courierCode'] ?? 'SIMULASI',
+        'layanan_kurir_pilihan' => $data['service']['providerService'] ?? $data['service']['id'], 'pesan_kartu_ucapan' => $data['gift']['message'],
+        'nama_pengirim_kartu' => $data['gift']['from'], 'subtotal_produk_rupiah' => $data['subtotal'],
+        'biaya_pengiriman_rupiah' => $data['service']['price'], 'total_tagihan_rupiah' => $data['total'],
+        'waktu_siap_diproses' => $cod ? $now : null, 'waktu_batas_pembayaran' => $deadline
+      ]);
+      $ledger = new StockLedgerService($connection);
+      $reservations = new StockReservationService($connection);
+      foreach ($data['items'] as $item)
+      {
+        $itemId = $this->insert('item_pesanan', [
+          'pesanan_id' => $orderId, 'produk_id' => $item['productId'], 'varian_produk_id' => $item['variantId'],
+          'sku_snapshot' => $item['sku'], 'nama_produk_snapshot' => $item['name'], 'nama_varian_snapshot' => $item['variant'] ?: null,
+          'satuan_jual_snapshot' => strtoupper($item['unit']), 'jenis_produk_snapshot' => $item['productType'],
+          'jenis_penanganan_snapshot' => $item['handling'] === 'perishable' ? 'MUDAH_LAYU' : 'TAHAN_LAMA',
+          'harga_normal_satuan_snapshot' => $item['basePrice'],
+          'harga_diskon_satuan_snapshot' => $item['price'] < $item['basePrice'] ? $item['price'] : null,
+          'harga_satuan_final_snapshot' => $item['price'], 'berat_satuan_gram_snapshot' => $item['weight'],
+          'kuantitas' => $item['quantity'], 'subtotal_baris_rupiah' => $item['price'] * $item['quantity'],
+          'deskripsi_penting_snapshot' => $item['note'] ?: null
+        ]);
+        if ($cod)
+        {
+          $ledger->record(['productId' => (int) $item['productId'], 'variantId' => $item['variantId'] === null ? null : (int) $item['variantId'],
+            'locationId' => $data['locationId'], 'type' => 'KOMIT_COD', 'delta' => -$item['quantity'],
+            'referenceType' => 'PESANAN', 'referenceId' => $orderId, 'idempotencyKey' => 'checkout-cod-' . $orderId . '-' . $item['lineId'],
+            'actorId' => $owner, 'reason' => 'Komit COD checkout lokal']);
+        }
+        else
+        {
+          $reservations->reserve($orderId, $itemId, $item, $data['locationId'], $paymentMethod, $deadline);
+        }
+      }
+      if (!$cod)
+      {
+        $this->insert('percobaan_pembayaran_pesanan', [
+          'pesanan_id' => $orderId, 'metode_pembayaran' => $paymentMethod, 'nama_penyedia_gateway' => 'MIDTRANS_SANDBOX',
+          'id_transaksi_gateway' => VendorPaymentGatewayAdapter::reference($number, PaymentConfirmationAlgorithm::key($number)),
+          'nominal_tagihan_rupiah' => $data['total'], 'waktu_kedaluwarsa_percobaan' => $deadline,
+        ]);
+      }
+      $this->insert('pengiriman', ['pesanan_id' => $orderId, 'kode_kurir' => $data['service']['courierCode'] ?? 'SIMULASI',
+        'nama_layanan_kurir' => isset($data['service']['courierCode']) ? $data['service']['name'] : $data['service']['id']]);
+      $this->cart->consume($owner, $data['items']);
+      $reason = $cod ? 'Pelanggan menyetujui checkout COD lokal.' : 'Pelanggan menyetujui checkout Midtrans Sandbox lokal.';
+      OrderHistory::append($connection, $orderId, $cod ? 'T_20' : 'T_01', null, $orderStatus, 'MENUNGGU', 'PELANGGAN', $owner, $reason);
+      $audit(['actorId' => $owner, 'role' => 'CUSTOMER', 'action' => 'ORDER_PLACED', 'objectType' => 'pesanan',
+        'objectId' => (string) $orderId, 'after' => ['orderNo' => $number, 'total' => $data['total'], 'policyVersion' => $this->policyVersion],
+        'reason' => $reason]);
+      return $this->result($this->order($owner, $prefix));
+    });
+  }
+
+  public function inspect(int $owner, string $key): array
+  {
+    $row = $this->order($owner, $this->idempotencyPrefix($owner, $key));
+    if ($row === null)
+    {
+      throw new HttpException(404, 'ORDER_NOT_FOUND', 'Pesanan dengan identitas ini belum tercatat.');
+    }
+    return $this->result($row);
+  }
+
+  private function calculate(int $owner, array $input, bool $placing = false): array
+  {
+    TaxonomyInput::fields($input, ['revision', 'items', 'addressId', 'date', 'slot', 'serviceId', 'method', 'gift']);
+    $selection = $this->selection($owner, $input);
+    $skus = (new PublicCatalogRepository($this->connection))->cartSkus(array_values(array_unique(array_column($selection, 'productId'))));
+    $items = [];
+    $productUnits = [];
+    foreach ($selection as $item)
+    {
+      $sku = $skus[$item['lineId']] ?? null;
+      if ($sku === null || $item['quantity'] > (int) $sku['availableStock'])
+      {
+        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Stok atau status salah satu SKU berubah. Periksa keranjang.');
+      }
+      if ((bool) $sku['batchRequired'])
+      {
+        throw new HttpException(422, 'CHECKOUT_BATCH_REQUIRED', 'SKU yang memerlukan alokasi batch belum tersedia untuk checkout lokal.');
+      }
+      $id = $item['productId'];
+      $productUnits[$id] = ($productUnits[$id] ?? 0) + $item['quantity'];
+      $items[] = [...$item, 'price' => (int) $sku['price'], 'basePrice' => (int) $sku['basePrice'],
+        'weight' => (int) $sku['weight'], 'productType' => $sku['productType']];
+    }
+    $limits = $this->parameters->value('P-05');
+    if (max($productUnits) > $limits['perProduct'] || array_sum($productUnits) > $limits['perOrder'])
+    {
+      TaxonomyInput::fail('Jumlah pesanan melewati batas pembelian.');
+    }
+    $date = TaxonomyInput::text($input, 'date', 0, 10);
+    $slot = TaxonomyInput::text($input, 'slot', 0, 5);
+    $perishable = in_array('perishable', array_column($items, 'handling'), true);
+    $this->schedule($date, $slot, $perishable);
+    $addresses = array_column((new CustomerAddressService($this->connection))->list($owner), null, 'id');
+    $address = isset($input['addressId']) ? $addresses[TaxonomyInput::id($input['addressId'])] ?? null : null;
+    if (isset($input['addressId']) && $address === null)
+    {
+      throw new HttpException(409, 'ADDRESS_CHANGED', 'Alamat ini tidak tersedia di buku alamat akun.');
+    }
+    $locationId = $this->location($items);
+    $services = $address === null ? [] : $this->services($locationId, $address, $items, $perishable, $placing);
+    $service = array_column($services, null, 'id')[TaxonomyInput::text($input, 'serviceId', 0, 50)] ?? null;
+    $subtotal = array_sum(array_map(static fn (array $item): int => $item['price'] * $item['quantity'], $items));
+    $gift = $input['gift'] ?? [];
+    if (!is_array($gift))
+    {
+      TaxonomyInput::fail('Rincian kartu ucapan tidak valid.');
+    }
+    $message = TaxonomyInput::text($gift, 'message', 0, $this->parameters->value('P-10')['characters']);
+    $sender = TaxonomyInput::text($gift, 'from', 0, 100);
+    return ['items' => $items, 'services' => $services, 'service' => $service, 'subtotal' => $subtotal,
+      'total' => $service === null ? null : $subtotal + $service['price'],
+      'address' => $address, 'locationId' => $locationId, 'date' => $date, 'slot' => $slot,
+      'perishable' => $perishable, 'method' => TaxonomyInput::text($input, 'method', 0, 12), 'revision' => $input['revision'],
+      'gift' => ['message' => $message ?: null, 'from' => $message !== '' && !($gift['anonymous'] ?? false) ? ($sender ?: null) : null]];
+  }
+
+  private function selection(int $owner, array $input): array
+  {
+    $cart = $this->cart->read($owner);
+    if (($input['revision'] ?? null) !== $cart['revision'])
+    {
+      throw new HttpException(409, 'CHECKOUT_CHANGED', 'Keranjang berubah. Kembali ke Keranjang dan pilih ulang barang.');
+    }
+    $selected = $input['items'] ?? null;
+    if (!is_array($selected) || !array_is_list($selected) || $selected === [] || count($selected) > count($cart['items']))
+    {
+      TaxonomyInput::fail('Pilih item yang akan dipesan dari keranjang.');
+    }
+    $available = array_column($cart['items'], null, 'lineId');
+    $items = [];
+    foreach ($selected as $row)
+    {
+      if (!is_array($row))
+      {
+        TaxonomyInput::fail('Rincian item pesanan tidak valid.');
+      }
+      TaxonomyInput::fields($row, ['lineId', 'quantity', 'note']);
+      $id = $row['lineId'] ?? null;
+      $quantity = $row['quantity'] ?? null;
+      if (!is_string($id) || !isset($available[$id]) || isset($items[$id]) || !is_int($quantity) || $quantity < 1 || $quantity > 1000000)
+      {
+        TaxonomyInput::fail('Item terpilih harus berasal dari keranjang akun dan memiliki jumlah valid.');
+      }
+      $items[$id] = [...$available[$id], 'quantity' => $quantity, 'note' => TaxonomyInput::text($row, 'note', 0, 200)];
+    }
+    return array_values($items);
+  }
+
+  private function location(array $items): int
+  {
+    $held = StockReservationService::heldSql('r.');
+    $origin = AppConfig::boolean('SHIPPING_RATES_ENABLED') ? AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '') : null;
+    $locations = $this->rows("SELECT id FROM lokasi_stok WHERE status_aktif = 'AKTIF'"
+      . ($origin === null ? '' : ' AND id = ?') . ' ORDER BY status_lokasi_default_jual DESC, id', $origin === null ? [] : [$origin]);
+    foreach ($locations as $location)
+    {
+      foreach ($items as $item)
+      {
+        $balance = $this->rows("SELECT s.jumlah_stok_saldo - COALESCE((SELECT SUM(r.kuantitas_direservasi)
+          FROM reservasi_stok_pesanan r WHERE r.produk_id = s.produk_id AND r.varian_produk_id <=> s.varian_produk_id
+          AND r.lokasi_stok_id = s.lokasi_stok_id AND $held), 0) AS available
+          FROM stok_varian_produk s WHERE s.produk_id = ? AND s.varian_produk_id <=> ? AND s.lokasi_stok_id = ?",
+          [$item['productId'], $item['variantId'], $location['id']]);
+        if ((int) ($balance[0]['available'] ?? 0) < $item['quantity'])
+        {
+          continue 2;
+        }
+      }
+      return (int) $location['id'];
+    }
+    throw new HttpException(409, 'CHECKOUT_CHANGED', 'Stok seluruh item belum tersedia di satu lokasi pengiriman. Sesuaikan pilihan keranjang.');
+  }
+
+  private static function packageWeight(array $items): int
+  {
+    return array_sum(array_map(static fn (array $item): int => $item['weight'] * $item['quantity'], $items));
+  }
+
+  private function services(int $location, array $address, array $items, bool $perishable, bool $placing): array
+  {
+    $weight = self::packageWeight($items);
+    if (AppConfig::boolean('SHIPPING_RATES_ENABLED'))
+    {
+      return $perishable ? [] : $this->postalRates($location, $address['postcode'], $weight, $placing);
+    }
+    $expiry = gmdate('Y-m-d\TH:i:s\Z', time() + 600);
+    $kilograms = max(1, (int) ceil($weight / 1000));
+    $options = [['serviceCode' => 'REGULER-UJI', 'serviceType' => 'REGULER', 'feeRupiah' => 12000 + $kilograms * 2000, 'validUntil' => $expiry]];
+    if ($address['point'] !== null)
+    {
+      $options[] = ['serviceCode' => 'SAME-DAY-UJI', 'serviceType' => 'SAME_DAY', 'feeRupiah' => 20000 + $kilograms * 3000, 'validUntil' => $expiry];
+    }
+    $provider = new MockCourierProviderAdapter($this->environment, new MockWebhookVerifier($this->secret, 300), $options);
+    return array_map(static fn (array $quote): array => [
+      'id' => $quote['serviceCode'], 'name' => $quote['serviceType'] === 'REGULER' ? 'Reguler simulasi' : 'Same-day simulasi',
+      'kind' => $quote['serviceType'] === 'REGULER' ? 'regular' : 'sameDay',
+      'eta' => 'Tarif simulasi per paket', 'provider' => 'Kurir simulasi', 'price' => $quote['feeRupiah'], 'cod' => true
+    ], $provider->quote(['originArea' => (string) $location, 'destinationArea' => $address['postcode'],
+      'weightGrams' => max(1, $weight), 'handlingType' => $perishable ? 'MUDAH_LAYU' : 'TAHAN_LAMA']));
+  }
+
+  private function postalRates(int $location, string $postcode, int $weight, bool $cacheOnly): array
+  {
+    $originLocation = AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '');
+    if ((string) $location !== $originLocation)
+    {
+      throw new HttpException(422, 'SHIPPING_ORIGIN_UNAVAILABLE', 'Lokasi stok belum memiliki kode pos asal pengiriman.');
+    }
+    $root = dirname(__DIR__, 3);
+    require_once $root . '/services/ShippingRateService.php';
+    $config = require $root . '/config/shipping_config.php';
+    $service = new ShippingRateService($this->connection, $config);
+    $options = [];
+    foreach ($config['checkoutCouriers'] as $courier)
+    {
+      $quote = $cacheOnly ? $service->getCachedRates($postcode, $weight, $courier) : $service->getRates($postcode, $weight, $courier);
+      if ($quote === null)
+      {
+        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Tarif pengiriman perlu diperbarui. Muat ulang pilihan kurir.');
+      }
+      if ($quote['source'] === 'cache_expired')
+      {
+        throw new HttpException(429, 'SHIPPING_QUOTA', 'Tarif checkout menunggu kuota RajaOngkir diperbarui.');
+      }
+      foreach ($quote['rates'] as $rate)
+      {
+        $id = $rate['code'] . '-' . substr(hash('sha256', $rate['service']), 0, 12);
+        $options[$id] = ['id' => $id, 'courierCode' => $rate['code'], 'providerService' => mb_substr($rate['service'], 0, 50),
+          'name' => mb_substr($rate['name'] . ' · ' . $rate['service'], 0, 100),
+          'kind' => 'regular', 'eta' => $rate['eta'], 'provider' => $rate['name'], 'price' => $rate['cost'], 'cod' => false];
+      }
+    }
+    return array_values($options);
+  }
+
+  private function schedule(string $date, string $slot, bool $perishable, bool $placing = false): void
+  {
+    if ($date === '' && $slot === '' && (!$perishable || !$placing))
+    {
+      return;
+    }
+    $zone = new DateTimeZone('Asia/Jakarta');
+    $now = new DateTimeImmutable('now', $zone);
+    $start = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $zone);
+    $lead = $this->parameters->value('P-06');
+    $days = $this->parameters->value('P-07')['days'];
+    if (!$start || $start->format('Y-m-d') !== $date || $date < $now->format('Y-m-d')
+      || $date > $now->modify("+$days days")->format('Y-m-d')
+      || (!$perishable && ($slot !== '' || $date < $now->modify('+' . $lead['durableDays'] . ' days')->format('Y-m-d')))
+      || $this->rows('SELECT tanggal_libur FROM tanggal_tutup WHERE tanggal_libur = ?', [$date]))
+    {
+      throw new HttpException(422, 'CUTOFF_CHANGED', 'Tanggal pengiriman tidak tersedia. Pilih jadwal lain.');
+    }
+    if ($perishable)
+    {
+      if ($slot === '' && !$placing)
+      {
+        return;
+      }
+      $rows = $this->rows("SELECT * FROM slot_pengiriman WHERE kode_slot = ? AND status_aktif = 'AKTIF'"
+        . ($placing ? ' FOR UPDATE' : ''), [$slot]);
+      $row = $rows[0] ?? null;
+      if ($row === null || (new DateTimeImmutable($date . ' ' . $row['jam_mulai_wib'], $zone))->getTimestamp()
+        < $now->getTimestamp() + 3600 * max($lead['perishableHours'], (int) $row['lead_time_minimum_jam']))
+      {
+        throw new HttpException(422, 'CUTOFF_CHANGED', 'Slot pengiriman sudah lewat atau belum tersedia.');
+      }
+      $count = $this->rows("SELECT COUNT(*) AS total FROM pesanan WHERE tanggal_pengiriman = ?
+        AND slot_pengiriman_kode = ? AND mengandung_produk_mudah_layu = 1 AND status_pesanan <> 'DIBATALKAN'", [$date, $slot]);
+      if ((int) $count[0]['total'] >= (int) $row['kuota_maksimum_pesanan_harian'])
+      {
+        throw new HttpException(422, 'CUTOFF_CHANGED', 'Slot pengiriman sudah penuh.');
+      }
+    }
+  }
+
+  private function signature(int $owner, int $expires, array $data): string
+  {
+    return hash_hmac('sha256', json_encode([$owner, $expires, $this->policyVersion, $data], JSON_THROW_ON_ERROR), $this->secret);
+  }
+
+  private function idempotencyPrefix(int $owner, string $key): string
+  {
+    if (!preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $key))
+    {
+      TaxonomyInput::fail('Identitas pembuatan pesanan tidak valid.');
+    }
+    return 'co:' . $owner . ':' . $key;
+  }
+
+  private function order(int $owner, string $prefix): ?array
+  {
+    return $this->rows('SELECT id, nomor_pesanan, kunci_idempotensi_checkout, total_tagihan_rupiah, status_pesanan,
+      status_adalah_cod, status_pembayaran, kode_kurir_pilihan
+      FROM pesanan WHERE akun_pengguna_id = ? AND kunci_idempotensi_checkout LIKE ?', [$owner, $prefix . ':%'])[0] ?? null;
+  }
+
+  private function result(array $row): array
+  {
+    return ['orderId' => (string) $row['id'], 'orderNo' => $row['nomor_pesanan'], 'isCod' => (bool) $row['status_adalah_cod'],
+      'orderStatus' => ucwords(str_replace('_', ' ', strtolower($row['status_pesanan']))),
+      'paymentStatus' => ucwords(str_replace('_', ' ', strtolower($row['status_pembayaran']))),
+      'totalAmount' => (int) $row['total_tagihan_rupiah'], 'liveRates' => $row['kode_kurir_pilihan'] !== 'SIMULASI'];
+  }
+
+  private function number(): string
+  {
+    $day = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('ymd');
+    do
+    {
+      $number = 'RV-' . $day . '-' . strtoupper(bin2hex(random_bytes(3)));
+    }
+    while ($this->rows('SELECT id FROM pesanan WHERE nomor_pesanan = ?', [$number]));
+    return $number;
+  }
+
+  private function insert(string $table, array $values): int
+  {
+    $columns = implode(', ', array_keys($values));
+    $marks = implode(', ', array_fill(0, count($values), '?'));
+    $this->connection->prepare("INSERT INTO $table ($columns) VALUES ($marks)")->execute(array_values($values));
+    return (int) $this->connection->lastInsertId();
+  }
+
+  private function rows(string $sql, array $values = []): array
+  {
+    $read = $this->connection->prepare($sql);
+    $read->execute($values);
+    return $read->fetchAll(PDO::FETCH_ASSOC);
+  }
+}

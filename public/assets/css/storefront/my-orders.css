@@ -511,6 +511,20 @@
   font-size: 14px;
 }
 
+.orders-state > .status-mark
+{
+  width: 48px;
+  height: 48px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+}
+
+.orders-state > .status-mark .icon
+{
+  width: 24px;
+  height: 24px;
+}
+
 .orders-pagination
 {
   display: flex;

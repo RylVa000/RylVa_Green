@@ -1,6 +1,13 @@
 "use strict";
 
 const catalogNotices = [];
+const productCareIcons = [
+  ["water", "Penyiraman"],
+  ["sun", "Cahaya"],
+  ["pets", "Hewan peliharaan"],
+  ["beginner", "Perawatan umum"]
+];
+const productCareLimit = 12;
 const catalogUnitOptions =
 {
   plant: ["pot", "pcs", "pak"],
@@ -16,12 +23,78 @@ const catalogUnitOptions =
 };
 let productVariantOwnerId = "";
 let productVariantEditorId = "";
+let productEditBase = null;
 const catalogTypes =
 [
   ["plant", "Tanaman hias"], ["florist", "Florist siap jual"], ["pot", "Pot / vas"],
   ["media", "Media tanam"], ["soil", "Tanah / kompos"], ["fertilizer", "Pupuk / perawatan"],
   ["tool", "Alat berkebun"], ["seed", "Benih"], ["decor", "Perlengkapan / dekorasi"], ["kit", "Paket berkebun"]
 ];
+
+function renderProductBreadcrumbTrail(trail, navigate)
+{
+  const root = document.getElementById("product-breadcrumb");
+  const list = pNode("ol");
+
+  trail.forEach((entry, index) =>
+  {
+    const item = pNode("li");
+    const link = pNode(entry.href ? "a" : "span", "", entry.label);
+
+    if (entry.href)
+    {
+      link.href = entry.href;
+
+      if (entry.changes)
+      {
+        link.addEventListener("click", (event) =>
+        {
+          if (!event.ctrlKey && !event.metaKey && !event.shiftKey)
+          {
+            event.preventDefault();
+            navigate(entry.changes);
+          }
+        });
+      }
+    }
+
+    if (index === trail.length - 1)
+    {
+      link.setAttribute("aria-current", "page");
+    }
+
+    if (index > 0)
+    {
+      const separator = pNode("span", "product-breadcrumb-separator", "/");
+      separator.setAttribute("aria-hidden", "true");
+      item.append(separator);
+    }
+
+    item.append(link);
+    list.append(item);
+  });
+  root.replaceChildren(list);
+}
+
+function confirmCatalog(title, paragraphs, label = "Konfirmasi")
+{
+  const catalogDialog = document.getElementById("product-confirm");
+  if (catalogDialog.open)
+  {
+    return Promise.resolve(false);
+  }
+
+  document.getElementById("product-confirm-title").textContent = title;
+  const content = document.getElementById("product-confirm-copy");
+  content.replaceChildren(...paragraphs.map((paragraph) => paragraph instanceof Node ? paragraph : pNode("p", "", paragraph)));
+  document.getElementById("product-confirm-submit").textContent = label;
+  catalogDialog.returnValue = "";
+  catalogDialog.showModal();
+  return new Promise((resolve) =>
+  {
+    catalogDialog.addEventListener("close", () => resolve(catalogDialog.returnValue === "confirm"), { once: true });
+  });
+}
 
 function markProductDirty()
 {
@@ -56,6 +129,7 @@ function productField(name, label, type, value, options = {})
 
   if (type === "select")
   {
+    input.multiple = Boolean(options.multiple);
     for (const option of options.choices || [])
     {
       const [optionValue, optionLabel] = Array.isArray(option) ? option : [option, option];
@@ -63,7 +137,17 @@ function productField(name, label, type, value, options = {})
     }
   }
 
-  input.value = value ?? "";
+  if (options.multiple)
+  {
+    for (const option of input.options)
+    {
+      option.selected = value.includes(option.value);
+    }
+  }
+  else
+  {
+    input.value = value ?? "";
+  }
   input.required = Boolean(options.required);
 
   if (options.searchable)
@@ -110,8 +194,8 @@ function productField(name, label, type, value, options = {})
   input.setAttribute("aria-describedby", descriptions.join(" "));
   input.addEventListener("input", () =>
   {
-    const value = type === "number" && !(options.preserveEmpty && input.value === "")
-      ? Number(input.value) : input.value;
+    const value = options.multiple ? [...input.selectedOptions].map((option) => option.value)
+      : type === "number" && !(options.preserveEmpty && input.value === "") ? Number(input.value) : input.value;
     options.bind?.(value);
     markProductDirty();
     input.removeAttribute("aria-invalid");
@@ -172,7 +256,7 @@ function blankCatalogVariant()
     length: 0,
     width: 0,
     height: 0,
-    batchTracked: false,
+    batchTracked: window.RylvaProductsLiveEditor?.defaultBatch() ?? false,
     batches: [],
     components: []
   };
@@ -256,12 +340,77 @@ function refreshProductEditor()
   window.scrollTo(0, scrollPosition);
 }
 
+function renderProductAttribute(attribute, index)
+{
+  if (window.RylvaProductsLiveEditor)
+  {
+    return window.RylvaProductsLiveEditor.attributeRow(attribute, index);
+  }
+  const definitions = window.taxonomyFixture.attributes;
+  const definition = definitions.find((entry) => entry.name === attribute.name);
+  const names = definitions.filter((entry) => entry.active || entry.name === attribute.name)
+    .map((entry) => entry.name).sort((first, second) => first.localeCompare(second, "id"));
+  if (attribute.name && !names.includes(attribute.name))
+  {
+    names.unshift(attribute.name);
+  }
+
+  const select = productField(`attribute-${index}-name`, "Atribut", "select", attribute.name,
+  {
+    searchable: true,
+    choices: [["", "Pilih atribut"], ...names],
+    change: (event) =>
+    {
+      if (attribute.name !== event.target.value)
+      {
+        attribute.name = event.target.value;
+        attribute.value = "";
+        markProductDirty();
+        refreshProductEditor();
+      }
+    }
+  });
+  const valueOptions =
+  {
+    maxLength: 300,
+    disabled: !attribute.name,
+    bind: (value) => attribute.value = String(value)
+  };
+  let valueType = "text";
+  if (definition?.type === "choice")
+  {
+    const values = definition.options.filter((option) => option.active || option.label === attribute.value)
+      .map((option) => option.label);
+    if (attribute.value && !values.includes(attribute.value))
+    {
+      values.unshift(attribute.value);
+    }
+    valueType = "select";
+    valueOptions.searchable = true;
+    valueOptions.choices = [["", "Pilih nilai"], ...values];
+  }
+  else if (definition?.type === "number")
+  {
+    valueType = "number";
+    valueOptions.preserveEmpty = true;
+    valueOptions.step = "any";
+  }
+
+  const row = pNode("div", "product-attribute-row");
+  row.append(select, productField(`attribute-${index}-value`, "Nilai", valueType, attribute.value, valueOptions),
+    pButton("Hapus", "remove-attribute", false, { index }));
+  return row;
+}
+
 function renderProductEditor()
 {
   if (!productDraft)
   {
-    productDraft = catalogState.mode === "new" ? newCatalogDraft() : structuredClone(findCatalogProduct());
+    productEditBase = catalogState.mode === "new" ? null : structuredClone(findCatalogProduct());
+    productDraft = productEditBase ? structuredClone(productEditBase) : newCatalogDraft();
     productDraft.variantOptions ||= [];
+    productDraft.careSections = catalogCareSections(productDraft);
+    delete productDraft.care;
     productDraft.editReason = "";
   }
 
@@ -312,6 +461,7 @@ function renderProductEditor()
     productField("type", "Jenis produk", "select", productDraft.type,
     {
       required: true, choices: catalogTypes,
+      help: "Menentukan pilihan satuan jual dan aturan stok, misalnya untuk benih atau paket.",
       bind: selectProductType,
       change: refreshProductEditor
     }),
@@ -321,12 +471,12 @@ function renderProductEditor()
     }),
     productField("description", "Deskripsi", "textarea", productDraft.description,
     {
-      wide: true, maxLength: 4000,
+      wide: true, maxLength: Math.max(4000, productDraft.description.length),
       bind: (value) => productDraft.description = value
     })
   );
   basics.append(basicsFields);
-  const categories = productFormSection("categories", "Kategori dan atribut", "Satu produk dapat masuk beberapa kategori. Atribut deskriptif tidak otomatis membuat SKU baru.");
+  const categories = productFormSection("categories", "Kategori dan atribut", "Kategori membantu pelanggan menemukan produk di katalog. Satu produk bisa masuk beberapa kategori.");
   const categoryLabel = pNode("p", "product-field-label", "Kategori (wajib, pilih minimal satu)");
   const choices = pNode("div", "product-check-list");
   choices.id = "product-categories";
@@ -346,7 +496,8 @@ function renderProductEditor()
     });
   });
 
-  for (const category of catalogCategories.filter((entry) => entry.active || productDraft.categories.includes(entry.id)))
+  const editorCategories = window.RylvaProductsLiveEditor?.categories() || catalogCategories;
+  for (const category of editorCategories.filter((entry) => entry.active || productDraft.categories.includes(entry.id)))
   {
     choices.append(productCheck(`category-${category.id}`, category.name, productDraft.categories.includes(category.id), (checked) =>
     {
@@ -367,36 +518,48 @@ function renderProductEditor()
     required: true, searchable: true,
     choices: [["", "Pilih kategori utama"], ...productDraft.categories.map((id) =>
     {
-      return [id, catalogCategories.find((category) => category.id === id)?.name || id];
+      return [id, editorCategories.find((category) => category.id === id)?.name || id];
     })],
     help: "Dipakai sebagai kategori utama; kategori tambahan tetap dapat difilter.",
     bind: (value) => productDraft.primaryCategory = value
   });
-  categories.append(categoryLabel, categorySearchLabel, categorySearch, choices, primary);
-  const attributeList = pNode("div");
-
-  productDraft.attributes.forEach((attribute, index) =>
+  categories.append(categoryLabel);
+  if (window.RylvaProductsLiveEditor && !choices.childElementCount)
   {
-    const row = pNode("div", "product-attribute-row");
-    row.append(
-      productField(`attribute-${index}-name`, "Atribut", "text", attribute.name,
-      {
-        maxLength: 80, bind: (value) => attribute.name = value
-      }),
-      productField(`attribute-${index}-value`, "Nilai", "text", attribute.value,
-      {
-        maxLength: 300, bind: (value) => attribute.value = value
-      }),
-      pButton("Hapus", "remove-attribute", false, { index })
-    );
-    attributeList.append(row);
-  });
-  categories.append(attributeList, pButton("Tambah atribut", "add-attribute"));
+    const setup = pNode("a", "queue-button", "Kelola kategori");
+    const path = "/pages/staff/categories-attributes.html";
+    setup.id = "product-category-setup";
+    setup.href = window.RylvaQueryRouting?.physicalUrl(path) || path;
+    setup.target = "_blank";
+    setup.rel = "noopener";
+    const reload = pButton("Muat ulang kategori", "reload-categories");
+    reload.id = "product-category-reload";
+    const actions = pNode("div", "product-inline-actions");
+    actions.append(setup, reload);
+    categories.append(pNote(editorCategories.length
+      ? "Belum ada kategori aktif. Aktifkan kategori, lalu muat ulang daftar di sini."
+      : "Belum ada kategori. Tambahkan kategori pertama, lalu muat ulang daftar di sini."), actions);
+  }
+  else
+  {
+    categories.append(categorySearchLabel, categorySearch, choices);
+  }
+  categories.append(primary);
+  const attributeList = pNode("div");
+  attributeList.append(...productDraft.attributes.map(renderProductAttribute));
+  const attributeHelp = pNode("p", "product-help", "Atribut menjelaskan spesifikasi seperti warna daun atau isi kemasan. Pilih atribut dari daftar.");
+  categories.append(attributeHelp, attributeList, pButton("Tambah atribut", "add-attribute"));
   const variants = productFormSection("variants", "Varian, harga, dan satuan", "Setiap kombinasi yang memiliki harga atau stok berbeda membutuhkan SKU unik.");
+  const liveEditor = window.RylvaProductsLiveEditor;
+  if (liveEditor && productDraft.variants.some((variant) => liveEditor.canGenerateSku(variant)))
+  {
+    variants.append(renderAutomaticSkuFields(productDraft));
+  }
 
   if (productDraft.type === "kit")
   {
-    const locked = productDraft.variants.some((variant) => catalogLedger.some((entry) => entry.variantId === variant.id));
+    const locked = window.RylvaProductsLiveEditor?.batchLocked()
+      ?? productDraft.variants.some((variant) => catalogLedger.some((entry) => entry.variantId === variant.id));
     variants.append(productField("stockMode", "Aturan stok paket", "select", productDraft.stockMode,
     {
       choices: [["independent", "Stok paket mandiri"], ["components", "Mengikuti komponen"]],
@@ -419,10 +582,19 @@ function renderProductEditor()
   const generator = pNode("details", "product-variant-editor");
   productVariantDisclosure(generator, "generator");
   generator.append(pNode("summary", "", "Buat kombinasi varian"));
-  generator.append(pNode("p", "product-help", "Isi nama pilihan dan nilainya, dipisahkan koma. Kombinasi baru ditambahkan tanpa menghapus SKU yang sudah ada."));
+  const generatorHelp = liveEditor
+    ? "Pilih pembeda dan tambahkan nilai satu per satu. Saat membuat kombinasi pertama, pilih nilai varian utama terlebih dahulu agar harga dan ukuran kemasannya ikut terbawa."
+    : "Isi nilai dengan koma. Contoh: ukuran S, M dan warna Putih, Mint menghasilkan empat varian. Lengkapi SKU, harga, dan ukuran kemasan tiap varian yang ditambahkan.";
+  generator.append(pNode("p", "product-help", generatorHelp));
 
   for (let index = 0; index < 2; index += 1)
   {
+    if (liveEditor)
+    {
+      generator.append(liveEditor.combinationFields(index));
+      continue;
+    }
+
     productDraft.variantOptions[index] ||= { name: "", values: "" };
     const option = productDraft.variantOptions[index];
     const row = pNode("div", "product-fields");
@@ -447,7 +619,10 @@ function renderProductEditor()
   productDraft.variants.forEach((variant, index) => variants.append(renderCatalogVariantEditor(variant, index)));
   variants.append(pButton("Tambah satu varian", "add-variant"));
   variants.append(pNote("Stok awal varian baru adalah 0. Setelah produk disimpan, gunakan Catat stok untuk menerima barang."));
-  const photos = productFormSection("photos", "Foto produk", "Unggah 1–8 foto JPG, PNG, atau WebP. Maksimal 5 MB per foto pada pratinjau ini.");
+  const livePhotos = window.RylvaProductsLiveEditor?.photoFeedback();
+  const photos = productFormSection("photos", "Foto produk", livePhotos
+    ? "Unggah 1–8 foto JPG, PNG, atau WebP. Maksimal 5 MB per foto."
+    : "Unggah 1–8 foto JPG, PNG, atau WebP. Maksimal 5 MB per foto pada pratinjau ini.");
   const photoGrid = pNode("div", "product-photo-grid");
 
   productDraft.photos.forEach((photo, index) =>
@@ -482,13 +657,23 @@ function renderProductEditor()
   upload.multiple = true;
   upload.accept = "image/jpeg,image/png,image/webp";
   upload.id = "product-photo-files";
-  upload.setAttribute("aria-describedby", "product-photo-error");
+  upload.disabled = livePhotos?.available === false;
+  upload.setAttribute("aria-describedby", livePhotos ? "product-photo-status product-photo-error" : "product-photo-error");
   upload.addEventListener("change", uploadCatalogPhotos);
-  const photoError = pNode("p", "product-field-error");
+  const photoError = pNode("p", "product-field-error", livePhotos?.error);
   photoError.id = "product-photo-error";
   photoError.setAttribute("role", "alert");
-  photos.append(uploadLabel, upload, photoError);
-  photos.append(pButton("Gunakan foto ilustrasi", "example-photo"));
+  photos.append(uploadLabel, upload);
+  if (livePhotos)
+  {
+    const status = pNode("p", "product-help product-photo-status", livePhotos.status);
+    status.id = "product-photo-status";
+    status.setAttribute("role", "status");
+    photos.append(status);
+  }
+  const examplePhoto = pButton("Gunakan foto ilustrasi", "example-photo");
+  examplePhoto.disabled = upload.disabled;
+  photos.append(photoError, examplePhoto);
   const shipping = productFormSection("shipping", "Penanganan dan publikasi", "Berat dan dimensi ditetapkan pada setiap varian agar ongkir dapat dihitung dengan benar.");
   const shippingFields = pNode("div", "product-fields");
   shippingFields.append(
@@ -504,11 +689,7 @@ function renderProductEditor()
       choices: [["active", "Aktif"], ["inactive", "Nonaktif"]],
       bind: (value) => productDraft.status = value
     }),
-    productField("care", "Perawatan / penggunaan", "textarea", productDraft.care,
-    {
-      wide: true, maxLength: 4000, help: "Gunakan informasi produk yang telah diverifikasi.",
-      bind: (value) => productDraft.care = value
-    }),
+    renderProductCareEditor(),
     productField("shippingNote", "Catatan pengemasan / pengiriman", "textarea", productDraft.shippingNote,
     {
       wide: true, maxLength: 2000, bind: (value) => productDraft.shippingNote = value
@@ -556,7 +737,7 @@ function renderProductEditor()
   actions.append(pButton("Batal", "cancel-editor"), submit);
   saveBar.append(saveState, actions);
   form.append(layout, saveBar);
-  form.addEventListener("submit", saveCatalogProduct);
+  form.addEventListener("submit", window.RylvaProductsLiveEditor?.submit || saveCatalogProduct);
   form.addEventListener("focusin", (event) =>
   {
     if (!event.target.matches("input, select, textarea, button"))
@@ -581,6 +762,47 @@ function renderProductEditor()
     updateProductEditorNavigation();
     window.adminControls?.enhanceSelects();
   });
+}
+
+function renderProductCareEditor()
+{
+  const editor = pNode("div", "product-field--wide product-care-editor");
+  editor.append(
+    pNode("h3", "", "Panduan perawatan"),
+    pNode("p", "product-help", "Tambahkan judul dan isi untuk setiap bagian yang bisa dibuka pelanggan.")
+  );
+  for (const [index, section] of productDraft.careSections.entries())
+  {
+    const group = pNode("fieldset", "product-care-editor-section");
+    const fields = pNode("div", "product-fields");
+    fields.append(
+      productField(`care-${index}-title`, "Judul", "text", section.title,
+      {
+        required: true,
+        maxLength: 120,
+        bind: (value) => section.title = value
+      }),
+      productField(`care-${index}-icon`, "Ikon", "select", section.icon,
+      {
+        choices: productCareIcons,
+        bind: (value) => section.icon = value
+      }),
+      productField(`care-${index}-text`, "Petunjuk", "textarea", section.text,
+      {
+        required: true,
+        wide: true,
+        maxLength: Math.max(4000, section.text.length),
+        bind: (value) => section.text = value
+      })
+    );
+    group.append(pNode("legend", "", section.title || `Bagian ${index + 1}`), fields,
+      pButton("Hapus bagian", "remove-care", false, { index }));
+    editor.append(group);
+  }
+  const add = pButton("Tambah bagian perawatan", "add-care");
+  add.disabled = productDraft.careSections.length >= productCareLimit;
+  editor.append(add);
+  return editor;
 }
 
 function updateProductEditorNavigation()
@@ -628,7 +850,10 @@ function renderCatalogVariantEditor(variant, index)
 {
   const section = pNode("details", "product-variant-editor");
   productVariantDisclosure(section, variant.id);
-  const summary = pNode("summary", "", `${variant.name || "Varian tanpa nama"}, ${variant.sku || "SKU belum diisi"}`);
+  const automaticSku = Boolean(window.RylvaProductsLiveEditor?.canGenerateSku(variant));
+  const summaryText = () => `${variant.name || "Varian tanpa nama"}, ${variant.sku
+    || (automaticSku ? "SKU dibuat saat disimpan" : "SKU belum diisi")}`;
+  const summary = pNode("summary", "", summaryText());
   section.append(summary);
   const fields = pNode("div", "product-fields");
   const field = (key, label, type, options = {}) => productField(`${variant.id}-${key}`, label, type, variant[key],
@@ -640,7 +865,7 @@ function renderCatalogVariantEditor(variant, index)
 
       if (key === "name" || key === "sku")
       {
-        summary.textContent = `${variant.name || "Varian tanpa nama"}, ${variant.sku || "SKU belum diisi"}`;
+        summary.textContent = summaryText();
       }
     }
   });
@@ -649,7 +874,12 @@ function renderCatalogVariantEditor(variant, index)
   const unitChoices = units.includes(variant.unit) ? units : [...units, variant.unit];
   fields.append(
     field("name", "Nama varian", "text", { required: true, maxLength: 100 }),
-    field("sku", "SKU", "text", { required: true, maxLength: 64, help: "Unik di seluruh produk, termasuk produk nonaktif." }),
+    field("sku", "SKU", "text", {
+      required: !automaticSku,
+      maxLength: 64,
+      help: automaticSku ? "Kosongkan untuk membuat SKU otomatis saat disimpan. Isi jika memakai SKU sendiri."
+        : "Unik di seluruh produk, termasuk produk nonaktif."
+    }),
     field("price", "Harga normal (Rp)", "number", { required: true, min: 1 }),
     field("unit", "Satuan jual", "select",
     {
@@ -676,7 +906,8 @@ function renderCatalogVariantEditor(variant, index)
   section.append(productCheck(`${variant.id}-batchTracked`, "Lacak batch dan tanggal kedaluwarsa", variant.batchTracked, (checked) =>
   {
     variant.batchTracked = checked;
-  }, !canChangeBatch));
+    window.RylvaProductsLiveEditor?.syncBatch(checked);
+  }, !canChangeBatch || Boolean(window.RylvaProductsLiveEditor?.batchLocked())));
 
   if (hasUnbatchedBalance)
   {
@@ -690,7 +921,7 @@ function renderCatalogVariantEditor(variant, index)
 
   if (productDraft.stockMode === "components")
   {
-    const componentOptions = catalogProducts.filter((product) => product.id !== productDraft.id)
+    const componentOptions = window.RylvaProductsLiveEditor ? [] : catalogProducts.filter((product) => product.id !== productDraft.id)
       .flatMap((product) => product.variants.filter((entry) => !entry.components.length)
         .map((entry) => [entry.id, `${entry.sku}, ${product.name}, ${entry.unit}`]));
     variant.components.forEach((component, componentIndex) =>
@@ -714,7 +945,7 @@ function renderCatalogVariantEditor(variant, index)
   }
 
   const remove = pButton("Hapus varian", "remove-variant", false, { variant: variant.id });
-  remove.disabled = Boolean(existing && catalogVariantReferenced(variant.id));
+  remove.disabled = Boolean(window.RylvaProductsLiveEditor?.isSavedVariant(variant.id) || existing && catalogVariantReferenced(variant.id));
   remove.setAttribute("aria-describedby", `variant-${variant.id}-help`);
   const help = pNode("p", "product-help", remove.disabled
     ? "Varian memiliki riwayat, reservasi, pengajuan stok, atau dipakai paket. Gunakan Nonaktif agar referensinya tetap tersedia."
@@ -722,6 +953,35 @@ function renderCatalogVariantEditor(variant, index)
   help.id = `variant-${variant.id}-help`;
   section.append(remove, help);
   return section;
+}
+
+function renderAutomaticSkuFields(draft)
+{
+  const fields = pNode("div", "product-fields");
+  fields.append(
+    productField("skuName", "Nama pendek SKU", "text", draft.skuName,
+    {
+      maxLength: 16,
+      help: "Contoh AUKSIN. Jika kosong, sistem memakai kata terakhir dari nama produk yang bisa dijadikan kode.",
+      bind: (value) => draft.skuName = value
+    }),
+    productField("skuSuffix", "Kode merek SKU", "text", draft.skuSuffix,
+    {
+      maxLength: 8,
+      help: "Opsional. Isi RG jika ingin menambahkan kode merek ke SKU baru.",
+      bind: (value) => draft.skuSuffix = value
+    })
+  );
+  return fields;
+}
+
+function missingProductCategoryField(product)
+{
+  if (product.categories.length)
+  {
+    return "primaryCategory";
+  }
+  return document.getElementById("product-category-setup") ? "category-setup" : "category-search";
 }
 
 function renderProductReadiness()
@@ -733,16 +993,18 @@ function renderProductReadiness()
     return;
   }
 
+  const skuIncomplete = productDraft.variants.find((variant) => missingProductSku(variant) || !hasProductPrice(variant));
+  const sizeIncomplete = productDraft.variants.find((variant) => ["weight", "length", "width", "height"].some((key) => !(variant[key] > 0)));
   const checks =
   [
-    ["Nama produk", productDraft.name.trim().length >= 3],
-    ["Kategori utama", productDraft.categories.includes(productDraft.primaryCategory)],
-    ["SKU dan harga", productDraft.variants.length > 0 && productDraft.variants.every((variant) => variant.sku.trim() && variant.price > 0)],
-    ["Foto produk", productDraft.photos.length > 0],
-    ["Berat dan dimensi", productDraft.variants.every((variant) => variant.weight > 0 && variant.length > 0 && variant.width > 0 && variant.height > 0)]
+    ["Nama produk", productDraft.name.trim().length >= (window.RylvaProductsLiveEditor ? 2 : 3) ? "" : "name"],
+    ["Kategori utama", productDraft.categories.includes(productDraft.primaryCategory) ? "" : missingProductCategoryField(productDraft)],
+    ["SKU dan harga", skuIncomplete ? `${skuIncomplete.id}-${missingProductSku(skuIncomplete) ? "sku" : "price"}` : ""],
+    ["Foto produk", productDraft.photos.length ? "" : "photo-files"],
+    ["Berat dan dimensi", sizeIncomplete ? `${sizeIncomplete.id}-${["weight", "length", "width", "height"].find((key) => !(sizeIncomplete[key] > 0))}` : ""]
   ];
   container.replaceChildren();
-  const missing = checks.filter(([, complete]) => !complete).length;
+  const missing = checks.filter(([, field]) => field).length;
   const title = document.getElementById("product-readiness-title");
   title.replaceChildren(
     pIcon(missing ? "alert" : "check"),
@@ -751,27 +1013,54 @@ function renderProductReadiness()
   );
   title.classList.toggle("is-missing", missing > 0);
 
-  for (const [label, complete] of checks)
+  for (const [label, field] of checks)
   {
-    const row = pNode("li", complete ? "is-complete" : "is-missing");
-    row.append(pIcon(complete ? "check" : "alert"), pNode("span", "", `${label}: ${complete ? "terisi" : "belum lengkap"}`));
+    const row = pNode("li", field ? "is-missing" : "is-complete");
+    const item = field ? productErrorLink(field, `${label}: belum lengkap`) : pNode("span", "", `${label}: terisi`);
+    row.append(pIcon(field ? "alert" : "check"), item);
     container.append(row);
   }
+  const preview = catalogPublishingLink(productDraft, true);
+  if (preview)
+  {
+    const item = pNode("li", "product-readiness-preview");
+    item.append(preview);
+    container.append(item);
+  }
+}
+
+function hasProductPrice(variant)
+{
+  return variant.price > 0 || Boolean(window.RylvaProductsLiveEditor && variant.price === 0 && variant.saved?.price === 0);
+}
+
+function missingProductSku(variant)
+{
+  return !variant.sku.trim() && !window.RylvaProductsLiveEditor?.canGenerateSku(variant);
 }
 
 function validateCatalogProduct(product)
 {
+  const live = window.RylvaProductsLiveEditor;
   const errors = [];
   const add = (field, message) => errors.push({ field, message });
 
-  if (product.name.trim().length < 3 || product.name.length > 120)
+  const minNameLength = live ? 2 : 3;
+  const maxNameLength = live ? 150 : 120;
+  if (product.name.trim().length < minNameLength || product.name.trim().length > maxNameLength)
   {
-    add("name", "Nama produk harus berisi 3–120 karakter.");
+    add("name", `Nama produk harus berisi ${minNameLength}–${maxNameLength} karakter.`);
   }
 
   if (!product.categories.length || !product.categories.includes(product.primaryCategory))
   {
-    add("primaryCategory", "Pilih minimal satu kategori dan tetapkan kategori utama.");
+    const field = missingProductCategoryField(product);
+    add(field, field === "category-setup" ? "Siapkan kategori aktif sebelum menyimpan produk."
+      : "Pilih minimal satu kategori dan tetapkan kategori utama.");
+  }
+  if (live && product.description.trim().length < 5)
+  {
+    add("description", "Isi deskripsi produk minimal 5 karakter.");
   }
 
   if (product.photos.length < 1 || product.photos.length > productLimits.photos)
@@ -796,17 +1085,18 @@ function validateCatalogProduct(product)
 
   const skus = new Set();
   const names = new Set();
+  const skuPattern = live ? /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/ : /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/;
 
   for (const variant of product.variants)
   {
     const sku = variant.sku.trim().toLocaleUpperCase("id");
     const name = variant.name.trim().toLocaleLowerCase("id");
-    const outsideDuplicate = catalogProducts.some((entry) => entry.id !== product.id
+    const outsideDuplicate = !live && catalogProducts.some((entry) => entry.id !== product.id
       && entry.variants.some((candidate) => candidate.sku.toLocaleUpperCase("id") === sku));
 
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(sku) || skus.has(sku) || outsideDuplicate)
+    if (missingProductSku(variant) || (sku && (!skuPattern.test(sku) || skus.has(sku) || outsideDuplicate)))
     {
-      add(`${variant.id}-sku`, `${variant.name}: SKU harus unik, 2–64 karakter, memakai huruf, angka, titik, garis bawah, atau tanda hubung.`);
+      add(`${variant.id}-sku`, `${variant.name}: SKU harus unik, ${live ? 1 : 2}–64 karakter, memakai huruf, angka, titik, garis bawah, atau tanda hubung.`);
     }
 
     if (!name || names.has(name))
@@ -814,20 +1104,22 @@ function validateCatalogProduct(product)
       add(`${variant.id}-name`, "Nama setiap varian harus diisi dan berbeda dalam satu produk.");
     }
 
-    skus.add(sku);
+    if (sku)
+    {
+      skus.add(sku);
+    }
     names.add(name);
 
-    if (!Number.isSafeInteger(variant.price) || variant.price <= 0)
+    if (!Number.isSafeInteger(variant.price) || !hasProductPrice(variant))
     {
       add(`${variant.id}-price`, `${variant.name}: harga harus berupa rupiah bulat lebih dari 0.`);
     }
 
-    if (!productUnitsFor(product.type).includes(variant.unit))
+    const originalVariant = findCatalogVariant(variant.id)?.variant;
+    if (!productUnitsFor(product.type).includes(variant.unit) && !(live && originalVariant?.unit === variant.unit))
     {
       add(`${variant.id}-unit`, `${variant.name}: satuan tidak sesuai jenis produk. Gunakan SKU baru untuk satuan berbeda pada barang yang sudah memiliki riwayat.`);
     }
-
-    const originalVariant = findCatalogVariant(variant.id)?.variant;
 
     if (originalVariant && catalogVariantReferenced(variant.id) && originalVariant.unit !== variant.unit)
     {
@@ -855,7 +1147,7 @@ function validateCatalogProduct(product)
       add(`${variant.id}-saleEnd`, `${variant.name}: isi periode diskon dengan tanggal akhir setelah atau sama dengan tanggal mulai.`);
     }
 
-    if (product.stockMode === "components")
+    if (product.stockMode === "components" && !live)
     {
       const componentIds = new Set();
 
@@ -881,13 +1173,46 @@ function validateCatalogProduct(product)
 
   for (const [index, attribute] of product.attributes.entries())
   {
-    if (!attribute.name.trim() || !attribute.value.trim())
+    if (!attribute.name.trim() || !String(attribute.value).trim())
     {
-      add(`attribute-${index}-name`, "Nama dan nilai atribut harus diisi, atau hapus baris atribut tersebut.");
+      add(`attribute-${index}-${attribute.name ? "value" : "name"}`, "Nama dan nilai atribut harus diisi, atau hapus baris atribut tersebut.");
+    }
+  }
+
+  for (const [index, section] of (product.careSections || catalogCareSections(product)).entries())
+  {
+    if (!section.title.trim() || section.title.length > 120)
+    {
+      add(`care-${index}-title`, "Isi judul panduan perawatan hingga 120 karakter.");
+    }
+    if (!section.text.trim() || section.text.length > (live ? 10000 : 4000))
+    {
+      add(`care-${index}-text`, `Isi petunjuk perawatan hingga ${live ? "10.000" : "4.000"} karakter.`);
     }
   }
 
   return errors;
+}
+
+function productErrorLink(field, message)
+{
+  const id = `product-${field}`;
+  const link = pNode("a", "", message);
+  link.href = `#${id}`;
+  link.addEventListener("click", (event) =>
+  {
+    const input = document.getElementById(id);
+    if (!input)
+    {
+      return;
+    }
+    event.preventDefault();
+    input.closest("details")?.setAttribute("open", "");
+    const control = window.adminControls?.getControl(input) || input;
+    control.scrollIntoView({ block: "center", behavior: "instant" });
+    control.focus({ preventScroll: true });
+  });
+  return link;
 }
 
 function showProductErrors(form, errors)
@@ -903,19 +1228,7 @@ function showProductErrors(form, errors)
   {
     const input = document.getElementById(`product-${error.field}`);
     const item = pNode("li");
-    const link = pNode("a", "", error.message);
-    link.href = `#product-${error.field}`;
-    link.addEventListener("click", (event) =>
-    {
-      if (input)
-      {
-        event.preventDefault();
-        input.closest("details")?.setAttribute("open", "");
-        const control = window.adminControls?.getControl(input) || input;
-        control.focus();
-      }
-    });
-    item.append(link);
+    item.append(productErrorLink(error.field, error.message));
     list.append(item);
 
     if (input)
@@ -932,12 +1245,127 @@ function showProductErrors(form, errors)
   }
 
   summary.append(list);
-  summary.focus();
+  focusCatalogErrors(summary);
+}
+
+function focusCatalogErrors(summary)
+{
+  summary.focus({ preventScroll: true });
+  summary.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+function catalogDraftIsStale()
+{
+  return productEditBase !== null
+    && JSON.stringify(findCatalogProduct()) !== JSON.stringify(productEditBase);
+}
+
+function catalogConflictValue(value)
+{
+  if (value === "active" || value === "inactive")
+  {
+    return value === "active" ? "Aktif" : "Nonaktif";
+  }
+
+  if (Array.isArray(value))
+  {
+    return value.map((item) =>
+    {
+      if (typeof item !== "object")
+      {
+        return catalogCategories.find((category) => category.id === item)?.name || item;
+      }
+
+      return item.sku ? `${item.sku}: ${productMoney(item.price)}, ${item.active ? "aktif" : "nonaktif"}`
+        : item.name || item.alt || JSON.stringify(item);
+    }).join("; ") || "Belum diisi";
+  }
+
+  return String(value || "Belum diisi");
+}
+
+function showCatalogEditConflict()
+{
+  const summary = document.getElementById("product-editor-errors");
+  const latest = findCatalogProduct();
+  summary.hidden = false;
+  summary.replaceChildren(
+    pNode("h2", "", "Produk berubah saat Anda mengedit"),
+    pNode("p", "", "Isian Anda belum disimpan dan tetap tersedia. Periksa perubahan terbaru sebelum melanjutkan.")
+  );
+
+  if (latest)
+  {
+    for (const [field, label] of Object.entries(
+    {
+      name: "Nama produk", description: "Deskripsi", status: "Status", brand: "Merek",
+      categories: "Kategori", primaryCategory: "Kategori utama", handling: "Penanganan",
+      care: "Perawatan", shippingNote: "Catatan pengiriman", attributes: "Atribut",
+      stockMode: "Perhitungan stok", variants: "Varian dan harga", photos: "Foto"
+    }))
+    {
+      if (JSON.stringify(latest[field]) !== JSON.stringify(productEditBase[field]))
+      {
+        summary.append(pNode("h3", "", label), catalogFacts(
+        [
+          ["Versi terbaru", catalogConflictValue(latest[field])],
+          ["Isian Anda", catalogConflictValue(productDraft[field])]
+        ]));
+      }
+    }
+  }
+  else
+  {
+    summary.append(pNode("p", "", "Produk tidak lagi tersedia. Salin isian yang masih Anda perlukan sebelum kembali ke daftar."));
+  }
+
+  const reload = pButton("Muat versi terbaru", "");
+  reload.removeAttribute("data-action");
+  reload.id = "product-reload-latest";
+  reload.disabled = !latest;
+  reload.addEventListener("click", async () =>
+  {
+    if (!await confirmCatalog("Ganti isian dengan versi terbaru?",
+      ["Perubahan Anda yang belum disimpan akan dibuang. Pilih Kembali jika masih ingin menyalin atau memeriksa isian."], "Muat versi terbaru"))
+    {
+      return;
+    }
+
+    productDraft = null;
+    productDirty = false;
+    renderProductEditor();
+    document.getElementById("product-name").focus();
+  });
+  summary.append(reload);
+  focusCatalogErrors(summary);
 }
 
 async function saveCatalogProduct(event)
 {
   event.preventDefault();
+  if (productSaving)
+  {
+    return;
+  }
+
+  const conflictControl = document.getElementById("product-conflict-save");
+  if (productEditBase && conflictControl.checked && window.RylvaCatalogPublishingPreview?.enabled)
+  {
+    conflictControl.checked = false;
+    const latest = findCatalogProduct();
+    if (latest)
+    {
+      latest.name += " — diperbarui";
+      catalogHistory(latest, "Perubahan bersamaan contoh", "Simulasi perubahan oleh Admin lain, hanya di memori pratinjau.");
+    }
+  }
+
+  if (catalogDraftIsStale())
+  {
+    showCatalogEditConflict();
+    return;
+  }
+
   const errors = validateCatalogProduct(productDraft);
 
   if (catalogState.mode === "edit" && productDraft.editReason.trim().length < 5)
@@ -1014,14 +1442,25 @@ async function saveCatalogProduct(event)
 
   const saved = structuredClone(productDraft);
   saved.name = saved.name.trim();
+  saved.careSections.forEach((section) =>
+  {
+    section.title = section.title.trim();
+    section.text = section.text.trim();
+  });
   saved.variants.forEach((variant) => variant.sku = variant.sku.trim().toLocaleUpperCase("id"));
   const reason = saved.editReason || "Produk baru ditambahkan melalui form katalog.";
   delete saved.editReason;
   const success = await saveCatalog(() =>
   {
+    if (catalogDraftIsStale())
+    {
+      throw new Error("Produk berubah saat Anda mengedit. Isian Anda belum disimpan.");
+    }
+
     if (original)
     {
       Object.assign(original, saved);
+      delete original.care;
       catalogHistory(original, "Katalog diperbarui", [reason, ...priceChanges].join(" "));
     }
     else
@@ -1029,6 +1468,7 @@ async function saveCatalogProduct(event)
       catalogProducts.push(saved);
       catalogHistory(saved, "Produk ditambahkan", reason);
     }
+    catalogPublishedProductIds.add(saved.id);
 
     if (guardedChanges.length)
     {
@@ -1048,10 +1488,20 @@ async function saveCatalogProduct(event)
     renderCatalog();
     window.scrollTo(0, 0);
   }
+  else if (catalogDraftIsStale())
+  {
+    document.getElementById("product-feedback").hidden = true;
+    showCatalogEditConflict();
+  }
 }
 
 async function uploadCatalogPhotos(event)
 {
+  if (window.RylvaProductsLiveEditor)
+  {
+    await window.RylvaProductsLiveEditor.upload([...event.target.files]);
+    return;
+  }
   const files = [...event.target.files];
   const errorMessages = [];
 
@@ -1077,7 +1527,7 @@ async function uploadCatalogPhotos(event)
       image.src = url;
       await image.decode();
       catalogObjectUrls.add(url);
-      productDraft.photos.push({ url, name: file.name, alt: productDraft.name || "Foto produk" });
+      productDraft.photos.push({ url, file, name: file.name, alt: productDraft.name || "Foto produk" });
       markProductDirty();
     }
     catch
@@ -1107,6 +1557,17 @@ async function productEditorAction(button)
 
   if (action === "add-variant")
   {
+    if (window.RylvaProductsLiveEditor)
+    {
+      const generator = document.getElementById("variant-editor-generator");
+      productVariantEditorId = "generator";
+      generator.open = true;
+      const attribute = document.getElementById("product-option-0-name");
+      const field = attribute.disabled ? document.getElementById("product-option-0-values") : attribute;
+      (field.disabled ? generator.querySelector("summary") : window.adminControls?.getControl(field) || field).focus();
+      return;
+    }
+
     const next = blankCatalogVariant();
     next.name = `Varian ${productDraft.variants.length + 1}`;
     productDraft.variants.push(next);
@@ -1136,6 +1597,22 @@ async function productEditorAction(button)
   {
     productDraft.attributes.splice(index, 1);
   }
+  else if (action === "add-care" && productDraft.careSections.length < productCareLimit)
+  {
+    productDraft.careSections.push({ title: "", text: "", icon: "beginner" });
+    markProductDirty();
+    refreshProductEditor();
+    document.getElementById(`product-care-${productDraft.careSections.length - 1}-title`).focus();
+    return;
+  }
+  else if (action === "remove-care")
+  {
+    productDraft.careSections.splice(index, 1);
+    markProductDirty();
+    refreshProductEditor();
+    document.querySelector('[data-action="add-care"]').focus();
+    return;
+  }
   else if (action === "example-photo")
   {
     if (productDraft.photos.length >= productLimits.photos)
@@ -1145,6 +1622,11 @@ async function productEditorAction(button)
     }
 
     const key = productDraft.type === "florist" ? "bouquet" : productDraft.type === "plant" ? "plant" : "garden";
+    if (window.RylvaProductsLiveEditor)
+    {
+      await window.RylvaProductsLiveEditor.uploadExample(catalogPhotos[key]);
+      return;
+    }
     productDraft.photos.push(structuredClone(catalogPhotos[key]));
   }
   else if (action === "remove-photo")
@@ -1165,34 +1647,43 @@ async function productEditorAction(button)
   }
   else if (action === "generate-variants")
   {
-    const options = productDraft.variantOptions.filter((option) => option.name.trim() || option.values.trim());
-
-    if (!options.length || options.some((option) => !option.name.trim() || !option.values.trim()))
+    const liveEditor = window.RylvaProductsLiveEditor;
+    if (liveEditor)
     {
-      catalogFeedback("Isi nama pilihan dan nilainya sebelum membuat kombinasi.", true);
-      return;
-    }
-
-    const lists = options.map((option) => [...new Set(option.values.split(",").map((value) => value.trim()).filter(Boolean))]);
-    const combinations = lists.reduce((rows, values) => rows.flatMap((row) => values.map((value) => [...row, value])), [[]]);
-
-    if (combinations.length > 30)
-    {
-      catalogFeedback("Batasi kombinasi menjadi maksimal 30 varian per pembuatan pada pratinjau ini.", true);
-      return;
-    }
-
-    for (const combination of combinations)
-    {
-      const name = combination.map((value, optionIndex) => `${options[optionIndex].name}: ${value}`).join(", ");
-
-      if (!productDraft.variants.some((entry) => entry.name === name))
+      focusedVariant = liveEditor.addCombinations();
+      if (!focusedVariant)
       {
-        const next = blankCatalogVariant();
-        next.name = name;
-        next.sku = `RG-NEW-${productSequence}`;
-        productDraft.variants.push(next);
-        focusedVariant ||= next.id;
+        return;
+      }
+    }
+    else
+    {
+      const options = productDraft.variantOptions.filter((option) => option.name.trim() || option.values.trim());
+      const lists = options.map((option) => [...new Set(option.values.split(",").map((value) => value.trim()).filter(Boolean))]);
+      if (!options.length || options.some((option, index) => !option.name.trim() || !lists[index].length))
+      {
+        catalogFeedback("Isi nama pilihan dan nilainya sebelum membuat kombinasi.", true);
+        return;
+      }
+
+      const combinations = lists.reduce((rows, values) => rows.flatMap((row) => values.map((value) => [...row, value])), [[]]);
+      if (combinations.length > 30)
+      {
+        catalogFeedback("Batasi kombinasi menjadi maksimal 30 varian per pembuatan pada pratinjau ini.", true);
+        return;
+      }
+
+      for (const combination of combinations)
+      {
+        const name = combination.map((value, index) => `${options[index].name}: ${value}`).join(", ");
+        if (!productDraft.variants.some((entry) => entry.name === name))
+        {
+          const next = blankCatalogVariant();
+          next.name = name;
+          next.sku = `RG-NEW-${productSequence}`;
+          productDraft.variants.push(next);
+          focusedVariant ||= next.id;
+        }
       }
     }
 
@@ -1283,7 +1774,9 @@ function refreshProductTask()
 
 function renderMovementTask(form, aside)
 {
-  const variants = catalogProducts.flatMap((product) => product.variants
+  const receipt = productTask.receipt;
+  const locations = receipt?.locations || productLocations;
+  const variants = receipt?.variants || catalogProducts.flatMap((product) => product.variants
     .filter((variant) => !variant.components.length)
     .map((variant) => [variant.id, `${variant.sku}, ${product.name}, ${variant.unit}`]));
   productTask.values ||=
@@ -1300,7 +1793,7 @@ function renderMovementTask(form, aside)
   const values = productTask.values;
   const found = findCatalogVariant(values.variant);
   form.append(pNode("h2", "", "Rincian mutasi"));
-  form.append(pNode("p", "product-help", `Lokasi sumber: ${productLocations[catalogState.location]}. Setiap perubahan memerlukan alasan dan referensi.`));
+  form.append(pNode("p", "product-help", `Lokasi sumber: ${locations[catalogState.location]}. Setiap perubahan memerlukan alasan dan referensi.`));
   const fields = pNode("div", "product-fields");
   fields.append(
     taskField("variant", "Produk / SKU", "select",
@@ -1317,7 +1810,7 @@ function renderMovementTask(form, aside)
     taskField("type", "Jenis mutasi", "select",
     {
       required: true,
-      choices: [["receipt", "Barang masuk"], ["adjustment", "Penyesuaian stok"], ["damage", "Rusak / buang"], ["transfer", "Transfer lokasi"]],
+      choices: receipt ? [["receipt", "Barang masuk"]] : [["receipt", "Barang masuk"], ["adjustment", "Penyesuaian stok"], ["damage", "Rusak / buang"], ["transfer", "Transfer lokasi"]],
       change: refreshProductTask
     }),
     taskField("quantity", values.type === "adjustment" ? "Perubahan jumlah (+/−)"
@@ -1362,11 +1855,11 @@ function renderMovementTask(form, aside)
       taskField("batch", "Nomor batch / lot", "text",
       {
         required: true,
-        help: "Untuk pengurangan atau transfer, gunakan nomor batch yang tersedia di lokasi sumber."
+        help: receipt ? "Gunakan nomor batch yang tercantum pada barang yang diterima." : "Untuk pengurangan atau transfer, gunakan nomor batch yang tersedia di lokasi sumber."
       }),
       taskField("expires", "Tanggal kedaluwarsa", "date",
       {
-        help: "Wajib saat menambah batch baru. Transfer mengikuti kedaluwarsa batch asal."
+        help: receipt ? "Isi tanggal kedaluwarsa saat mencatat batch baru." : "Wajib saat menambah batch baru. Transfer mengikuti kedaluwarsa batch asal."
       })
     );
     const batches = found.variant.batches.filter((batch) => batch.location === catalogState.location && batch.quantity > 0)
@@ -1381,7 +1874,7 @@ function renderMovementTask(form, aside)
       required: true, maxLength: 100,
       help: "Contoh: nomor penerimaan, stok opname, atau dokumen transfer."
     }),
-    taskField("reason", "Alasan / catatan", "textarea", { required: true, wide: true, maxLength: 1000 })
+    taskField("reason", "Alasan / catatan", "textarea", { required: true, wide: true, maxLength: receipt ? 380 : 1000 })
   );
   form.append(fields);
 
@@ -1411,7 +1904,7 @@ function renderMovementTask(form, aside)
     syncMovementQuantityBounds();
     renderMovementPreview();
   });
-  form.addEventListener("submit", submitCatalogMovement);
+  form.addEventListener("submit", receipt?.submit || submitCatalogMovement);
   aside.append(pNode("h2", "", "Saldo sebelum perubahan"));
 
   if (found)
@@ -1450,7 +1943,7 @@ function movementQuantityBounds(values)
   const reducing = ["damage", "transfer"].includes(values.type);
   return {
     min: values.type === "adjustment" ? -available : reducing && available === 0 ? 0 : 1,
-    max: reducing ? available : Number.MAX_SAFE_INTEGER - stock.balance,
+    max: reducing ? available : (productTask?.receipt ? 2147483647 : Number.MAX_SAFE_INTEGER) - stock.balance,
     available,
     disabled: reducing && available === 0,
     unit: found.variant.unit

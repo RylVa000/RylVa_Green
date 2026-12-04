@@ -1,0 +1,18 @@
+Hasil pengujian manual pemilik, 27 November 2026:
+
+- Terminal sebagai berryl, UID/GID 1043; sudo ditolak.
+- PHP CLI /usr/bin/php, 8.2.33; ekstensi pokok tersedia.
+- open_basedir CLI kosong. Setting PHP-FPM tidak diukur oleh tes CLI ini.
+- Cron nyata: CRON_INSTALL=OK, CRON_EXECUTION=OK, CRON_CLEANUP=OK.
+- HTTPS HEAD: Google token 404, Google certs 200, Turnstile 405,
+  Midtrans Snap 404, Midtrans Core 404, HIBP 200; tanpa kredensial.
+- SMTP Brevo 587 STARTTLS: TLS 1.3, Verification OK,
+  verified peer smtp-relay.brevo.com; QUIT mendapat 221 Bye; tanpa AUTH/email.
+- Database MariaDB 11.8.6, akun berryl_rylva_green@localhost.
+- Hak global yang terlihat USAGE.
+- Hak schema proyek mencakup DDL/DML/routine/view/trigger, seluruh
+  IS_GRANTABLE=NO. Hak dapat digunakan tetapi tidak diberikan melalui GRANT.
+
+Tidak perlu meminta aktivasi PHP CLI/cron atau membuka egress yang sudah lulus.
+Tes ini belum merupakan UAT autentikasi provider atau worker aplikasi sebenarnya.
+Belum ada aktivasi ZIP aplikasi baru atau migrasi baru dari rangkaian tes ini.

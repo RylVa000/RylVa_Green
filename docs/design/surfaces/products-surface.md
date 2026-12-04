@@ -1,5 +1,16 @@
 # Produk & Varian
 
+Delta 30 November 2026: `products-entry.js` memilih editor backend saat aplikasi
+aktif. Daftar/detail/form kini berasal dari PHP/database, dengan palet dan
+shell incumbent dipertahankan. Logo resmi memakai wordmark gelap; ikon menu
+berbeda per tujuan. Reset filter sejajar dengan input, header mobile tidak
+menimpa kontrol akun, dan menu mulai tertutup. Editor satu kolom pada mobile,
+tiga kolom pada desktop; foto diproses server. Stok readonly, konflik menjaga
+draf dan pencarian tertunda tidak dapat menimpa editor. Rincian dan bukti ada
+di [cakupan backend](../../coverage/products-backend-m2-2026-11-30.md).
+Kontrak dan alur berikut tetap mendeskripsikan prototipe yang tersedia pada
+preview lokal; jangan menganggap mutasi stok/BOM prototipe sudah menjadi API.
+
 Mode: Operate. Target: `public/pages/staff/products.html`, dengan `public/assets/css/staff/catalog/products.css` serta `public/assets/js/staff/catalog/products-data.js`, `products.js`, dan `products-editor.js`. Kontrol pilihan memakai modul bersama `public/assets/js/shared/admin-controls.js` dan `public/assets/css/shared/admin-controls.css`. Ini ekstensi prototipe admin berbasis HTML, CSS, dan Vanilla JavaScript tanpa framework. Data sintetis dan perubahan hanya disimpan di memori tab.
 
 ## Direction contract

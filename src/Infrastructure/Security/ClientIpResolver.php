@@ -16,14 +16,17 @@ final class ClientIpResolver
         $remote = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
         $trustedProxies = AppConfig::trustedProxies();
 
-        if (!in_array($remote, $trustedProxies, true)) {
+        if (!in_array($remote, $trustedProxies, true))
+        {
             return $remote;
         }
 
         $xff = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
         $chain = array_map('trim', explode(',', $xff));
-        foreach (array_reverse($chain) as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP) && !in_array($ip, $trustedProxies, true)) {
+        foreach (array_reverse($chain) as $ip)
+        {
+            if (filter_var($ip, FILTER_VALIDATE_IP) && !in_array($ip, $trustedProxies, true))
+            {
                 return $ip;
             }
         }

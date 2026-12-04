@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Berkas Modul RylVa Green v2.6: src/Http/Controllers/PublicStore/ProductDetailController.php
- */
+namespace RylvaGreen\Http\Controllers\PublicStore;
+
+use RylvaGreen\Http\Request;
+use RylvaGreen\Http\Response;
+
+final class ProductDetailController
+{
+  public function __invoke(Request $request): Response
+  {
+    return CatalogController::create()->handle($request, true);
+  }
+}

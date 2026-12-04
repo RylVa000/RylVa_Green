@@ -1,0 +1,401 @@
+{
+  "origin": "https://rylvagreen.biz.id",
+  "siteName": "RylVa Green",
+  "image": "/assets/images/social/rylva-green-share.png",
+  "imageAlt": "RylVa Green — tanaman hias, buket bunga, dan perlengkapan berkebun.",
+  "pages": {
+    "/pages/auth/customer-login.html": {
+      "title": "Masuk | RylVa Green",
+      "description": "Masuk pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/auth/customer-register.html": {
+      "title": "Buat Akun | RylVa Green",
+      "description": "Buat Akun pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/auth/forgot-password.html": {
+      "title": "Lupa Kata Sandi | RylVa Green",
+      "description": "Lupa Kata Sandi pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/auth/reset-password.html": {
+      "title": "Buat Kata Sandi Baru | RylVa Green",
+      "description": "Buat Kata Sandi Baru pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/auth/staff-login.html": {
+      "title": "Masuk staf | RylVa Green",
+      "description": "Pratinjau alur masuk dan aktivasi akun staf RylVa Green.",
+      "indexable": false
+    },
+    "/pages/auth/verify-email.html": {
+      "title": "Verifikasi Email | RylVa Green",
+      "description": "Verifikasi Email pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/account.html": {
+      "title": "Profil & Pengaturan Akun | RylVa Green",
+      "description": "Kelola profil, alamat dan keamanan akun pelanggan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/bouquet-customizer.html": {
+      "title": "Buket Kustom | RylVa Green",
+      "description": "Racik buket dari pilihan bunga, pembungkus, dan pita Anda.",
+      "indexable": false
+    },
+    "/pages/customer/cart.html": {
+      "title": "Keranjang | RylVa Green",
+      "description": "Tinjau produk, jumlah, dan ringkasan belanja Anda di RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/checkout.html": {
+      "title": "Checkout | RylVa Green",
+      "description": "Periksa alamat, pengiriman, metode bayar dan total sebelum membuat pesanan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/my-orders.html": {
+      "title": "Pesanan Saya | RylVa Green",
+      "description": "Cari dan pantau pesanan, pembayaran serta pengiriman Anda di RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/order-detail.html": {
+      "title": "Detail Pesanan | RylVa Green",
+      "description": "Detail produk, status pesanan, pengiriman dan penyelesaian pesanan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/order-invoice.html": {
+      "title": "Invoice Pesanan | RylVa Green",
+      "description": "Lihat dan cetak rincian tagihan pesanan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/payment.html": {
+      "title": "Pembayaran | RylVa Green",
+      "description": "Instruksi, status pembayaran, dan ringkasan pesanan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/customer/wishlist.html": {
+      "title": "Wishlist | RylVa Green",
+      "description": "Temukan kembali produk pilihan Anda yang tersimpan di Wishlist RylVa Green.",
+      "indexable": false
+    },
+    "/pages/public/about.html": {
+      "title": "Tentang Kami | RylVa Green",
+      "description": "Kenali RylVa Green, pilihan tanaman hias, florist, buket kustom, dan perlengkapan berkebun serta panduan belanjanya.",
+      "indexable": true
+    },
+    "/pages/public/cancellation-refund.html": {
+      "title": "Pembatalan & Refund | RylVa Green",
+      "description": "Ketentuan pembatalan, nominal dan metode refund, waktu pemrosesan, serta jalur komplain pesanan RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/care-guide-detail.html": {
+      "title": "Detail Panduan Perawatan | RylVa Green",
+      "description": "Baca panduan cahaya, penyiraman, media tanam dan perawatan tanaman RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/care-guides.html": {
+      "title": "Panduan Perawatan Tanaman | RylVa Green",
+      "description": "Cari ringkasan perawatan tanaman berdasarkan nama, cahaya, penyiraman, dan media tanam. Baca sumber serta panduan yang sesuai dengan tanaman Anda.",
+      "indexable": true
+    },
+    "/pages/public/catalog.html": {
+      "title": "Katalog Produk | RylVa Green",
+      "description": "Temukan tanaman hias, buket bunga, pot, media tanam, dan alat berkebun dalam katalog RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/category.html": {
+      "title": "Kategori Produk | RylVa Green",
+      "description": "Pilih kategori tanaman hias, buket bunga, pot dan vas, media tanam, serta perlengkapan berkebun RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/contact.html": {
+      "title": "Kontak | RylVa Green",
+      "description": "Hubungi RylVa Green untuk pertanyaan produk, bantuan pesanan, perawatan tanaman, dan rencana kerja sama.",
+      "indexable": true
+    },
+    "/pages/public/error-403.html": {
+      "title": "403 — Akses tidak diizinkan | RylVa Green",
+      "description": "Anda tidak memiliki izin untuk membuka halaman ini. Kembali ke Beranda atau hubungi kami jika Anda memerlukan bantuan.",
+      "indexable": false
+    },
+    "/pages/public/error-404.html": {
+      "title": "404 — Halaman tidak ditemukan | RylVa Green",
+      "description": "Halaman yang Anda cari mungkin sudah dipindahkan atau alamatnya tidak tepat. Temukan pilihan Anda kembali melalui Katalog.",
+      "indexable": false
+    },
+    "/pages/public/error-500.html": {
+      "title": "500 — Terjadi gangguan sementara | RylVa Green",
+      "description": "Halaman belum dapat ditampilkan. Anda dapat mencoba membuka Beranda atau menghubungi kami jika kendala berlanjut.",
+      "indexable": false
+    },
+    "/pages/public/faq.html": {
+      "title": "Pusat Bantuan | RylVa Green",
+      "description": "Temukan jawaban seputar akun, pemesanan, pembayaran, pengiriman, dan perawatan tanaman di Pusat Bantuan RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/florist-partners.html": {
+      "title": "Mitra Florist | RylVa Green",
+      "description": "Informasi untuk membahas rencana kerja sama florist dan menghubungi RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/home.html": {
+      "title": "RylVa Green | Tanaman Hias dan Kebutuhan Botani",
+      "description": "Jelajahi koleksi tanaman hias, buket bunga, dan perlengkapan berkebun RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/how-to-order.html": {
+      "title": "Cara Memesan | RylVa Green",
+      "description": "Panduan memilih produk, memeriksa keranjang, masuk akun, mengatur pengiriman, membayar, dan memantau pesanan RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/maintenance.html": {
+      "title": "503 — Kami sedang merawat situs | RylVa Green",
+      "description": "Situs sedang dalam pemeliharaan. Silakan periksa kembali nanti. Untuk pertanyaan mengenai pesanan, Anda tetap dapat menghubungi kami.",
+      "indexable": false
+    },
+    "/pages/public/new-collection.html": {
+      "title": "Koleksi Baru | RylVa Green",
+      "description": "Jelajahi pilihan dalam koleksi baru dan temukan tanaman untuk melengkapi ruang Anda.",
+      "indexable": true
+    },
+    "/pages/public/privacy-policy.html": {
+      "title": "Kebijakan Privasi | RylVa Green",
+      "description": "Pelajari cara RylVa Green mengelola dan melindungi data pribadi, penggunaan informasi, serta hak privasi Anda.",
+      "indexable": true
+    },
+    "/pages/public/product-detail.html": {
+      "title": "Detail Produk | RylVa Green",
+      "description": "Lihat rincian produk, pilihan ukuran dan pot, serta informasi perawatan RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/shipping-information.html": {
+      "title": "Informasi Pengiriman | RylVa Green",
+      "description": "Panduan layanan, ongkir, jadwal, pelacakan, dan penanganan kendala pengiriman pesanan RylVa Green.",
+      "indexable": true
+    },
+    "/pages/public/special-offers.html": {
+      "title": "Promo Spesial | RylVa Green",
+      "description": "Jelajahi produk dengan potongan harga dan periksa rinciannya sebelum memilih.",
+      "indexable": true
+    },
+    "/pages/public/terms-conditions.html": {
+      "title": "Syarat dan Ketentuan | RylVa Green",
+      "description": "Ketentuan penggunaan akun, produk, pemesanan, pembayaran, pengiriman, refund, dan privasi saat berbelanja di RylVa Green.",
+      "indexable": true
+    },
+    "/pages/staff/admin-dashboard.html": {
+      "title": "Dashboard Admin | RylVa Green",
+      "description": "Dashboard operasional RylVa Green untuk memantau antrean pesanan, pengiriman, pembayaran, dan stok toko.",
+      "indexable": false
+    },
+    "/pages/staff/bouquet-production.html": {
+      "title": "Buket & Produksi | RylVa Green",
+      "description": "Kelola konfigurasi buket, kebutuhan bahan, dan pekerjaan produksi RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/categories-attributes.html": {
+      "title": "Kategori & Atribut | RylVa Green",
+      "description": "Kelola kategori, atribut, dan pilihan katalog RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/closure-calendar.html": {
+      "title": "Kalender Tutup | RylVa Green",
+      "description": "Kelola tanggal tutup dan periksa pesanan yang terdampak di RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/customers.html": {
+      "title": "Pelanggan | RylVa Green",
+      "description": "Periksa pelanggan, pesanan, alamat, dan tindak lanjut operasional RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/operational-report.html": {
+      "title": "Laporan Operasional | RylVa Green",
+      "description": "Pratinjau laporan operasional RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/orders-queue.html": {
+      "title": "Antrean Pesanan | RylVa Green",
+      "description": "Antrean pemenuhan pesanan RylVa Green berdasarkan jadwal kirim dan kasus yang perlu ditindaklanjuti.",
+      "indexable": false
+    },
+    "/pages/staff/production-materials.html": {
+      "title": "Bahan Produksi | RylVa Green",
+      "description": "Kelola bahan rangkai, batch, alokasi, dan pemakaian produksi RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/products.html": {
+      "title": "Produk & Varian | RylVa Green",
+      "description": "Kelola katalog, varian, harga, dan stok barang dagangan RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/staff-help.html": {
+      "title": "Pusat Bantuan | RylVa Green",
+      "description": "Temukan panduan operasional untuk staf RylVa Green.",
+      "indexable": false
+    },
+    "/pages/staff/staff-notifications.html": {
+      "title": "Pusat Notifikasi | RylVa Green",
+      "description": "Baca pemberitahuan staf dan buka pekerjaan yang memerlukan perhatian.",
+      "indexable": false
+    },
+    "/pages/staff/staff-profile.html": {
+      "title": "Profil & Keamanan | RylVa Green",
+      "description": "Kelola profil, keamanan dan sesi akun staf Anda.",
+      "indexable": false
+    },
+    "/pages/staff/staff-status.html": {
+      "title": "Kondisi Sistem | RylVa Green",
+      "description": "Pahami kondisi halaman dan pilih langkah pemulihan.",
+      "indexable": false
+    },
+    "/pages/superadmin/audit-log.html": {
+      "title": "Audit Log | RylVa Green",
+      "description": "Telusuri aktivitas dan perubahan operasional RylVa Green sesuai kewenangan staf.",
+      "indexable": false
+    },
+    "/pages/superadmin/financial-report.html": {
+      "title": "Laporan Keuangan | RylVa Green",
+      "description": "Halaman Laporan Keuangan | RylVa Green.",
+      "indexable": false
+    },
+    "/pages/superadmin/payment-reconciliation.html": {
+      "title": "Rekonsiliasi Pembayaran | RylVa Green",
+      "description": "Rekonsiliasi Pembayaran untuk SuperAdmin RylVa Green.",
+      "indexable": false
+    },
+    "/pages/superadmin/sensitive-approvals.html": {
+      "title": "Persetujuan Sensitif | RylVa Green",
+      "description": "Persetujuan Sensitif untuk SuperAdmin RylVa Green.",
+      "indexable": false
+    },
+    "/pages/superadmin/staff-accounts.html": {
+      "title": "Akun Staf | RylVa Green",
+      "description": "Kelola akun Admin dan kesiapan akses staf RylVa Green.",
+      "indexable": false
+    },
+    "/pages/superadmin/system-parameters.html": {
+      "title": "Pengaturan Sistem | RylVa Green",
+      "description": "Kelola kebijakan operasional RylVa Green dengan tinjauan perubahan dan riwayat parameter.",
+      "indexable": false
+    }
+  },
+  "variants": {
+    "/pages/public/category.html": {
+      "parameter": "category",
+      "directory": true,
+      "directoryName": "Kategori Produk",
+      "missingTitle": "Kategori tidak ditemukan",
+      "items": {
+        "plants": {
+          "title": "Tanaman Hias | RylVa Green",
+          "description": "Jelajahi pilihan tanaman hias dan periksa informasi produk sebelum memilih untuk rumah atau taman Anda."
+        },
+        "bouquet": {
+          "title": "Buket Bunga | RylVa Green",
+          "description": "Temukan pilihan buket bunga dan periksa rincian rangkaian serta ketersediaannya."
+        },
+        "custom": {
+          "title": "Buket Kustom | RylVa Green",
+          "description": "Jelajahi pilihan buket kustom atau buka peracik untuk menyusun rangkaian Anda."
+        },
+        "pots": {
+          "title": "Pot & Vas | RylVa Green",
+          "description": "Jelajahi pot dan vas, lalu sesuaikan pilihan dengan ukuran serta kebutuhan Anda."
+        },
+        "media": {
+          "title": "Media Tanam & Pupuk | RylVa Green",
+          "description": "Temukan media tanam dan pupuk. Periksa jenis, satuan, serta petunjuk penggunaan pada rincian produk."
+        },
+        "tools": {
+          "title": "Alat Berkebun | RylVa Green",
+          "description": "Jelajahi alat berkebun dan periksa fungsi serta rincian produk sebelum memilih."
+        },
+        "seeds": {
+          "title": "Benih & Bibit | RylVa Green",
+          "description": "Temukan pilihan benih dan bibit untuk kebutuhan menanam Anda."
+        },
+        "accessories": {
+          "title": "Aksesori Berkebun | RylVa Green",
+          "description": "Jelajahi aksesori pelengkap untuk tanaman dan kegiatan berkebun Anda."
+        },
+        "terrarium": {
+          "title": "Terrarium & Moss | RylVa Green",
+          "description": "Jelajahi pilihan terrarium dan moss, lalu periksa isi serta informasi produknya."
+        }
+      }
+    },
+    "/pages/public/product-detail.html": {
+      "parameter": "product",
+      "default": "monstera",
+      "directoryName": "Katalog",
+      "missingTitle": "Produk tidak ditemukan",
+      "items": {
+        "peace-lily": {
+          "title": "Peace Lily | RylVa Green",
+          "description": "Tanaman berbunga putih dalam pot untuk melengkapi koleksi Anda."
+        },
+        "monstera": {
+          "title": "Monstera | RylVa Green",
+          "description": "Daun berlekuk khas dengan pilihan ukuran dan pot."
+        },
+        "calathea": {
+          "title": "Calathea | RylVa Green",
+          "description": "Koleksi tanaman berdaun lebar dengan pola yang khas."
+        },
+        "sirih-gading": {
+          "title": "Sirih Gading | RylVa Green",
+          "description": "Pilihan tanaman rambat untuk koleksi hijau di rumah."
+        },
+        "snake-plant": {
+          "title": "Lidah Mertua | RylVa Green",
+          "description": "Daun tegak dengan bentuk ramping untuk sudut ruangan."
+        },
+        "aglaonema": {
+          "title": "Aglaonema Red | RylVa Green",
+          "description": "Corak daun merah muda untuk variasi koleksi tanaman."
+        },
+        "dracaena": {
+          "title": "Dracaena sanderiana | RylVa Green",
+          "description": "Tanaman berbatang ramping dalam pot kecil."
+        },
+        "petunia": {
+          "title": "Petunia | RylVa Green",
+          "description": "Koleksi tanaman berbunga untuk memberi warna pada taman."
+        }
+      }
+    },
+    "/pages/public/care-guide-detail.html": {
+      "parameter": "guide",
+      "type": "article",
+      "directoryName": "Panduan Perawatan",
+      "missingTitle": "Panduan tidak ditemukan",
+      "items": {
+        "monstera": {
+          "title": "Perawatan Monstera | RylVa Green",
+          "description": "Kenali kebutuhan cahaya, kondisi media sebelum disiram, dan penyangga untuk batang yang merambat."
+        },
+        "peace-lily": {
+          "title": "Perawatan Peace Lily | RylVa Green",
+          "description": "Temukan posisi teduh dan pahami perbedaan media lembap dengan media yang terlalu basah."
+        },
+        "snake-plant": {
+          "title": "Perawatan Lidah Mertua | RylVa Green",
+          "description": "Utamakan drainase dan periksa kekeringan media agar penyiraman tidak berlebihan."
+        },
+        "aglaonema": {
+          "title": "Perawatan Aglaonema | RylVa Green",
+          "description": "Periksa permukaan media, sesuaikan cahaya ruangan, dan amati kondisi daun secara rutin."
+        },
+        "dracaena": {
+          "title": "Perawatan Dracaena sanderiana | RylVa Green",
+          "description": "Bedakan perawatan tanaman di media pot dan di air, serta pilih cahaya tidak langsung."
+        },
+        "petunia": {
+          "title": "Perawatan Petunia | RylVa Green",
+          "description": "Pelajari posisi bercahaya, media dengan drainase baik, dan penanganan bunga yang telah layu."
+        }
+      }
+    }
+  }
+}

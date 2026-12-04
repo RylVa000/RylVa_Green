@@ -128,14 +128,13 @@ window.RylvaCustomerAuthMotion = (() =>
   function photograph(view)
   {
     const login = view === "login";
-    const image = login ? "login-garden.png" : "register-garden.png";
-    const dimensions = login ? 'width="1185" height="896"' : 'width="736" height="1308"';
-    const desktopCrop = login ? "620 113 477 712" : "0 0 736 1308";
-    const mobileCrop = login ? "755 125 330 680" : "0 120 736 850";
+    const image = login ? "login-garden-hd-v2.png" : "register-garden-hd-v2.png";
+    const dimensions = login ? 'width="1024" height="1536"' : 'width="941" height="1672"';
+    const crop = login ? "0 0 1024 1536" : "0 0 941 1672";
     return ["desktop", "mobile"].map((size) => `
       <svg
         class="auth-photo-source auth-photo-source-${size}"
-        viewBox="${size === "desktop" ? desktopCrop : mobileCrop}"
+        viewBox="${crop}"
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
         focusable="false">

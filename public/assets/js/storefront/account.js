@@ -7,7 +7,23 @@
   const dialog = document.getElementById("account-dialog");
   const dialogTitle = document.getElementById("account-dialog-title");
   const content = document.getElementById("account-dialog-content");
-  const adapter = window.RylvaAccountAdapter || window.RylvaAccountPreview.createAdapter();
+  const backendEnabled = document.documentElement.dataset.backendEnabled === "true";
+  const backendMissing = backendEnabled && !window.RylvaAccountAdapter;
+  const unavailableBackend =
+  {
+    isPreview: false,
+    async getSnapshot()
+    {
+      throw Object.assign(new Error("Muat ulang halaman untuk menghubungkan layanan akun."), { code: "service" });
+    }
+  };
+  const adapter = backendEnabled ? (window.RylvaAccountAdapter || unavailableBackend)
+    : window.RylvaAccountPreview.createAdapter();
+  if (backendEnabled)
+  {
+    document.getElementById("storefront-preview-note")?.setAttribute("hidden", "");
+  }
+  const isPreview = adapter.isPreview !== false;
   const validation = window.RylvaAccountValidation;
   const parameters = new URLSearchParams(location.search);
   const panels = { profile: "Profil", addresses: "Daftar Alamat", security: "Keamanan", privacy: "Privasi & Akun" };
@@ -44,6 +60,7 @@
   let panel = Object.hasOwn(panels, parameters.get("section")) ? parameters.get("section") : "profile";
   let snapshot = null;
   let reading = false;
+  let backgroundReading = false;
   let busy = false;
   let stale = false;
   let uncertain = false;
@@ -193,22 +210,13 @@
       ? destination : "/pages/customer/my-orders.html";
   }
 
-  function identityRows()
+  function identityRow(label, value, action = null, verified = false)
   {
-    const rows = [
-      ["Nama", snapshot.name, "profile", "Ubah nama"],
-      ["Email", snapshot.email, "email", "Ubah email"],
-      ["Nomor HP", snapshot.phone || "Belum ditambahkan", "profile", "Ubah nomor HP"]
-    ];
-    return rows.map(([label, value, action, aria], index) =>
-    {
-      return `${index === 1 ? "</dl>\n<h3>Kontak Akun</h3>\n<dl>" : ""}
-        <div class="account-data-row">
-          <dt>${label}</dt>
-          <dd>${escapeHtml(value)}${index === 1 && snapshot.emailVerified ? `<br>${badge("Terverifikasi")}` : ""}</dd>
-          ${button(action, "Ubah", { disabled: !allowed(action), aria })}
-        </div>`;
-    }).join("\n");
+    return `<div class="account-data-row">
+      <dt>${label}</dt>
+      <dd>${escapeHtml(value)}${verified ? `<br>${badge("Terverifikasi")}` : ""}</dd>
+      ${action ? button(action, "Ubah email", { disabled: !allowed(action) }) : ""}
+    </div>`;
   }
 
   function pendingEmailNotice()
@@ -219,30 +227,41 @@
       return "";
     }
     const masked = pending.email.replace(/^(.{1,2})[^@]*(@.*)$/, "$1•••$2");
-    return notice(pending.sent ? "Email baru menunggu verifikasi" : "Kode belum berhasil dikirim",
+    const available = pending.verificationAvailable ?? pending.sent;
+    return notice(pending.deliveryStatus === "retrying" ? "Pengiriman kode tertunda"
+      : available ? "Email baru menunggu verifikasi" : "Kode belum berhasil dikirim",
       "Tujuan: " + masked + ". Email akun saat ini tetap digunakan sampai verifikasi berhasil.",
-      button("verifyEmail", pending.sent ? "Masukkan Kode" : "Kirim Ulang Kode", { disabled: !allowed("email") })
+      button("verifyEmail", available ? "Masukkan Kode" : "Kirim Ulang Kode", { disabled: !allowed("email") })
         + button("email", "Ubah Email Tujuan", { disabled: !allowed("email") }));
   }
 
   function profilePanel()
   {
     return `${pendingEmailNotice()}
-      <h2 tabindex="-1" id="account-panel-title">Profil Saya</h2>
+      <div class="account-panel-heading">
+        <h2 tabindex="-1" id="account-panel-title">Profil Saya</h2>
+        ${button("profile", "Edit profil", { primary: true, disabled: !allowed("profile") })}
+      </div>
       <div class="account-profile-grid">
         <div class="account-identity">
           <div class="account-initials" aria-hidden="true">${initials()}</div>
           <strong>Akun Pelanggan</strong>
           <p class="account-muted">${escapeHtml(method())}</p>
-          ${button("security", "Atur Keamanan")}
         </div>
         <div class="account-data">
           <h3>Informasi Pribadi</h3>
-          <dl>${identityRows()}</dl>
+          <dl>${identityRow("Nama", snapshot.name)}</dl>
+          <h3>Kontak Akun</h3>
+          <dl>
+            ${identityRow("Email", snapshot.email, "email", snapshot.emailVerified)}
+            ${identityRow("Nomor HP", snapshot.phone || "Belum ditambahkan")}
+          </dl>
           <p class="account-muted">Nomor akun dapat berbeda dari nomor penerima pada alamat pengiriman.</p>
         </div>
       </div>
-      ${!snapshot.capabilities.email ? notice("Perubahan email belum tersedia", "Metode masuk akun ini memerlukan alur verifikasi tambahan. Email tidak diubah melalui formulir biasa.") : ""}`;
+      ${!snapshot.capabilities.email ? notice("Perubahan email belum tersedia", isPreview
+        ? "Metode masuk akun ini memerlukan alur verifikasi tambahan. Email tidak diubah melalui formulir biasa."
+        : "Alamat email akun Anda tetap digunakan. Silakan periksa kembali nanti untuk mengubahnya.") : ""}`;
   }
 
   function addressCards()
@@ -289,7 +308,8 @@
     if (!snapshot.addressesAvailable)
     {
       return `<h2 tabindex="-1" id="account-panel-title">Daftar Alamat</h2>
-        ${notice("Alamat belum dapat dimuat", "Informasi profil tetap tersedia. Coba muat lagi bagian alamat.", button("refresh", "Coba Lagi"))}`;
+        ${isPreview ? notice("Alamat belum dapat dimuat", "Informasi profil tetap tersedia. Coba muat lagi bagian alamat.", button("refresh", "Coba Lagi"))
+          : notice("Pengelolaan alamat belum tersedia", "Profil dan keamanan akun tetap dapat digunakan. Silakan periksa kembali nanti.")}`;
     }
     const atLimit = snapshot.addresses.length >= snapshot.limits.addresses;
     return `<div class="account-panel-heading">
@@ -320,6 +340,8 @@
             <h3>Metode Masuk</h3>
             <p>${escapeHtml(method())}</p>
             <p class="account-muted">${snapshot.googleLinked ? "Akun Google sudah tertaut." : "Akun ini menggunakan email dan kata sandi."}</p>
+            ${isPreview && !snapshot.googleLinked && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+              ? '<a class="text-button" href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=local">Pratinjau Penautan Google</a>' : ""}
           </section>
           <section class="account-section-block">
             <h3>Kata Sandi</h3>
@@ -332,7 +354,6 @@
         <section class="account-section-block account-login-activity" aria-labelledby="account-login-title">
           <div class="account-panel-heading">
             <h3 id="account-login-title">Aktivitas Login</h3>
-            ${button("refresh", "Perbarui Aktivitas", { disabled: reading || busy })}
           </div>
           <p class="account-muted">Jika ada perangkat yang tidak Anda kenali, akhiri sesinya lalu ubah kata sandi.</p>
           ${loginSessions()}
@@ -352,7 +373,7 @@
       ${sessions.map((session) => `<li class="account-session" data-session-id="${escapeHtml(session.id)}">
         ${icon(session.type === "phone" ? "phone" : "desktop")}
         <div>
-          <strong>${escapeHtml(session.device || "Perangkat tidak diketahui")}</strong>
+          <strong>${escapeHtml(deviceLabel(session))}</strong>
           <p class="account-muted">${escapeHtml(session.ip || "IP belum tersedia")}</p>
           ${session.current ? '<span class="account-session-current">Perangkat Ini · Sedang Aktif</span>'
             : `<p class="account-muted">Aktif ${Number.isFinite(Date.parse(session.lastActiveAt)) ? formatter.format(new Date(session.lastActiveAt)) + " WIB" : "pada waktu yang belum tersedia"}</p>`}
@@ -370,9 +391,16 @@
         <h3>Penghapusan Akun</h3>
         <p class="account-muted">Anda dapat mengajukan penghapusan akun. Anonimisasi diproses setelah tidak ada pesanan aktif atau refund yang berjalan. Riwayat transaksi yang wajib disimpan tetap dipertahankan.</p>
         ${snapshot.deletion ? notice("Permintaan sudah tercatat", snapshot.hasActiveTransactions ? "Menunggu penyelesaian pesanan aktif atau refund. Akun belum dianonimkan." : "Menunggu pemrosesan. Akun belum dianonimkan.", button("refresh", "Periksa Status")) : ""}
+        ${snapshot.deletion ? `<ol class="account-process" aria-label="Tahap penghapusan akun">
+          <li>Permintaan tercatat</li>
+          <li ${snapshot.hasActiveTransactions ? 'aria-current="step"' : ""}>Penyelesaian pesanan dan refund</li>
+          <li ${!snapshot.hasActiveTransactions ? 'aria-current="step"' : ""}>Peninjauan dan anonimisasi sesuai kebijakan</li>
+        </ol>` : ""}
         ${snapshot.hasActiveTransactions ? `<p class="account-muted">Masih ada pesanan aktif atau refund yang berjalan.</p>
           <a class="text-button" href="${escapeHtml(ordersUrl())}">Lihat Pesanan Saya</a>` : ""}
-        ${!snapshot.capabilities.deletion ? notice("Verifikasi tambahan diperlukan", "Pengajuan untuk metode masuk akun ini belum tersedia. Akses akun tetap dapat digunakan sesuai izin.") : ""}
+        ${!snapshot.capabilities.deletion ? notice(isPreview ? "Verifikasi tambahan diperlukan" : "Pengajuan belum tersedia",
+          isPreview ? "Pengajuan untuk metode masuk akun ini belum tersedia. Akses akun tetap dapat digunakan sesuai izin."
+            : "Permintaan penghapusan akun belum tersedia. Akun Anda tetap dapat digunakan.") : ""}
         ${!snapshot.deletion ? `<div class="account-section-actions">${button("deletion", "Ajukan Penghapusan Akun", { disabled: !allowed("deletion") })}</div>` : ""}
       </section>
       <section class="account-section-block">
@@ -380,6 +408,22 @@
         <p class="account-muted">Akhiri sesi pada perangkat ini. Pastikan perubahan yang diperlukan sudah tersimpan.</p>
         <div class="account-section-actions">${button("logout", "Keluar dari Akun", { primary: true, disabled: reading || busy || stale })}</div>
       </section>`;
+  }
+
+  function deviceLabel(session)
+  {
+    const agent = session.device || "Perangkat tidak diketahui";
+    if (!agent.startsWith("Mozilla/"))
+    {
+      return agent;
+    }
+    const browsers = [[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\/|FxiOS\//, "Firefox"],
+      [/Chrome\/|CriOS\//, "Chrome"], [/Safari\//, "Safari"]];
+    const platforms = [[/Android/, "Android"], [/iPhone|iPad/, "iOS"], [/Windows/, "Windows"],
+      [/CrOS/, "ChromeOS"], [/Macintosh/, "macOS"], [/Linux/, "Linux"]];
+    const browser = browsers.find(([pattern]) => pattern.test(agent))?.[1] || "Browser";
+    const platform = platforms.find(([pattern]) => pattern.test(agent))?.[1];
+    return platform ? `${browser} di ${platform}` : browser;
   }
 
   function initials()
@@ -426,7 +470,6 @@
           ${stale ? notice("Data perlu diperbarui", "Tindakan belum tersedia sampai informasi akun terbaru dimuat.", button("refresh", "Muat Terbaru")) : ""}
           ${Object.values(snapshot.capabilities).every((value) => !value) ? notice("Akun hanya dapat dilihat", "Perubahan belum tersedia untuk kondisi akun ini.") : ""}
           ${panelContent}
-          <div class="account-section-actions">${button("refresh", "Perbarui Informasi", { disabled: reading || busy || now() < retryAt })}</div>
         </div>
       </section>
     </div>`;
@@ -443,6 +486,7 @@
 
   function emptyPage(title, description, code)
   {
+    failureCode = code;
     root.innerHTML = `<section class="account-workspace account-panel account-empty">
       <h2 tabindex="-1" id="account-panel-title">${escapeHtml(title)}</h2>
       <p>${escapeHtml(description)}</p>
@@ -454,13 +498,38 @@
     </section>`;
   }
 
-  async function load({ reconcile = false } = {})
+  function accountContents(account)
   {
+    const { serverNow, ...data } = account;
+    return JSON.stringify({ ...data, sessions: data.sessions?.map((session) =>
+    {
+      if (!session.current)
+      {
+        return session;
+      }
+      const { lastActiveAt, ...currentSession } = session;
+      return currentSession;
+    }) });
+  }
+
+  async function load({ reconcile = false, background = false } = {})
+  {
+    if (background && (isPreview || !snapshot || busy || reading || backgroundReading || uncertain || dialog.open
+      || document.hidden || !navigator.onLine || now() < retryAt
+      || performance.now() - receivedAt < 5000
+      || (root.contains(document.activeElement) && document.activeElement.matches("input, textarea, select, [contenteditable]"))))
+    {
+      return;
+    }
     controller?.abort();
     controller = new AbortController();
     const revision = ++requestRevision;
-    reading = true;
-    root.setAttribute("aria-busy", "true");
+    backgroundReading = background;
+    reading = !background;
+    if (!background)
+    {
+      root.setAttribute("aria-busy", "true");
+    }
     if (!snapshot)
     {
       root.innerHTML = `<div class="account-skeleton" aria-label="Memuat informasi akun">
@@ -470,7 +539,7 @@
         <p>Memuat informasi akun…</p>
       </div>`;
     }
-    else
+    else if (!background)
     {
       render();
     }
@@ -483,6 +552,10 @@
       controller.abort();
       reading = false;
       root.setAttribute("aria-busy", "false");
+      if (background && dialog.open)
+      {
+        return;
+      }
       if (!snapshot)
       {
         emptyPage("Data belum selesai dimuat", "Permintaan memerlukan waktu lebih lama. Coba muat ulang tanpa mengubah tujuan halaman.", "slow");
@@ -500,6 +573,10 @@
       {
         return;
       }
+      if (background && (busy || dialog.open))
+      {
+        return;
+      }
       if (!result.active)
       {
         throw Object.assign(new Error("session"), { code: "session" });
@@ -509,6 +586,7 @@
       {
         throw Object.assign(new Error("invalid"), { code: "invalid" });
       }
+      const unchanged = background && !stale && accountContents(result) === accountContents(snapshot);
       snapshot = result;
       failureCode = null;
       stale = Boolean(result.stale);
@@ -531,7 +609,10 @@
         }
         reconciliationCode = null;
       }
-      render();
+      if (!unchanged)
+      {
+        render();
+      }
       updateClocks();
     }
     catch (error)
@@ -568,6 +649,7 @@
       if (revision === requestRevision)
       {
         reading = false;
+        backgroundReading = false;
         root.setAttribute("aria-busy", "false");
       }
     }
@@ -650,6 +732,7 @@
       value="${type === "password" ? "" : escapeHtml(value)}" maxlength="${options.max || 100}"
       ${options.autocomplete ? `autocomplete="${options.autocomplete}"` : ""}
       ${options.inputmode ? `inputmode="${options.inputmode}"` : ""}
+      ${options.placeholder ? `placeholder="${escapeHtml(options.placeholder)}"` : ""}
       aria-describedby="account-${name}-help account-${name}-error">`;
     return `<div class="account-field">
       <label for="account-${name}">${label}</label>
@@ -665,7 +748,8 @@
   function reauthentication()
   {
     return snapshot.hasPassword ? field("currentPassword", "Kata Sandi Saat Ini", "",
-      { type: "password", max: 128, autocomplete: "current-password", help: "Pratinjau: gunakan isian contoh, bukan kata sandi akun asli." }) : "";
+      { type: "password", max: 128, autocomplete: "current-password",
+        help: isPreview ? "Pratinjau: gunakan isian contoh, bukan kata sandi akun asli." : "Diperlukan untuk memastikan perubahan dilakukan oleh Anda." }) : "";
   }
 
   function form(body, submitLabel = "Simpan Perubahan")
@@ -706,13 +790,24 @@
     else if (action === "email")
     {
       showDialog("Ubah Email", form(`<p class="account-muted">Email akun: ${escapeHtml(snapshot.email)}. Email ini tetap digunakan sampai email baru terverifikasi.</p>
-        ${field("email", "Email Baru", snapshot.pendingEmail?.email || "", { type: "email", max: 254, autocomplete: "email" })}
+        ${field("email", "Email Baru", snapshot.pendingEmail?.email || "", { type: "email", max: 254, autocomplete: "email", placeholder: "nama@contoh.com" })}
+        <p class="account-muted">Kode dikirim ke email baru. Setelah verifikasi berhasil, pemberitahuan keamanan dikirim ke email sebelumnya.</p>
         ${reauthentication()}`, "Lanjutkan Verifikasi"));
     }
     else if (action === "verifyEmail")
     {
       showDialog("Verifikasi Email Baru", form(`<p>Masukkan kode untuk email tujuan baru. Email akun belum berubah.</p>
-        ${field("code", "Kode Verifikasi", "", { max: 6, inputmode: "numeric", autocomplete: "one-time-code" })}
+        <dl class="account-change-summary">
+          <div>
+            <dt>Email saat ini</dt>
+            <dd>${escapeHtml(snapshot.email)}</dd>
+          </div>
+          <div>
+            <dt>Email baru</dt>
+            <dd>${escapeHtml(snapshot.pendingEmail?.email || "Belum tersedia")}</dd>
+          </div>
+        </dl>
+        ${field("code", "Kode Verifikasi", "", { max: 6, inputmode: "numeric", autocomplete: "one-time-code", placeholder: "6 digit kode dari email baru" })}
         <p id="account-code-status" class="account-muted"></p>
         ${button("resend", "Kirim Ulang Kode")}`, "Verifikasi Email"));
       updateClocks();
@@ -757,7 +852,21 @@
     }
     else if (action === "deletion")
     {
-      showDialog("Ajukan Penghapusan Akun", form(`<p>Permintaan ini bukan penghapusan langsung. Anonimisasi menunggu pesanan aktif dan refund selesai; data transaksi yang wajib disimpan tetap dipertahankan.</p>
+      showDialog("Ajukan Penghapusan Akun", form(`<p>Periksa dampak permintaan sebelum melanjutkan.</p>
+        <dl class="account-change-summary">
+          <div>
+            <dt>Pesanan dan refund</dt>
+            <dd>${snapshot.hasActiveTransactions ? "Masih berjalan; permintaan menunggu penyelesaiannya." : "Tidak ada transaksi aktif pada data yang tersedia."}</dd>
+          </div>
+          <div>
+            <dt>Data akun</dt>
+            <dd>Dianonimkan setelah syarat pemrosesan terpenuhi.</dd>
+          </div>
+          <div>
+            <dt>Riwayat transaksi</dt>
+            <dd>Data yang wajib disimpan tetap dipertahankan sesuai kebijakan privasi.</dd>
+          </div>
+        </dl>
         ${reauthentication()}`, "Ajukan Permintaan"));
     }
     else if (action === "logout")
@@ -778,7 +887,9 @@
     {
       modalAction = "help";
       showDialog(action === "recovery" ? "Tambahkan Kata Sandi" : "Panduan Akses", `<div class="account-dialog-body">
-        <p>${action === "recovery" ? "Akun Google-only dapat menambahkan kata sandi melalui pemulihan akun. Halaman pemulihan belum terhubung pada pratinjau ini; tidak ada email yang dikirim." : "Login, verifikasi dan pemulihan pelanggan belum terhubung pada pratinjau ini. Data akun sungguhan tidak diproses di halaman ini."}</p>
+        <p>${!isPreview ? "Akses ini belum tersedia. Masuk kembali dengan akun pelanggan atau hubungi bantuan jika kendala berlanjut."
+          : action === "recovery" ? "Akun Google-only dapat menambahkan kata sandi melalui pemulihan akun. Halaman pemulihan belum terhubung pada pratinjau ini; tidak ada email yang dikirim."
+            : "Login, verifikasi dan pemulihan pelanggan belum terhubung pada pratinjau ini. Data akun sungguhan tidak diproses di halaman ini."}</p>
         <div class="dialog-actions">${button("close", "Tutup", { primary: true })}</div>
       </div>`);
     }
@@ -1033,6 +1144,9 @@
       showErrors(errors, messages.validation);
       return;
     }
+    controller?.abort();
+    requestRevision++;
+    backgroundReading = false;
     busy = true;
     content.querySelectorAll("button, input, textarea").forEach((element) =>
     {
@@ -1052,7 +1166,8 @@
         snapshot = null;
         clearPrivateContext();
         closeDialog(true);
-        emptyPage("Anda Sudah Keluar", "Sesi contoh pada perangkat ini telah diakhiri.", "session");
+        emptyPage("Anda Sudah Keluar", isPreview ? "Sesi contoh pada perangkat ini telah diakhiri."
+          : "Sesi pada perangkat ini telah diakhiri.", "session");
         feedback.textContent = "";
         return;
       }
@@ -1069,7 +1184,8 @@
       }
       else if (action === "resend")
       {
-        showErrors({}, "Kode baru pada data contoh siap diperiksa. Kode sebelumnya tidak berlaku.");
+        showErrors({}, isPreview ? "Kode baru pada data contoh siap diperiksa. Kode sebelumnya tidak berlaku."
+          : "Permintaan kode baru diterima. Periksa email baru Anda; kode sebelumnya tidak berlaku.");
         updateClocks();
       }
       else
@@ -1077,7 +1193,14 @@
         closeDialog(true);
         render();
         const labels = { profile: "Profil berhasil diperbarui.", address: "Alamat berhasil disimpan.", primary: "Alamat utama berhasil diperbarui.", removeAddress: "Alamat berhasil dihapus. Alamat pesanan lama tetap tersimpan.", verifyEmail: "Email baru berhasil diverifikasi.", password: "Kata sandi pada data contoh diperbarui. Tidak ada kredensial sungguhan yang diubah.", deletion: "Permintaan penghapusan akun telah tercatat. Akun belum dianonimkan." };
-        feedback.textContent = action === "revokeSession" ? "Sesi perangkat pada data contoh telah diakhiri. Perangkat ini tetap masuk." : labels[action] || "Perubahan tersimpan.";
+        if (!isPreview)
+        {
+          labels.password = "Kata sandi berhasil diperbarui. Sesi perangkat lain telah diakhiri; pemberitahuan keamanan akan dikirim.";
+        }
+        feedback.textContent = action === "revokeSession"
+          ? (isPreview ? "Sesi perangkat pada data contoh telah diakhiri. Perangkat ini tetap masuk."
+            : "Sesi perangkat telah diakhiri. Perangkat ini tetap masuk.")
+          : labels[action] || "Perubahan tersimpan.";
       }
       if (result.notificationPending)
       {
@@ -1158,7 +1281,7 @@
       const submitButton = document.getElementById("account-submit");
       if (submitButton)
       {
-        submitButton.disabled ||= !pending.sent || pending.failures >= 5 || now() >= pending.expiresAt;
+        submitButton.disabled ||= !(pending.verificationAvailable ?? pending.sent) || pending.failures >= 5 || now() >= pending.expiresAt;
       }
     }
     if (retryAt && now() >= retryAt)
@@ -1209,6 +1332,7 @@
       render();
       document.getElementById("account-panel-title")?.focus({ preventScroll: true });
       root.querySelector('[aria-current="page"][data-account-panel]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      load({ background: true });
     };
     if (isDirty())
     {
@@ -1239,6 +1363,11 @@
     }
     const action = actionButton.dataset.accountAction;
     const id = actionButton.dataset.id;
+    if (backendMissing && action === "refresh")
+    {
+      location.reload();
+      return;
+    }
     if (action === "close")
     {
       closeDialog();
@@ -1494,10 +1623,28 @@
   {
     if (!document.hidden && snapshot && !dialog.open && !busy)
     {
-      load();
+      load({ background: true });
     }
   });
-  setInterval(updateClocks, 1000);
-  window.RylvaAccountPreviewControl = { reset: () => adapter.reset() };
+  let clock = setInterval(updateClocks, 1000);
+  let automaticRefresh = setInterval(() => load({ background: true }), 60000);
+  window.addEventListener("pagehide", () =>
+  {
+    controller?.abort();
+    clearInterval(clock);
+    clearInterval(automaticRefresh);
+  });
+  window.addEventListener("pageshow", (event) =>
+  {
+    if (event.persisted)
+    {
+      clock = setInterval(updateClocks, 1000);
+      automaticRefresh = setInterval(() => load({ background: true }), 60000);
+    }
+  });
+  if (isPreview)
+  {
+    window.RylvaAccountPreviewControl = { reset: () => adapter.reset() };
+  }
   load();
 })();

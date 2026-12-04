@@ -1,5 +1,28 @@
 # Cakupan prototipe Produk & Varian
 
+**Delta 30 November 2026:** mode aplikasi aktif sekarang memakai backend
+PHP/database untuk CRUD produk/varian, relasi kategori/atribut, harga/diskon,
+foto server, konflik, referensi dan audit atomik. Stok tampil readonly dari
+layanan buku besar. [Cakupan backend dan bukti tes](products-backend-m2-2026-11-30.md)
+menjadi acuan perilaku aktif; uraian di bawah adalah riwayat **prototipe**.
+Mutasi stok/persetujuan, BOM serta preview katalog publik tetap belum menjadi
+alur backend lengkap. Loader memilih mode; fixture tidak dicampur dengan DB.
+Logo resmi, ikon tujuan berbeda dan Reset filter sejajar telah diterapkan.
+
+Pembaruan 23 November 2026: detail/editor dapat membuka pratinjau storefront lokal
+dari snapshot produk yang sama, termasuk harga SKU dan stok bebas lokasi. Draf
+tidak disimpan, tab editor tetap terbuka, produk nonaktif tetap ditandai dan aksi
+pembelian pratinjau dinonaktifkan. Petunjuk perawatan yang belum diisi ditampilkan
+sebagai data belum tersedia, bukan instruksi placeholder. Lihat
+[review empat alur](access-catalog-flows.md). Catatan berikut tetap menjelaskan
+fondasi prototipe dan batas integrasinya.
+
+Editor juga menolak simpan saat sumber produk berubah sejak editor dibuka,
+termasuk perubahan saat proses simpan. Nilai terbaru dan isian yang belum
+disimpan dapat ditinjau; pemuatan ulang memerlukan konfirmasi. Gunakan
+`product=ficus&mode=edit&state=conflict` pada server lokal untuk simulasi.
+Produksi tetap memerlukan pemeriksaan versi dan transaksi atomik pada server.
+
 Target: `public/pages/staff/products.html`. Acuan: `docs/specifications/spesifikasi-proyek-v2.6.md` bagian 12.2 dan 27.2–27.6. Halaman memakai HTML, CSS, dan Vanilla JavaScript tanpa framework; seluruh aksi adalah simulasi lokal.
 
 | Area | Perilaku yang tersedia | Kebutuhan integrasi produksi |

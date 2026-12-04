@@ -1,0 +1,10 @@
+{
+  "sourceAssets": [
+    "public/assets/images/storefront/logo-navbar.svg",
+    "public/assets/images/homepage/hero-monstera.webp"
+  ],
+  "method": "Browser render of native brand layout; original assets unchanged",
+  "width": 1200,
+  "height": 630,
+  "sha256": "4f5f85c08e42a6f2a2ee5b3aec2b6c692bec2e3f79b1c69f4caa995ed2356944"
+}

@@ -1,0 +1,19 @@
+# Untuk vhost HTTPS rylvagreen.biz.id yang SUDAH ADA.
+# Ubah blok location / yang ada; jangan membuat blok duplikat.
+# Pertahankan root domain, TLS/ACME dan handler PHP-FPM yang sekarang.
+location /
+{
+  try_files $uri $uri/ /index.php?$query_string;
+}
+
+# HANYA jika ada handler regex .html tersendiri yang langsung memberi 404:
+# sesuaikan/ganti handler tersebut, jangan menambahkan handler duplikat.
+# Jika tidak ada, fallback location / di atas sudah mencakup halaman .html.
+location ~* \.html$
+{
+  try_files $uri /index.php?$query_string;
+}
+
+# Jalankan nginx -t setelah menggabungkan aturan, reload hanya jika lulus.
+# URL /pages/public/home.html harus mencapai aplikasi; staging tetap dapat
+# meminta autentikasi peninjau. Respons 401 dari aplikasi bukan 404 Nginx.

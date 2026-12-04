@@ -1,4 +1,13 @@
 /config/.env
+/config/.env.testing
+/config/.env.staging
+/config/.env.audit-verifier
+/config/deployment.local.json
+/config/staging-review.local.json
+/config/backend.local.json
+/config/integrations.local.json
+/config/staff-bootstrap.local.json
+/config/audit-privileges.local.json
 /vendor/
 /storage/uploads/*
 !/storage/uploads/**/.gitkeep
@@ -6,6 +15,7 @@
 /storage/cache/*
 /storage/backups/*
 /storage/reports/*
+/storage/audit/
 !/storage/reports/.gitkeep
 /storage/logs/development/*
 !/storage/logs/development/.gitkeep
@@ -14,10 +24,15 @@ Thumbs.db
 
 # Cache dan bukti pengerjaan alat desain: tetap lokal
 /.hallmark/
+**/.hallmark/
 /.taste-skill/
 /.impeccable/*
 !/.impeccable/config.json
 !/.impeccable/design.json
+!/.impeccable/design-full.md
 
 # Dependensi JavaScript lokal di direktori alat
 **/node_modules/
+
+# Bundled design checker executable is a local tool cache; keep its launcher and checksums.
+/.agents/skills/impeccable/scripts/bin/

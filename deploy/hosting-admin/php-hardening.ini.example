@@ -1,0 +1,17 @@
+; Review for PHP-FPM's php.ini/pool and the separate CLI configuration.
+; Do not copy php_admin_value settings that prevent the application's session policy.
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+expose_php = Off
+date.timezone = UTC
+zend.exception_ignore_args = On
+allow_url_include = Off
+
+; Required: PHP 8.2+, pdo_mysql, mbstring, openssl, json.
+; Recommended when available: sodium, fileinfo.
+; SessionService controls distinct customer/staff cookies and SameSite policies.
+; Keep private logs outside document root; use the hosting's actual writable path.
+; Ensure open_basedir permits private release, runtime directories and required CA/tmp paths.
+; Do not disable TLS verification to make SMTP or provider connections work.
+; The application's .user.ini applies to CGI/FastCGI, not PHP CLI.

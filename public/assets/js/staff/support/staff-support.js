@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true" && document.body.dataset.staffPage === "profile")
+  {
+    return;
+  }
   const root = document.getElementById("support-root");
   const dialog = document.getElementById("support-dialog");
   const dialogBody = document.getElementById("support-dialog-body");

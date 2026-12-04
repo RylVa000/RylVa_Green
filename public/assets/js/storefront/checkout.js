@@ -30,6 +30,7 @@
   let originalDraft = "";
   let bypassLeave = false;
   let addressDialog;
+  let snapScript;
 
   function escapeHtml(value)
   {
@@ -40,7 +41,7 @@
   function money(value)
   {
     return Number.isSafeInteger(value) && value >= 0
-      ? "Rp " + new Intl.NumberFormat("id-ID").format(value) : "Belum dihitung";
+      ? window.RylvaStorefrontFormat.money(value) : "Belum dihitung";
   }
 
   function icon(name)
@@ -284,11 +285,11 @@
       return "";
     }
     const today = source.dateInWib();
-    const minimum = perishable() ? today : source.dateInWib(Date.now() + 86400000);
-    const maximum = source.dateInWib(Date.now() + 30 * 86400000);
+    const minimum = perishable() ? today : source.dateInWib(Date.now() + (context.schedule?.lead.durableDays ?? 1) * 86400000);
+    const maximum = source.dateInWib(Date.now() + (context.schedule?.days ?? 30) * 86400000);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(context.date) || context.date < minimum || context.date > maximum)
     {
-      return "Pilih tanggal yang memenuhi jadwal, paling jauh 30 hari ke depan.";
+      return `Pilih tanggal yang memenuhi jadwal, paling jauh ${context.schedule?.days ?? 30} hari ke depan.`;
     }
     if (["calendarClosed", "noSlots"].includes(repository.scenario) && !context.scheduleRecovered)
     {
@@ -296,7 +297,7 @@
         : "Slot pada tanggal ini penuh. Pilih tanggal lain.";
     }
     const startHour = { PAGI: "08", SIANG: "12", SORE: "16" }[context.slot];
-    if (perishable() && Date.parse(context.date + "T" + startHour + ":00:00+07:00") < Date.now() + 4 * 3600000)
+    if (!repository.live && perishable() && Date.parse(context.date + "T" + startHour + ":00:00+07:00") < Date.now() + 4 * 3600000)
     {
       return "Slot membutuhkan jeda minimal 4 jam. Pilih slot yang lebih akhir atau tanggal berikutnya.";
     }
@@ -309,7 +310,7 @@
       .reduce((sum, candidate) => sum + candidate.quantity, 0);
     const otherUnits = context.items.filter((candidate) => candidate.lineId !== item.lineId)
       .reduce((sum, candidate) => sum + candidate.quantity, 0);
-    return Math.max(0, Math.min(item.availableStock, 20 - siblings, 50 - otherUnits));
+    return Math.max(0, Math.min(item.availableStock, context.limits.perProduct - siblings, context.limits.total - otherUnits));
   }
 
   function problem()
@@ -369,9 +370,9 @@
     {
       return "Isi pesan kartu ucapan atau matikan opsi kartu.";
     }
-    if (context.gift.enabled && Array.from(context.gift.message).length > 200)
+    if (context.gift.enabled && Array.from(context.gift.message).length > context.limits.gift)
     {
-      return "Pesan kartu ucapan maksimal 200 karakter.";
+      return `Pesan kartu ucapan maksimal ${context.limits.gift} karakter.`;
     }
     return "";
   }
@@ -401,14 +402,17 @@
 
   function renderSchedule()
   {
-    const minimum = source.dateInWib(perishable() ? Date.now() : Date.now() + 86400000);
-    const maximum = source.dateInWib(Date.now() + 30 * 86400000);
+    const durableDays = context.schedule?.lead.durableDays ?? 1;
+    const perishableHours = context.schedule?.lead.perishableHours ?? 4;
+    const minimum = source.dateInWib(perishable() ? Date.now() : Date.now() + durableDays * 86400000);
+    const maximum = source.dateInWib(Date.now() + (context.schedule?.days ?? 30) * 86400000);
+    const slots = context.schedule?.slots ?? { PAGI: "08.00–12.00 WIB", SIANG: "12.00–16.00 WIB", SORE: "16.00–20.00 WIB" };
     const scheduleError = scheduleProblem();
     return `
       <section class="checkout-panel checkout-schedule" data-figma-node="395:158">
         ${panelHeading("Jadwal Pengiriman", "calendar")}
-        <p class="checkout-helper">${perishable() ? "Produk Mudah Layu memerlukan tanggal dan slot; minimal 4 jam sebelum slot dimulai."
-          : "Tanggal opsional untuk produk Tahan Lama. Pengiriman paling awal H+1."}</p>
+        <p class="checkout-helper">${perishable() ? `Produk Mudah Layu memerlukan tanggal dan slot, minimal ${perishableHours} jam sebelum slot dimulai.`
+          : `Tanggal opsional untuk produk Tahan Lama. Pengiriman paling awal H+${durableDays}.`}</p>
         <div class="checkout-form-grid">
           <div class="checkout-field">
             <label for="checkout-date">Tanggal pengiriman${perishable() ? "" : " (opsional)"}</label>
@@ -420,8 +424,8 @@
             <label for="checkout-slot">Slot pengiriman (WIB)</label>
             <select id="checkout-slot" aria-describedby="checkout-schedule-help">
               <option value="">Pilih slot pengiriman</option>
-              ${Object.entries({ PAGI: "08.00–12.00 WIB", SIANG: "12.00–16.00 WIB", SORE: "16.00–20.00 WIB" }).map(([value, label]) =>
-                `<option value="${value}" ${context.slot === value ? "selected" : ""}>${label}</option>`).join("")}
+              ${Object.entries(slots).map(([value, label]) =>
+                `<option value="${escapeHtml(value)}" ${context.slot === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
             </select>
           </div>` : '<p class="checkout-helper checkout-schedule-optional">Slot tidak diperlukan untuk produk ini.</p>'}
         </div>
@@ -503,9 +507,46 @@
       </section>`;
   }
 
+  function courierOptions(choices, fieldName)
+  {
+    return choices.map((choice) => `
+      <label>
+        <input type="radio" name="${fieldName}" value="${escapeHtml(choice.id)}"
+          ${fieldName === "shippingService" ? `id="checkout-courier-${escapeHtml(choice.id)}"` : ""}
+          ${context.serviceId === choice.id ? "checked" : ""}>
+        <span>
+          <strong>${escapeHtml(choice.name)}</strong>
+          ${choice.cod && repository.live ? '<small class="checkout-primary-tag">Bisa COD</small>' : ""}
+          <span class="checkout-helper">${escapeHtml(choice.eta || "Estimasi tiba belum tersedia")}</span>
+        </span>
+        <strong>${money(choice.price)}</strong>
+      </label>`).join("");
+  }
+
   function renderShipping()
   {
     const service = selectedService();
+    if (repository.live)
+    {
+      const choices = availableServices();
+      const visible = choices.slice(0, 4);
+      if (service && !visible.includes(service))
+      {
+        visible[visible.length - 1] = service;
+      }
+      return `
+        <section class="checkout-panel checkout-shipping" data-figma-node="401:246">
+          ${panelHeading("Metode Pengiriman", "truck", choices.length > visible.length ? button("couriers", "Lihat Semua Kurir") : "")}
+          ${choices.length && Number.isSafeInteger(quote?.packageWeightGrams)
+            ? '<p class="checkout-helper">Satu paket · ' + new Intl.NumberFormat("id-ID").format(quote.packageWeightGrams) + ' g total</p>' : ""}
+          ${visible.length ? `<fieldset class="checkout-options checkout-courier-options">
+            <legend class="visually-hidden">Pilih layanan pengiriman</legend>
+            ${courierOptions(visible, "shippingService")}
+          </fieldset>` : `<p id="checkout-shipping-message" class="checkout-helper" role="status">${pendingQuote
+            ? "Memuat pilihan kurir…" : context.addressId ? "Belum ada layanan tersedia untuk alamat, jadwal, dan isi pesanan ini."
+              : "Pilih alamat untuk melihat pilihan kurir."}</p>`}
+        </section>`;
+    }
     return `
       <section class="checkout-panel checkout-shipping" data-figma-node="401:246">
         ${panelHeading("Metode Pengiriman", "truck", button("couriers", "Lihat Semua Kurir"))}
@@ -515,7 +556,9 @@
             ${service.cod ? '<span class="checkout-primary-tag">Bisa COD</span>' : ""}
             <p class="checkout-helper">${escapeHtml(service.eta || "Estimasi tiba belum tersedia")}</p>
           </div><strong>${money(service.price)}</strong></div>
-        ` : `<p class="checkout-error">${repository.scenario === "mixed" ? "Tidak ada layanan yang cocok untuk seluruh produk. Pisahkan pilihan di Keranjang." : "Belum ada layanan tersedia untuk alamat dan isi pesanan ini."}</p>
+        ` : `<p class="checkout-error">
+          ${repository.scenario === "mixed" ? "Tidak ada layanan yang cocok untuk seluruh produk. Pisahkan pilihan di Keranjang."
+              : "Belum ada layanan tersedia untuk alamat dan isi pesanan ini."}</p>
           ${button("address", "Ganti Alamat")}`}
       </section>`;
   }
@@ -568,6 +611,13 @@
       <details class="checkout-policy-details"><summary>Risiko pengiriman dan kebijakan lengkap</summary>
         <p>Alamat salah atau penerima tidak tersedia pada produk Mudah Layu dapat memengaruhi refund atas biaya atau kerusakan yang wajar, setelah bukti upaya pengiriman dicatat.</p>
         <p>Kesalahan toko atau kurir tetap ditangani melalui investigasi dan penyelesaian yang proporsional. Refund tidak ditolak otomatis hanya karena jenis produk.</p>
+        <p>
+          Baca
+          <a class="checkout-policy-link" href="/pages/public/terms-conditions.html" target="_blank" rel="noopener">Syarat dan Ketentuan</a>
+          serta
+          <a class="checkout-policy-link" href="/pages/public/cancellation-refund.html" target="_blank" rel="noopener">Pembatalan &amp; Refund</a>
+          di tab baru agar rincian Checkout tetap tersedia.
+        </p>
       </details>`;
   }
 
@@ -583,7 +633,10 @@
         <div><dt>Ongkos kirim</dt><dd>${quote ? money(quote.shipping) : "Belum dihitung"}</dd></div>
         <div class="checkout-grand-total"><dt>Total pembayaran</dt><dd>${quote ? money(quote.total) : "Belum dihitung"}</dd></div>
       </dl>
-      <p class="checkout-quote-status" role="status">${pendingQuote ? "Menghitung ulang rincian…" : quote ? "Rincian contoh sudah diperbarui." : "Perbarui rincian sebelum membuat pesanan."}</p>
+      <p class="checkout-quote-status" role="status">${pendingQuote ? "Menghitung ulang rincian…"
+        : quote ? (repository.live ? quote.liveRates ? "Tarif pengiriman RajaOngkir." : "Ongkir simulasi untuk pengujian lokal."
+          : "Rincian contoh sudah diperbarui.")
+          : "Perbarui rincian sebelum membuat pesanan."}</p>
       ${!quote && !pendingQuote ? button("requote", "Perbarui Rincian") : ""}
       ${policyMarkup()}
       <label class="checkout-consent checkout-check">
@@ -663,6 +716,11 @@
     const previousApproval = approvedPurchaseFingerprint;
     const revision = ++quoteRevision;
     pendingQuote = true;
+    const shippingMessage = document.getElementById("checkout-shipping-message");
+    if (shippingMessage && context.addressId)
+    {
+      shippingMessage.textContent = "Memuat pilihan kurir…";
+    }
     consent = false;
     approvedPurchaseFingerprint = null;
     quote = null;
@@ -675,6 +733,19 @@
         return;
       }
       quote = next;
+      if (repository.live)
+      {
+        const latest = new Map(next.items.map((item) => [item.lineId, item]));
+        context.items.forEach((item) =>
+        {
+          const { price, basePrice, availableStock, available } = latest.get(item.lineId);
+          Object.assign(item, { price, basePrice, availableStock, available });
+        });
+        context.services = next.services;
+        repository.acceptQuote(next);
+        pendingQuote = false;
+        render();
+      }
       const sameAmounts = previousQuote?.subtotal === next.subtotal
         && previousQuote?.shipping === next.shipping && previousQuote?.total === next.total;
       if (preserveConsent && previousConsent && sameAmounts && previousApproval === JSON.stringify(context))
@@ -687,6 +758,10 @@
     {
       if (revision === quoteRevision)
       {
+        if (shippingMessage)
+        {
+          shippingMessage.textContent = "Pilihan kurir belum dapat dimuat. Perbarui rincian untuk mencoba lagi.";
+        }
         feedback(error.message, "warning", "requote");
       }
     }
@@ -770,6 +845,94 @@
     }
   }
 
+  function loadSnap(clientKey)
+  {
+    snapScript ||= new Promise((resolve, reject) =>
+    {
+      const script = document.createElement("script");
+      script.src = "https://app.sandbox.midtrans.com/snap/snap.js";
+      script.dataset.clientKey = clientKey;
+      script.onload = () => resolve(window.snap);
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    return snapScript;
+  }
+
+  async function showQrPayment(session, orderId, detailUrl)
+  {
+    const target = document.getElementById("checkout-snap");
+    const status = document.getElementById("checkout-snap-status");
+    const fallback = document.querySelector(".checkout-payment-fallback");
+    let checking = false;
+    const verify = async () =>
+    {
+      if (checking || !target.isConnected)
+      {
+        return;
+      }
+      checking = true;
+      status.textContent = "Memeriksa status pembayaran…";
+      try
+      {
+        const updated = await repository.payment(orderId, "refresh");
+        if (target.isConnected && (updated.orderStatus !== "Menunggu Pembayaran" || updated.paymentStatus !== "Menunggu"))
+        {
+          location.assign(detailUrl);
+          return;
+        }
+      }
+      catch
+      {
+        // A Snap callback is never treated as payment confirmation.
+      }
+      status.textContent = "Status pembayaran belum terkonfirmasi. Periksa kembali di Detail Pesanan.";
+      checking = false;
+    };
+    const unavailable = () =>
+    {
+      target.hidden = true;
+      status.textContent = "Kode QR belum dapat ditampilkan di sini. Buka halaman QRIS untuk melanjutkan pesanan yang sama.";
+      fallback.classList.replace("button-secondary", "button-primary");
+    };
+    try
+    {
+      const snap = await loadSnap(session.clientKey);
+      if (!target.isConnected)
+      {
+        return;
+      }
+      target.hidden = false;
+      status.textContent = "Pindai kode QRIS untuk menyelesaikan pembayaran.";
+      snap.embed(session.token,
+      {
+        embedId: target.id,
+        language: "id",
+        uiMode: "qr",
+        onSuccess: verify,
+        onPending: verify,
+        onError: unavailable,
+        onClose: unavailable
+      });
+      const revealQr = () =>
+      {
+        const heading = document.getElementById("checkout-qr-title");
+        if (heading && !target.hidden && target.getBoundingClientRect().top > innerHeight / 2)
+        {
+          const headerBottom = document.querySelector(".storefront-header")?.getBoundingClientRect().bottom ?? 0;
+          const top = window.scrollY + heading.getBoundingClientRect().top - Math.max(0, headerBottom) - 16;
+          window.scrollTo({ top, behavior: "instant" });
+        }
+      };
+      target.querySelector("iframe")?.addEventListener("load", () => requestAnimationFrame(revealQr), { once: true });
+      requestAnimationFrame(revealQr);
+    }
+    catch
+    {
+      unavailable();
+    }
+  }
+
   function renderResult()
   {
     quoteRevision++;
@@ -778,29 +941,52 @@
     feedback("", "success");
     const paymentUrl = "/pages/customer/payment.html?orderId=" + encodeURIComponent(order.orderId);
     const detailUrl = "/pages/customer/order-detail.html?orderId=" + encodeURIComponent(order.orderId);
+    const sandboxUrl = /^https:\/\/app\.sandbox\.midtrans\.com\/snap\/[^\s]+$/.test(order.paymentUrl || "") ? order.paymentUrl : null;
+    const paymentStatus = repository.live ? order.paymentStatus || "Menunggu" : "Menunggu";
+    const awaitingPayment = !order.isCod && paymentStatus === "Menunggu" && order.orderStatus === "Menunggu Pembayaran";
+    const canEmbed = awaitingPayment && sandboxUrl && order.snap?.token && order.snap?.clientKey;
     root.innerHTML = `
-      <section class="checkout-result">
-        <div class="checkout-result-icon">${icon("check")}</div>
-        <h2 tabindex="-1" id="checkout-result-title">Pesanan contoh berhasil dibuat</h2>
-        <p>${order.isCod ? "Pesanan siap diproses. Pembayaran dilakukan saat pesanan diterima." : "Lanjutkan ke instruksi pembayaran untuk menyelesaikan pesanan."}</p>
-        <p class="checkout-helper">Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata.</p>
+      <section class="checkout-result${canEmbed ? " checkout-result--qr" : ""}">
+        ${canEmbed ? "" : `<div class="checkout-result-icon">${icon("check")}</div>`}
+        <h2 tabindex="-1" id="checkout-result-title">${repository.live ? "Pesanan berhasil dibuat" : "Pesanan contoh berhasil dibuat"}</h2>
+        ${order.isCod ? "<p>Pesanan siap diproses. Pembayaran dilakukan saat pesanan diterima.</p>" : ""}
+        ${!repository.live && !order.isCod ? "<p>Lanjutkan ke instruksi pembayaran untuk menyelesaikan pesanan.</p>" : ""}
+        ${canEmbed ? `<section class="checkout-qr" aria-labelledby="checkout-qr-title">
+          <h3 id="checkout-qr-title" tabindex="-1">Bayar dengan QRIS</h3>
+          <p class="checkout-helper" id="checkout-snap-status" role="status">Memuat kode QRIS…</p>
+          <div id="checkout-snap" hidden></div>
+        </section>` : ""}
+        <p class="checkout-helper">${repository.live ? order.isCod
+          ? "Pesanan dan komit stok tercatat di database uji. Kurir dan COD memakai skenario lokal."
+          : `Pembayaran menggunakan Midtrans Sandbox. Ongkir ${order.liveRates ? "mengikuti tarif RajaOngkir" : "memakai tarif simulasi"}. Stok dicadangkan sampai pembayaran terkonfirmasi.`
+          : "Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata."}</p>
+        ${repository.live && awaitingPayment && !sandboxUrl ? '<p class="checkout-helper">Instruksi QRIS dapat disiapkan dari Detail Pesanan.</p>' : ""}
         <dl class="checkout-result-details">
-          <div><dt>Nomor pesanan contoh</dt><dd>${escapeHtml(order.orderNo)}</dd></div>
-          <div><dt>Status pesanan</dt><dd><span class="badge" data-status="${order.orderStatus}">${order.orderStatus}</span></dd></div>
-          <div><dt>Status pembayaran</dt><dd><span class="badge" data-status="Menunggu">Menunggu${order.isCod ? " — Bayar saat diterima" : ""}</span></dd></div>
+          <div><dt>${repository.live ? "Nomor pesanan" : "Nomor pesanan contoh"}</dt><dd>${escapeHtml(order.orderNo)}</dd></div>
+          <div><dt>Status pesanan</dt><dd><span class="badge" data-status="${escapeHtml(order.orderStatus)}">${escapeHtml(order.orderStatus)}</span></dd></div>
+          <div><dt>Status pembayaran</dt><dd><span class="badge" data-status="${escapeHtml(paymentStatus)}">${escapeHtml(paymentStatus)}${order.isCod && paymentStatus === "Menunggu" ? " — Bayar saat diterima" : ""}</span></dd></div>
           <div><dt>Total pembayaran</dt><dd><strong>${money(order.totalAmount)}</strong></dd></div>
         </dl>
         ${repository.scenario === "paymentInitError" ? '<p class="checkout-feedback">Pesanan contoh sudah dibuat, tetapi instruksi pembayaran belum tersedia. Buka Pembayaran untuk menyiapkan instruksi pada pesanan yang sama.</p>' : ""}
-        <div class="checkout-dialog-actions">
-          ${!order.isCod ? `<a class="button button-primary" href="${paymentUrl}">Lanjut ke Pembayaran</a>` : ""}
-          <a class="button ${order.isCod ? "button-primary" : "button-secondary"}" href="${detailUrl}">Detail Pesanan</a>
+        <div class="checkout-dialog-actions${repository.live ? " checkout-result-actions" : ""}">
+          ${!order.isCod && !repository.live ? `<a class="button button-primary" href="${paymentUrl}">Lanjut ke Pembayaran</a>` : ""}
+          ${awaitingPayment && sandboxUrl ? `<a class="button ${canEmbed ? "button-secondary" : "button-primary"} checkout-payment-fallback"
+            href="${escapeHtml(sandboxUrl)}" target="_blank" rel="noopener noreferrer">Buka Halaman QRIS</a>` : ""}
+          <a class="button ${order.isCod || (repository.live && !sandboxUrl) ? "button-primary" : "button-secondary"}" href="${detailUrl}">Detail Pesanan</a>
           <a class="button button-secondary" href="/pages/customer/my-orders.html">Pesanan Saya</a>
         </div>
       </section>`;
     root.setAttribute("aria-busy", "false");
+    announce(repository.live ? "Pesanan tersimpan. Status pembayaran " + paymentStatus + "." : "Pesanan contoh dibuat. Status pembayaran masih menunggu.");
+    if (canEmbed)
+    {
+      const qrTitle = document.getElementById("checkout-qr-title");
+      qrTitle.focus({ preventScroll: true });
+      showQrPayment(order.snap, order.orderId, detailUrl);
+      return;
+    }
     window.scrollTo(0, 0);
     document.getElementById("checkout-result-title").focus({ preventScroll: true });
-    announce("Pesanan contoh dibuat. Status pembayaran masih menunggu.");
   }
 
   async function inspect()
@@ -818,7 +1004,17 @@
     }
     catch (error)
     {
-      feedback(error.message, "warning", "inspect");
+      if (repository.live && error.code === "notCreated")
+      {
+        intent = null;
+        uncertain = false;
+        render();
+        feedback(error.message, "warning", "requote");
+      }
+      else
+      {
+        feedback(error.message, "warning", "inspect");
+      }
     }
     finally
     {
@@ -837,7 +1033,7 @@
     intent ||= crypto.randomUUID();
     root.querySelectorAll("button, input, select, textarea").forEach((element) => element.disabled = true);
     renderSummary();
-    feedback("Sedang membuat pesanan contoh. Tunggu hasil sebelum mencoba lagi.");
+    feedback(repository.live ? "Sedang menyimpan pesanan lokal." : "Sedang membuat pesanan contoh. Tunggu hasil sebelum mencoba lagi.");
     try
     {
       order = await repository.createOrder(structuredClone(context), intent, approvedPurchaseFingerprint);
@@ -942,12 +1138,12 @@
     try
     {
       context = await repository.load();
-      if (window.RylvaCustomerPreviewAccess?.isSignedOut())
+      if (!repository.live && window.RylvaCustomerPreviewAccess?.isSignedOut())
       {
         pageState("Masuk untuk Checkout", "Sesi contoh telah keluar. Masuk dengan akun pelanggan untuk melanjutkan.", "login");
         return;
       }
-      if (!repository.workbench && new URLSearchParams(location.search).get("from") === "cart")
+      if (!repository.live && !repository.workbench && new URLSearchParams(location.search).get("from") === "cart")
       {
         try
         {
@@ -975,6 +1171,10 @@
         return;
       }
       render();
+      if (context.mergeNotice)
+      {
+        feedback(context.mergeNotice, "info");
+      }
       if (!context.items.length)
       {
         return;
@@ -1071,7 +1271,7 @@
     }
     else if (name === "requote" || name === "retry-services")
     {
-      if (name === "retry-services")
+      if (name === "retry-services" && !repository.live)
       {
         const fresh = source.create("normal");
         context.methods = fresh.methods;
@@ -1106,15 +1306,7 @@
       showDialog("Pilih Kurir", `
         <fieldset class="checkout-options">
           <legend class="visually-hidden">Layanan pengiriman</legend>
-          ${choices.map((choice) => `
-            <label>
-              <input type="radio" name="checkoutChoice" value="${choice.id}" ${context.serviceId === choice.id ? "checked" : ""}>
-              <span>
-                <strong>${escapeHtml(choice.name)}</strong>
-                <span class="checkout-helper">${escapeHtml(choice.eta || "Estimasi belum tersedia")}</span>
-              </span>
-              <strong>${money(choice.price)}</strong>
-            </label>`).join("") || '<p class="checkout-error">Belum ada pilihan tersedia. Ganti alamat/jadwal atau kembali ke Keranjang.</p>'}
+          ${courierOptions(choices, "checkoutChoice") || '<p class="checkout-error">Belum ada pilihan tersedia. Ganti alamat/jadwal atau kembali ke Keranjang.</p>'}
         </fieldset>
         <div class="checkout-dialog-actions">
           ${button("close", "Batal")}
@@ -1261,6 +1453,10 @@
     {
       context.method = target.value;
       context.paymentProviderId = selectedProvider(context.methods.find((method) => method.id === target.value))?.id || null;
+    }
+    else if (target.name === "shippingService" && availableServices().some((service) => service.id === target.value))
+    {
+      context.serviceId = target.value;
     }
     else if (target.id === "checkout-date" || target.id === "checkout-slot")
     {

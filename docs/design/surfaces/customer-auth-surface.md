@@ -1,5 +1,10 @@
 # Autentikasi pelanggan
 
+Koreksi UAT 28 November 2026: form penautan Google memakai grid dengan gap
+space-lg antara field, CAPTCHA dan submit. CAPTCHA login sandi pelanggan serta
+penautan Google dipasang saat load; proses sandi langsung memiliki status.
+Tidak mengubah hash atau aturan pemeriksaan server. [Bukti dan batas](../../coverage/google-profile-polish-2026-11-28.md).
+
 14 November 2026. Implementasi UI pratinjau; controller PHP, email, Google OIDC,
 CAPTCHA dan sesi produksi masih kerangka. Sumber bisnis: v2.6 §6.2–6.3,
 P-28–P-32, RL-01/03/04/05 dan SEC-01/02/05/11. Sumber visual yang diperiksa:
@@ -26,6 +31,13 @@ perancangan identitas atau pemilihan komposisi baru.
 
 Mode: **Operate**. DESIGN.md dipertahankan. Pengguna berada dalam alur akun di
 layar desktop maupun ponsel, sehingga keterbacaan dan tugas mendahului animasi.
+
+Koreksi UAT 27 November 2026: ketika catatan pratinjau disembunyikan pada mode
+backend, scene memakai minimal 100dvh penuh dan tidak mengurangi 34/52px lagi.
+Login/register memakai rekonstruksi foto taman dari built-in imagegen yang
+lebih detail, tanpa UI yang menyatu dengan gambar. Sumber Figma lama tetap
+disimpan; provenance/prompt dan dimensi native tercatat pada aset. Gelombang,
+logo, formulir dan animasi tetap elemen native existing.
 
 ## Revisi gelombang · 15 November 2026
 

@@ -2,6 +2,8 @@
  * critique: authentic botanical composition with native forms and explicit recovery
  * refinement: full-bleed botanical imagery and soft animated contours requested by user
  */
+/* Hallmark · waive 7b · approved RylVa Figma white controls · RylVa authentication preserves the supplied white control surfaces and brand tokens. */
+/* Hallmark · waive 24b · existing RylVa authentication composition · RylVa authentication keeps the approved Figma offsets and motion control dimensions. */
 @import url("../shared/tokens.css");
 @import url("./customer-status.css");
 
@@ -18,11 +20,12 @@
   --auth-error-ink: var(--customer-status-danger-ink);
   --auth-error-surface: var(--customer-status-danger-surface);
   --auth-form-width: 502px;
+  --auth-recovery-width: 560px;
   --auth-card-padding: 32px;
 }
 
 html,
-.customer-auth-page
+body
 {
   overflow-x: clip;
 }
@@ -37,10 +40,11 @@ html,
 {
   margin: 0;
   background: var(--auth-green);
-  color: var(--primary-dark);
+  color: var(--auth-ink-on-green);
   font-family: var(--font-body);
   line-height: 1.5;
   -webkit-tap-highlight-color: var(--color-transparent);
+  scrollbar-color: var(--primary) var(--auth-light);
 }
 
 .customer-auth-page *,
@@ -55,6 +59,19 @@ html,
   display: none !important;
 }
 
+.customer-auth-page .auth-captcha
+{
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin-block: 20px;
+}
+
+.customer-auth-page .auth-captcha .auth-helper
+{
+  margin: 0;
+}
+
 .customer-auth-page :is(button, input, a):focus-visible
 {
   outline: 3px solid var(--primary-dark);
@@ -63,9 +80,7 @@ html,
 
 .customer-auth-page #auth-title:focus
 {
-  width: fit-content;
-  outline: 2px solid var(--primary-dark);
-  outline-offset: 6px;
+  outline: none;
 }
 
 .customer-auth-page button,
@@ -103,6 +118,17 @@ html,
   width: 100%;
   min-height: calc(100dvh - 34px);
   margin-inline: auto;
+}
+
+html[data-backend-enabled="true"] .auth-preview-note
+{
+  display: none;
+}
+
+html[data-backend-enabled="true"] .auth-scene,
+.auth-preview-note[hidden] + .auth-scene
+{
+  min-height: 100dvh;
 }
 
 html[data-auth-arrival]::after
@@ -212,7 +238,7 @@ html[data-auth-arrival]::after
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-xs);
   min-width: 44px;
   min-height: 44px;
   padding: 10px 14px;
@@ -243,6 +269,7 @@ html[data-auth-arrival]::after
 .auth-brand
 {
   position: absolute;
+  z-index: 1;
   top: 5.57%;
   left: max(7.36%, calc((100% - 1440px) / 2 + 106px));
   display: inline-flex;
@@ -280,6 +307,7 @@ html[data-auth-arrival]::after
 
 .auth-form-area h1
 {
+  text-wrap: balance;
   min-width: 0;
   margin: 0;
   color: var(--auth-heading-on-green);
@@ -323,14 +351,15 @@ html[data-auth-arrival]::after
 .auth-google
 {
   min-height: 64px;
-  background: var(--auth-google-surface);
+  background: var(--auth-white);
 }
 
 .auth-google img
 {
   flex: 0 0 auto;
-  width: 38px;
-  height: auto;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
 }
 
 .auth-action:not(:disabled):hover,
@@ -451,11 +480,16 @@ html[data-auth-arrival]::after
   background: var(--color-transparent);
 }
 
-.auth-password-toggle img
+.auth-password-toggle svg
 {
   width: 26px;
-  height: auto;
-  filter: brightness(0.25);
+  height: 26px;
+  color: var(--auth-ink-on-green);
+}
+
+.auth-password-toggle svg[hidden]
+{
+  display: none;
 }
 
 .auth-password-toggle:hover
@@ -468,6 +502,86 @@ html[data-auth-arrival]::after
   margin: var(--space-xs) 0 0;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.customer-auth-page input::placeholder
+{
+  color: var(--auth-ink-on-green);
+  opacity: 1;
+  font-size: 14px;
+}
+
+.auth-verify input::placeholder,
+.auth-forgot input::placeholder,
+.auth-reset input::placeholder
+{
+  color: var(--primary);
+  opacity: 1;
+}
+
+.auth-verification-actions
+{
+  display: grid;
+  justify-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-lg);
+  text-align: center;
+}
+
+.auth-text-action
+{
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-transparent);
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.auth-text-action:not(:disabled):hover
+{
+  color: var(--primary-dark);
+  text-decoration-thickness: 2px;
+}
+
+.auth-text-action:disabled
+{
+  color: var(--color-muted);
+  text-decoration: none;
+}
+
+.auth-code-feedback
+{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 48px;
+  margin-top: var(--space-xs);
+}
+
+.auth-code-feedback > p
+{
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+
+.auth-code-feedback .auth-field-error
+{
+  padding: 0;
+  background: var(--color-transparent);
+}
+
+.auth-code-feedback .auth-text-action
+{
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 13px;
 }
 
 .auth-field-error,
@@ -604,7 +718,7 @@ html[data-auth-arrival]::after
 .auth-forgot .auth-form-area,
 .auth-reset .auth-form-area
 {
-  min-height: 610px;
+  width: min(var(--auth-recovery-width), 100%);
   padding: var(--space-xl) var(--auth-card-padding);
 }
 
@@ -634,16 +748,30 @@ html[data-auth-arrival]::after
   overflow-wrap: anywhere;
 }
 
+:is(.auth-forgot, .auth-reset) h1
+{
+  font-size: 28px;
+}
+
+:is(.auth-forgot, .auth-reset) .auth-introduction
+{
+  margin: var(--space-md) 0 var(--space-lg);
+}
+
 :is(.auth-verify, .auth-forgot, .auth-reset) .auth-input-wrap input
 {
-  height: 64px;
   border: 1px solid var(--primary);
   border-radius: 16px;
   background: var(--auth-white);
   color: var(--primary-dark);
 }
 
-:is(.auth-verify, .auth-forgot, .auth-reset) .auth-password-toggle
+.auth-verify .auth-input-wrap input
+{
+  height: 64px;
+}
+
+.auth-verify .auth-password-toggle
 {
   top: 10px;
 }
@@ -713,21 +841,121 @@ html[data-auth-arrival]::after
   border-color: var(--auth-error-ink);
 }
 
-.auth-result
+.auth-google-identity
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+  border-block: 1px solid var(--auth-border);
+  margin-bottom: var(--space-lg);
+  overflow-wrap: anywhere;
+}
+
+.auth-google-identity img
+{
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.auth-google-identity span:last-child
+{
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.auth-google-consent
+{
+  display: flex;
+  gap: var(--space-sm);
+  align-items: start;
+  margin-block: var(--space-lg);
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.auth-google-consent input
+{
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+
+.auth-scene.auth-google-flow
+{
+  padding-block: 128px var(--space-lg);
+}
+
+.auth-google-consent a
+{
+  color: var(--primary-dark);
+  text-underline-offset: 3px;
+}
+
+.auth-google-flow .auth-text-action
+{
+  display: block;
+  margin: var(--space-md) auto 0;
+}
+
+.auth-google-flow #google-form
 {
   display: grid;
   gap: var(--space-lg);
 }
 
+.auth-google-flow #google-form .auth-captcha,
+.auth-google-flow #google-form .auth-google-consent
+{
+  margin-block: 0;
+}
+
+.auth-google-flow #google-progress
+{
+  margin-top: var(--space-md);
+}
+
+.auth-google-flow > .auth-form-area > .auth-helper
+{
+  margin-bottom: var(--space-lg);
+}
+
+.auth-result
+{
+  display: grid;
+  justify-items: center;
+  gap: var(--space-lg);
+  text-align: center;
+}
+
+.auth-scene.auth-has-result .auth-form-area
+{
+  width: min(var(--auth-recovery-width), 100%);
+  min-height: 0;
+  padding: var(--space-xl) var(--auth-card-padding);
+}
+
+.auth-result .auth-action
+{
+  max-width: 360px;
+}
+
 .auth-result h1
 {
-  font-size: 32px;
+  font-size: 28px;
+  line-height: 1.35;
 }
 
 .auth-result p
 {
   margin: 0;
   font-size: 16px;
+  max-width: 42ch;
+  line-height: 1.6;
 }
 
 .auth-result-check
@@ -736,10 +964,18 @@ html[data-auth-arrival]::after
   place-items: center;
   width: 48px;
   height: 48px;
+  aspect-ratio: 1;
   border-radius: 50%;
   background: var(--auth-light);
   color: var(--primary);
   font-size: 28px;
+}
+
+.auth-result-check svg
+{
+  display: block;
+  width: 28px;
+  height: 28px;
 }
 
 .auth-dialog
@@ -926,6 +1162,12 @@ html[data-auth-arrival]::after
     min-height: auto;
     padding: var(--space-lg) var(--space-md);
     border-radius: 24px;
+  }
+
+  .auth-forgot .auth-form-area,
+  .auth-reset .auth-form-area
+  {
+    width: min(var(--auth-recovery-width), 100%);
   }
 
   :is(.auth-verify, .auth-forgot, .auth-reset, .auth-recovery) h1

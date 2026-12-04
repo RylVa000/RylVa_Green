@@ -1,5 +1,13 @@
 # Detail Produk
 
+1 Desember 2026: mode aktif kini membaca PHP/database dengan susunan galeri,
+perawatan dan informasi yang sama. Pilihan varian mengubah SKU, harga, satuan
+dan stok bersama. Label foto contoh tidak dipakai pada foto produk DB;
+placeholder yang belum memiliki foto diberi pesan. Produk nonpublik ditolak.
+Kontrol pembelian/kuotasi contoh belum diaktifkan pada irisan baca ini.
+[Cakupan](../../coverage/public-catalog-m2-2026-12-01.md). Kontrak preview di
+bawah tetap tersedia untuk tinjauan desain.
+
 Mode: Operate. Pengunjung meninjau produk, memilih jumlah, lalu menambah ke keranjang atau melanjutkan ke Checkout.
 
 Visual authority: Figma Detail Produk 282:838 pada file LcUKB3k9C38G0g6KWo5zIU, diperiksa 17 November 2026. Pengguna meminta komponen yang lebih kecil dengan hierarki jelas. Susunan desktop dipertahankan: informasi/pembelian kiri, galeri dan perawatan kanan. Judul maksimal 36px, judul bagian 18px, kontrol utama 48px dan target sentuh minimal44px. Mobile menampilkan galeri sebelum informasi dan panduan setelah pembelian.

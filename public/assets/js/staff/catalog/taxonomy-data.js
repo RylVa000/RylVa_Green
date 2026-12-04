@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    return;
+  }
   const slug = (value) => value.toLocaleLowerCase("id-ID").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const products = structuredClone(catalogProducts);

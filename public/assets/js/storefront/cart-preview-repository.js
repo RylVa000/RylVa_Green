@@ -12,13 +12,18 @@ window.RylvaCartPreviewRepository = (() =>
   const requestedState = parameters.get("state");
   const scenario = workbench && Object.hasOwn(source.scenarios, requestedState) ? requestedState : "normal";
   const isolated = scenario !== "normal";
-  let items = source.createItems(scenario);
+  let items = createInitialItems();
   let revision = 0;
   let initialized = false;
   let storageWarning = "";
   let faultUsed = false;
   let recovered = false;
   let storedRevision = null;
+
+  function createInitialItems()
+  {
+    return workbench ? source.createItems(scenario) : [];
+  }
 
   function failure(code, message)
   {
@@ -163,7 +168,7 @@ window.RylvaCartPreviewRepository = (() =>
     }
     if (!initialized || recover)
     {
-      items = source.createItems(scenario);
+      items = createInitialItems();
       readGuest();
       if (!isolated && bouquetCart)
       {
@@ -346,7 +351,7 @@ window.RylvaCartPreviewRepository = (() =>
     {
       faultUsed = true;
       items[0].price = 300000;
-      items[0].changeMessage = "Harga berubah dari Rp289.000 menjadi Rp300.000 per pot. Tinjau total terbaru.";
+      items[0].changeMessage = "Harga berubah dari Rp 289.000 menjadi Rp 300.000 per pot. Tinjau total terbaru.";
       revision++;
       return { changed: true, cart: snapshot() };
     }

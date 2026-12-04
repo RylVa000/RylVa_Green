@@ -334,11 +334,25 @@
   font-size: 18px;
 }
 
-.checkout-icon-button:hover,
-.checkout-quantity button:hover
+.checkout-icon-button:hover
 {
   border-radius: 8px;
   background: var(--neutral-soft);
+}
+
+.checkout-quantity button:not(:disabled):hover
+{
+  background: var(--neutral-soft);
+}
+
+.checkout-quantity button:first-child
+{
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+.checkout-quantity button:last-child
+{
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
 }
 
 .checkout-quantity
@@ -397,6 +411,12 @@ body.checkout-page .checkout-quantity input[type="text"]
   margin-left: auto;
 }
 
+.payment-page .checkout-note[open] > summary .icon
+{
+  transform: none;
+  transition: none;
+}
+
 .checkout-note textarea
 {
   margin: var(--space-2xs) 0 var(--space-sm);
@@ -452,7 +472,22 @@ body.checkout-page .checkout-quantity input[type="text"]
   flex-shrink: 0;
 }
 
-.checkout-primary-tag
+.checkout-courier-options label:last-child
+{
+  border-bottom: 0;
+}
+
+.checkout-courier-options label:has(input:checked)
+{
+  background: var(--color-paper-2);
+}
+
+.checkout-courier-options label > strong
+{
+  flex-shrink: 0;
+}
+
+.checkout-page .checkout-primary-tag
 {
   display: inline-flex;
   align-items: center;
@@ -461,7 +496,7 @@ body.checkout-page .checkout-quantity input[type="text"]
   padding: var(--space-2xs) var(--space-xs);
   border-radius: 4px;
   background: var(--primary);
-  color: var(--color-accent-ink);
+  color: #fff;
   font-size: 11px;
   font-weight: 500;
 }
@@ -588,6 +623,13 @@ body.checkout-page .checkout-quantity input[type="text"]
   margin-top: var(--space-xs);
 }
 
+.checkout-policy-link
+{
+  color: var(--primary);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
 .checkout-page .checkout-consent
 {
   margin: var(--space-md) 0;
@@ -669,6 +711,11 @@ body.checkout-page .checkout-quantity input[type="text"]
   text-align: center;
 }
 
+.checkout-result--qr
+{
+  margin-block-start: var(--space-lg);
+}
+
 .checkout-page-state > .icon,
 .checkout-result-icon .icon
 {
@@ -704,6 +751,40 @@ body.checkout-page .checkout-quantity input[type="text"]
 {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.checkout-qr
+{
+  max-width: 30rem;
+  margin: var(--space-lg) auto;
+}
+
+#checkout-snap
+{
+  position: relative;
+  left: 50%;
+  width: max(100%, 320px);
+  min-height: 560px;
+  transform: translateX(-50%);
+}
+
+#checkout-snap iframe
+{
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 560px;
+}
+
+.checkout-result > .checkout-result-actions
+{
+  justify-content: center;
+}
+
+.checkout-result-actions .button
+{
+  font-size: var(--text-sm);
+  min-height: 44px;
 }
 
 .checkout-dialog

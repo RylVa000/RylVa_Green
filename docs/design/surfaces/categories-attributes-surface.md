@@ -1,6 +1,19 @@
 # Kategori & Atribut
 
+Koreksi 30 November 2026: Reset filter disejajarkan ke bagian bawah kontrol
+pencarian/status/urutan, pada live maupun preview. Shell memakai logo resmi
+RylVa Green dengan wordmark gelap pada sidebar sage, serta ikon tujuan yang
+berbeda. Bukti tambahan tersedia pada screenshot kategori dalam laporan
+`storage/reports/foundation/products/{mysql,mariadb}/browser`.
+
 Mode: **Operate**. Admin dan SuperAdmin mengelompokkan katalog, mengelola definisi informasi produk, dan memeriksa dampak perubahan sebelum bertindak.
+
+Mode backend ditambahkan 30 November 2026 dengan shell/palet yang sama.
+Definisi, pemakaian, pilihan dan aktivitas berasal dari PHP/database, bukan
+fixture. Form mengikuti enam tipe dan kolom skema aktual; kontrol pratinjau
+disembunyikan. Hasil ambigu/konflik menjaga draf dan meminta pembacaan ulang
+eksplisit tanpa mengulang mutasi. Rincian: `docs/coverage/taxonomy-backend-m2-2026-11-30.md`.
+Deskripsi fixture dan tab pratinjau di bawah tetap berlaku untuk backend mati.
 
 Pertanyaan utama: definisi mana yang aktif, dipakai oleh apa, dan perubahan apa yang boleh dilakukan? Signature layar adalah pemakaian yang terlihat bersama status serta alasan penguncian. Data awal bersumber dari salinan fixture produk, bukan metrik rekaan atau data produksi.
 

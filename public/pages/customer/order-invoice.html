@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Invoice Pesanan | RylVa Green</title>
+  <link rel="icon" href="/assets/images/storefront/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/shared/tokens.css">
+  <link rel="stylesheet" href="/assets/css/storefront/order-invoice.css">
+  <script src="/assets/js/shared/backend-client.js" defer></script>
+  <script src="/assets/js/storefront/order-invoice.js" defer></script>
+</head>
+<body class="invoice-page">
+  <main class="invoice-layout">
+    <nav class="invoice-toolbar" aria-label="Tindakan invoice">
+      <a id="invoice-back" href="/pages/customer/my-orders.html">Pesanan Saya</a>
+      <button id="invoice-print" type="button" hidden>Cetak Invoice</button>
+    </nav>
+    <section class="invoice-sheet" aria-labelledby="invoice-title">
+      <header class="invoice-heading">
+        <img src="/assets/images/storefront/logo-staff.svg" alt="RylVa Green" width="144" height="56">
+        <div>
+          <h1 id="invoice-title">Invoice Pesanan</h1>
+          <p id="invoice-reference" hidden></p>
+        </div>
+      </header>
+      <p id="invoice-feedback" role="status">Memuat invoice…</p>
+      <div id="invoice-content" hidden>
+        <p id="invoice-watermark" class="invoice-watermark" aria-hidden="true"></p>
+        <div class="invoice-parties">
+          <section aria-labelledby="invoice-recipient-heading">
+            <h2 id="invoice-recipient-heading">Tujuan pengiriman</h2>
+            <address>
+              <strong id="invoice-name"></strong>
+              <span id="invoice-address"></span>
+            </address>
+          </section>
+          <dl class="invoice-meta">
+            <div><dt>Tanggal pesanan</dt><dd id="invoice-date"></dd></div>
+            <div><dt>Metode pembayaran</dt><dd id="invoice-method"></dd></div>
+            <div><dt>Status pembayaran</dt><dd id="invoice-status"></dd></div>
+          </dl>
+        </div>
+        <table class="invoice-items">
+          <thead>
+            <tr>
+              <th scope="col">Produk</th>
+              <th scope="col">Jumlah</th>
+              <th scope="col">Harga satuan</th>
+              <th scope="col">Total</th>
+            </tr>
+          </thead>
+          <tbody id="invoice-items"></tbody>
+        </table>
+        <dl class="invoice-totals">
+          <div><dt>Subtotal produk</dt><dd id="invoice-subtotal"></dd></div>
+          <div><dt>Ongkos kirim</dt><dd id="invoice-shipping"></dd></div>
+          <div><dt>Total tagihan</dt><dd id="invoice-total"></dd></div>
+        </dl>
+        <p id="invoice-note" class="invoice-note" hidden></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

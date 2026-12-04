@@ -1,5 +1,15 @@
 # Login dan Registrasi pelanggan
 
+Pembaruan 24 November 2026: server dan UI Google OIDC/penautan sudah tersedia
+lokal, memakai sesi pelanggan, token RS256, state/nonce/PKCE, consent dan bukti
+kepemilikan akun lokal. Flag tetap nonaktif sampai batch UAT hosting. Bukti
+provider sintetis dan batas pengujian ada pada
+[catatan Google](../architecture/google-oidc.md); ini belum UAT akun Google nyata.
+
+Status terkini 22 November 2026: adapter backend akun sudah tersedia. Lihat
+[cakupan M1](backend-security-m1.md) serta [penyempurnaan OTP dan email](auth-otp-email-polish.md).
+Catatan 15 November berikut dipertahankan sebagai riwayat implementasi pratinjau.
+
 Pembaruan 15 November 2026. UI HTML/CSS/JavaScript pratinjau tersedia untuk
 Login, Registrasi, Verifikasi Email, Lupa Kata Sandi dan Kata Sandi Baru.
 Controller autentikasi PHP masih scaffold. Dokumen ini tidak menyatakan
@@ -117,8 +127,12 @@ Pratinjau selalu berlabel data contoh. Tidak ada email atau autentikasi nyata,
 tidak ada token produksi, tidak ada kredensial dicatat/dipersistenkan. Tombol
 Lanjutkan Pratinjau membuka data contoh secara eksplisit. ReturnTo dibatasi
 route pelanggan pada origin yang sama; URL luar dan route staf ditolak.
-Pemulihan/reset tidak memasukkan password ke URL. Kebijakan hukum belum
-dipublikasikan; kontrol kebijakan menjelaskan ketersediaannya tanpa mengarang isi.
+Pemulihan/reset tidak memasukkan password ke URL. Dokumen hukum produksi belum
+diterbitkan. Pembaruan 19 November: dialog kebijakan registrasi menautkan
+pratinjau Syarat dan Ketentuan dan halaman Kebijakan Privasi yang sudah ada di
+tab baru dengan `noopener`. Isian tetap di formulir asal; tidak ada password
+yang disalin ke storage dan membaca dokumen tidak mencentang persetujuan.
+Dialog, Escape dan pengembalian fokus existing dipertahankan.
 
 Keranjang tamu dan kontrak merge autentikasi masih memerlukan backend.
 Masuk dari Checkout tidak mengubah keranjang tamu menjadi akun terverifikasi.

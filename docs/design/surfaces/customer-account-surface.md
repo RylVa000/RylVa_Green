@@ -1,5 +1,11 @@
 # Profil & Pengaturan Akun — spesifikasi pelanggan
 
+Koreksi UAT 28 November 2026: satu Edit profil pada heading mengubah nama/HP;
+Ubah email tetap di baris email sesuai izin. Tombol refresh rutin dihapus.
+Data backend dibaca otomatis saat terlihat tanpa mengganggu input atau dialog;
+retry hanya untuk gangguan. Pembacaan tidak menyimpan draf atau mengulang mutasi.
+Nama perangkat dipadatkan menjadi browser/sistem. [Cakupan terkini](../../coverage/google-profile-polish-2026-11-28.md).
+
 > **Revisi lanjutan dari pengguna:** Aktivitas Login menjadi bagian UI Keamanan;
 > alamat mengikuti gambar Figma, dengan Leaflet/geocoding dan detail wilayah
 > tersembunyi bila lengkap; tombol serta shell ponsel dipadatkan. Ketentuan

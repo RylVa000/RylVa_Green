@@ -185,7 +185,7 @@ window.RylvaWishlistStoreFactory = (options = {}) =>
     try
     {
       const result = reconcile
-        ? await adapter.reconcile(operation.id)
+        ? await adapter.reconcile(operation.id, operation)
         : await adapter.mergeGuest(operation);
       if (currentGeneration !== generation)
       {
@@ -384,7 +384,7 @@ window.RylvaWishlistStoreFactory = (options = {}) =>
     emit();
     try
     {
-      const result = await adapter.reconcile(operation.id);
+      const result = await adapter.reconcile(operation.id, operation);
       if (currentGeneration !== generation)
       {
         return snapshot();
@@ -438,16 +438,17 @@ window.RylvaWishlistStoreFactory = (options = {}) =>
 (() =>
 {
   const preview = window.RylvaWishlistPreviewRepository;
+  const live = window.RylvaWishlistLiveRepository;
   const store = window.RylvaWishlistStoreFactory(
   {
-    adapter: window.RylvaWishlistAdapter || preview?.adapter,
-    guestKey: preview?.guestKey,
-    guestSeed: preview?.guestSeed,
-    storage: preview?.storage
+    adapter: window.RylvaWishlistAdapter || live?.adapter || preview?.adapter,
+    guestKey: live?.guestKey || preview?.guestKey,
+    guestSeed: live ? [] : preview?.guestSeed,
+    storage: live ? undefined : preview?.storage
   });
   window.RylvaWishlistStore = store;
   let binding = null;
-  const registeredProducts = new Map((window.RylvaStorefrontProductPreviewData?.products || [])
+  const registeredProducts = new Map((live ? [] : window.RylvaStorefrontProductPreviewData?.products || [])
     .map((product) => [product.productId, product]));
 
   store.registerProducts = (products) =>

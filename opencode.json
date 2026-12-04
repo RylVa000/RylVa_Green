@@ -1,0 +1,39 @@
+{
+  "$schema": "https://opencode.ai",
+  "provider": {
+    "30s-router": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "30s Router",
+      "options": {
+        "baseURL": "https://hanstation.my.id",
+        "apiKey": "30s-02ac228f64df7e462dcec4cdaeb99478f1d16555b86f8bcda5272e8880bec9d2"
+      },
+      "models": {
+        "30s-auto": {
+          "name": "30s Auto (30s)"
+        },
+        "claude-haiku-5.5": {
+          "name": "Claude Haiku 5.5 (30s)"
+        },
+        "deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash (30s)"
+        },
+        "glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (30s)"
+        },
+        "gpt-6-luna": {
+          "name": "GPT-6 Luna (30s)"
+        },
+        "qwen-3.8-flash": {
+          "name": "Qwen 3.8 Flash (30s)"
+        },
+        "swe-2-max": {
+          "name": "SWE-2 Max (30s)"
+        },
+        "swe-2.1:free": {
+          "name": "SWE-2.1 Free (30s)"
+        }
+      }
+    }
+  }
+}

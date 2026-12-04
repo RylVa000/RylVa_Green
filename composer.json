@@ -7,7 +7,10 @@
     "ext-pdo": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
-    "paragonie/sodium_compat": "^2.5"
+    "paragonie/sodium_compat": "^2.5",
+    "phpmailer/phpmailer": "^7.2",
+    "firebase/php-jwt": "^7.0",
+    "ext-openssl": "*"
   },
   "autoload": {
     "psr-4": {
@@ -15,6 +18,9 @@
     }
   },
   "autoload-dev": {
+    "exclude-from-classmap": [
+      "/tests/fixtures/"
+    ],
     "psr-4": {
       "RylvaGreen\\Tests\\": "tests/"
     }

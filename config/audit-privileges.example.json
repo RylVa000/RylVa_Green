@@ -1,0 +1,9 @@
+{
+  "database": "rylva_green",
+  "accounts": {
+    "runtime": { "user": "rylva_runtime", "host": "localhost" },
+    "writer": { "user": "rylva_audit_writer", "host": "localhost" },
+    "owner": { "user": "rylva_audit_owner", "host": "localhost" },
+    "verifier": { "user": "rylva_audit_verifier", "host": "localhost" }
+  }
+}

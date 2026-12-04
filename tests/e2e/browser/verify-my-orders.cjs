@@ -273,6 +273,14 @@ async function verifyMyOrders()
       {
         assert.equal(await page.$("article.order-card"), null);
       }
+      if (["login", "verification"].includes(scenario))
+      {
+        const actionUrl = new URL(await page.$eval(".orders-state > a.button", (link) => link.href));
+        assert.equal(actionUrl.pathname, "/pages/auth/" +
+          (scenario === "verification" ? "verify-email" : "customer-login") + ".html");
+        assert.equal(actionUrl.searchParams.get("returnTo"), "/pages/customer/my-orders.html?state=" + scenario);
+        checks.push("Tindakan akses " + scenario + " menuju halaman akun dan mempertahankan tujuan kembali");
+      }
       if (["empty", "invalid", "imageError", "long", "partialPage", "login", "archived", "expired"].includes(scenario))
       {
         await capture("state-" + scenario);
@@ -299,6 +307,24 @@ async function verifyMyOrders()
       }
     }
     checks.push("Semua " + scenarioNames.length + " skenario daftar diperiksa (loading terpisah)");
+
+    for (const width of [1440, 390, 320])
+    {
+      await page.setViewport({ width, height: 900 });
+      await open("login");
+      const geometry = await page.$eval(".orders-state > .status-mark", (mark) =>
+      {
+        const container = mark.getBoundingClientRect();
+        const icon = mark.querySelector(".icon").getBoundingClientRect();
+        return { width: container.width, height: container.height,
+          iconWidth: icon.width, iconHeight: icon.height,
+          overflow: document.documentElement.scrollWidth > innerWidth };
+      });
+      assert.deepEqual(geometry, { width: 48, height: 48, iconWidth: 24, iconHeight: 24, overflow: false });
+      await capture("access-" + width);
+    }
+    checks.push("Ikon akses berbentuk lingkaran dan tidak gepeng pada desktop maupun ponsel");
+    await page.setViewport({ width: 1440, height: 1000 });
 
     await open("slow");
     await page.waitForFunction(() => !document.getElementById("orders-refresh").disabled, { timeout: 10000 });

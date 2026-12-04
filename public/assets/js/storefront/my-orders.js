@@ -34,7 +34,6 @@
     offline: "Koneksi terputus. Sambungkan kembali lalu perbarui daftar.",
     invalid: "Informasi daftar belum dapat dipastikan. Coba muat lagi."
   };
-  const moneyFormatter = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
   const dateFormatter = new Intl.DateTimeFormat("id-ID",
   {
     day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta"
@@ -79,7 +78,7 @@
 
   function money(value)
   {
-    return Number.isSafeInteger(value) && value >= 0 ? moneyFormatter.format(value) : "Belum tersedia";
+    return Number.isSafeInteger(value) && value >= 0 ? window.RylvaStorefrontFormat.money(value) : "Belum tersedia";
   }
 
   function validDate(value)
@@ -227,7 +226,7 @@
     let primaryPage = "order-detail.html";
     let primaryIntent = "";
     let secondary = "";
-    if (!uncertainData && snapshot.orderStatus === "Menunggu Pembayaran" && !snapshot.isCod)
+    if (adapter.isPreview && !uncertainData && snapshot.orderStatus === "Menunggu Pembayaran" && !snapshot.isCod)
     {
       primaryLabel = snapshot.allowedActions?.pay && Date.parse(snapshot.expiresAt) > serverTime() ? "Bayar" : "Periksa Pembayaran";
       primaryPage = "payment.html";
@@ -255,10 +254,11 @@
     let imageUrl = null;
     try
     {
-      const url = new URL(item.image, window.location.href);
-      if (item.image && url.origin === window.location.origin && url.pathname.startsWith("/assets/images/"))
+      const url = new URL(item.image, window.location.origin);
+      if (item.image && url.origin === window.location.origin
+        && (url.pathname.startsWith("/assets/images/") || url.pathname === "/catalog/image"))
       {
-        imageUrl = url.href;
+        imageUrl = window.RylvaQueryRouting?.physicalUrl(url.pathname + url.search) || url.href;
       }
     }
     catch
@@ -347,7 +347,9 @@
             <nav aria-label="Tindakan pesanan ${escapeHtml(snapshot.orderNo)}">
               ${!uncertainData && snapshot.allowedActions?.complain ? orderLink(snapshot, "Ajukan Komplain", "order-detail.html", key, false, "complain") : ""}
               ${orderLink(snapshot, "Lacak Pengiriman", "order-detail.html", key, false, "tracking")}
-              ${orderLink(snapshot, "Rincian Pembayaran", snapshot.isCod || uncertainData ? "order-detail.html" : "payment.html", key, false, snapshot.isCod || uncertainData ? "paymentDetails" : "")}
+              ${!adapter.isPreview || snapshot.isCod || uncertainData
+                ? orderLink(snapshot, "Rincian Pembayaran", "order-detail.html", key, false, "paymentDetails")
+                : orderLink(snapshot, "Rincian Pembayaran", "payment.html", key)}
               ${orderLink(snapshot, "Bantuan Pesanan", "order-detail.html", key, false, "help")}
             </nav>
           </details>
@@ -423,14 +425,41 @@
   {
     root.setAttribute("aria-busy", "false");
     const access = ["login", "session", "denied", "verification"].includes(error.code);
-    root.innerHTML = `<section class="order-card orders-state">
-      <span class="status-mark">${icon(access ? "shield" : "alert")}</span>
-      <h2>${access ? "Akses pesanan Anda" : "Daftar pesanan belum tersedia"}</h2>
-      <p>${escapeHtml(errors[error.code] || errors.loadError)}</p>
-      <button type="button" class="button" data-orders-action="${access ? "help" : (error.code === "cursorExpired" ? "first" : "refresh")}" ${Date.now() < retryUntil ? "disabled" : ""}>
-        ${access ? "Panduan Akses" : (error.code === "cursorExpired" ? "Buka Awal Daftar" : "Coba Lagi")}
-      </button>
-    </section>`;
+    const loginRequired = ["login", "session", "verification"].includes(error.code);
+    let actionHtml;
+    if (loginRequired)
+    {
+      const loginPage = error.code === "verification" ? "verify-email" : "customer-login";
+      const loginUrl = new URL("/pages/auth/" + loginPage + ".html", location.origin);
+      loginUrl.searchParams.set("returnTo", location.pathname + location.search);
+      actionHtml = `
+        <a class="button" href="${escapeHtml(loginUrl.pathname + loginUrl.search)}">
+          ${error.code === "verification" ? "Verifikasi Email" : "Masuk ke Akun"}
+        </a>`;
+    }
+    else
+    {
+      const action = access ? "help" : (error.code === "cursorExpired" ? "first" : "refresh");
+      const label = access ? "Panduan Akses" : (error.code === "cursorExpired" ? "Buka Awal Daftar" : "Coba Lagi");
+      actionHtml = `
+        <button
+          type="button"
+          class="button"
+          data-orders-action="${action}"
+          ${Date.now() < retryUntil ? "disabled" : ""}
+        >
+          ${label}
+        </button>`;
+    }
+    root.innerHTML = `
+      <section class="order-card orders-state">
+        <span class="status-mark" aria-hidden="true">
+          ${icon(access ? "shield" : "alert")}
+        </span>
+        <h2>${access ? "Akses pesanan Anda" : "Daftar pesanan belum tersedia"}</h2>
+        <p>${escapeHtml(errors[error.code] || errors.loadError)}</p>
+        ${actionHtml}
+      </section>`;
     pagination.hidden = true;
     summary.textContent = "Hasil belum tersedia";
   }
@@ -532,11 +561,14 @@
         restoredUrl.searchParams.delete("restoreKey");
         window.history.replaceState({}, "", restoredUrl.pathname + restoredUrl.search);
         await document.fonts.ready;
+        const card = document.getElementById("order-" + context.orderId);
+        const link = card?.querySelector("a");
+        if (context.orderId && !link)
+        {
+          feedback.textContent = "Status pesanan diperbarui; hasil daftar disesuaikan.";
+        }
         window.requestAnimationFrame(() =>
         {
-          window.scrollTo(0, context.scrollY || 0);
-          const card = document.getElementById("order-" + context.orderId);
-          const link = card?.querySelector("a");
           if (link)
           {
             link.focus({ preventScroll: true });
@@ -544,8 +576,8 @@
           else
           {
             summary.focus({ preventScroll: true });
-            feedback.textContent = "Status pesanan diperbarui; hasil daftar disesuaikan.";
           }
+          window.scrollTo(0, context.scrollY || 0);
         });
       }
       else

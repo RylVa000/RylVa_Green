@@ -1,0 +1,13 @@
+{
+  "referenceUrl": "http://127.0.0.1:4178/",
+  "scope": "All frontend designs follow the owner-approved port 4178 version.",
+  "rule": "Request approval with a functional reason before frontend design changes, unless directly requested by the owner.",
+  "capturedAtUtc": "2026-12-01T14:36:34.320Z",
+  "capturedSurface": "Products prototype sources; this is not certification of all backend pages.",
+  "sourceHashes": {
+    "public/pages/staff/products.html": "86729b8a7d49b335b3bbfc4644b7e7b9e7e937665a3ff6f829755cc57564126d",
+    "public/assets/css/staff/catalog/products.css": "e7af719e76c44349314089a1003317a28a5016c332a7b2f62352c394b3cc0871",
+    "public/assets/js/staff/catalog/products.js": "8217f49ff29dbb3b97f89c84a5bc87a90a80aae7628b5bb41791134ae2fc8bac",
+    "public/assets/js/staff/catalog/products-editor.js": "5d6e1a2f6e921daf4c5bb554220473db29ae088de2249ec7f71373d2855ba64b"
+  }
+}

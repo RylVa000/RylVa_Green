@@ -1,0 +1,265 @@
+.invoice-page
+{
+  margin: 0;
+  background: var(--background);
+  color: var(--primary-dark);
+  font: var(--text-sm)/1.6 var(--font-body, sans-serif);
+}
+
+.invoice-layout
+{
+  max-width: 850px;
+  margin-inline: auto;
+  padding: clamp(12px, 4vw, 36px);
+}
+
+.invoice-toolbar
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.invoice-toolbar a
+{
+  color: var(--primary);
+  text-underline-offset: 0.25em;
+}
+
+.invoice-toolbar button
+{
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-lg);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.invoice-toolbar button:hover
+{
+  background: var(--primary-dark);
+}
+
+.invoice-sheet
+{
+  padding: clamp(16px, 5vw, 46px);
+  border: 1px solid var(--neutral-soft);
+  border-radius: var(--radius-card);
+  background: #fff;
+}
+
+.invoice-heading,
+.invoice-parties
+{
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+
+.invoice-heading
+{
+  align-items: center;
+  padding-bottom: var(--space-lg);
+  border-bottom: 2px solid var(--primary);
+}
+
+.invoice-heading img
+{
+  max-width: 36%;
+  height: auto;
+}
+
+.invoice-heading h1
+{
+  margin: 0;
+  font-size: clamp(1.1rem, 4vw, 1.7rem);
+}
+
+.invoice-heading p,
+.invoice-meta,
+.invoice-totals,
+.invoice-parties h2
+{
+  margin: 0;
+}
+
+.invoice-heading p
+{
+  color: var(--primary);
+}
+
+.invoice-parties
+{
+  position: relative;
+  margin-block: var(--space-lg);
+}
+
+.invoice-parties address
+{
+  display: grid;
+  gap: var(--space-2xs);
+  max-width: 35ch;
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+.invoice-parties h2
+{
+  font-size: var(--text-md);
+}
+
+.invoice-meta > div,
+.invoice-totals > div
+{
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.invoice-meta dd,
+.invoice-totals dd
+{
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+#invoice-content
+{
+  position: relative;
+  isolation: isolate;
+}
+
+.invoice-watermark
+{
+  position: absolute;
+  z-index: -1;
+  inset: 28% 0 auto;
+  margin: 0;
+  transform: rotate(-17deg);
+  color: var(--primary);
+  opacity: 0.11;
+  font-size: clamp(1.8rem, 7vw, 4.5rem);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.invoice-items
+{
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-items th,
+.invoice-items td
+{
+  box-sizing: border-box;
+  padding: var(--space-sm) var(--space-2xs);
+  border-bottom: 1px solid var(--neutral-soft);
+  text-align: right;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.invoice-items :is(th, td):first-child
+{
+  width: 44%;
+  text-align: left;
+}
+
+.invoice-items small
+{
+  display: block;
+}
+
+.invoice-totals
+{
+  width: min(100%, 340px);
+  margin: var(--space-md) 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-totals > div
+{
+  padding-block: var(--space-2xs);
+}
+
+.invoice-totals > div:last-child
+{
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--primary);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.invoice-note
+{
+  margin-block: var(--space-md) 0;
+  color: var(--primary);
+}
+
+@media (max-width: 520px)
+{
+  .invoice-parties
+  {
+    flex-direction: column;
+    gap: var(--space-sm);
+  }
+
+  .invoice-items
+  {
+    font-size: var(--text-xs);
+  }
+
+  .invoice-items :is(th, td):first-child
+  {
+    width: 35%;
+  }
+
+  .invoice-items th:nth-child(2)
+  {
+    width: 16%;
+    white-space: nowrap;
+  }
+
+  .invoice-items th:nth-child(3)
+  {
+    width: 24%;
+  }
+}
+
+@media print
+{
+  .invoice-toolbar
+  {
+    display: none;
+  }
+
+  .invoice-layout,
+  .invoice-sheet
+  {
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+
+  .invoice-page
+  {
+    background: #fff;
+  }
+
+  .invoice-items tr,
+  .invoice-totals
+  {
+    break-inside: avoid;
+  }
+}

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Review Alur Akun dan Katalog | RylVa Green</title>
+  <link rel="stylesheet" href="/assets/css/storefront/customer-auth.css">
+  <style>
+    body
+    {
+      margin: 0;
+      background: var(--background);
+      color: var(--primary-dark);
+      font-family: var(--font-body);
+      line-height: 1.6;
+    }
+    main
+    {
+      width: min(960px, calc(100% - 32px));
+      margin: var(--space-xl) auto;
+    }
+    h1
+    {
+      font-size: 28px;
+    }
+    h2
+    {
+      font-size: 22px;
+    }
+    section
+    {
+      padding-block: var(--space-lg);
+      border-top: 1px solid var(--primary-light);
+    }
+    ul
+    {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: var(--space-sm);
+      list-style: none;
+      padding: 0;
+    }
+    a
+    {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--primary);
+      text-underline-offset: 4px;
+    }
+    a:focus-visible,
+    button:focus-visible
+    {
+      outline: 3px solid var(--primary);
+      outline-offset: 4px;
+    }
+    p
+    {
+      max-width: 70ch;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review Alur Akun dan Katalog</h1>
+    <p>Workbench pengembangan lokal. Semua tautan berikut membuka rancangan interaktif dengan data contoh, tanpa membuat akun, mengirim email, atau menerbitkan produk nyata.</p>
+    <button class="auth-text-action" type="button" id="reset-flows">Reset Data Alur Contoh</button>
+    <p id="reset-status" role="status" aria-live="polite"></p>
+    <section aria-labelledby="staff-title">
+      <h2 id="staff-title">Akses Staf dan MFA</h2>
+      <p>Alur Admin: aktivasi → pendaftaran autentikator → selesai. SuperAdmin menyimpan kode cadangan sebelum selesai. Kode MFA contoh: 123456.</p>
+      <ul>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=login">Login Admin</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=activation">Undangan dan aktivasi Admin</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=activation&amp;role=superadmin">Aktivasi SuperAdmin</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=activation-mfa">Pendaftaran autentikator</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=activation-backup&amp;role=superadmin">Simpan kode cadangan</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=backup-used">Kode cadangan sudah digunakan</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=mfa-reset-pending&amp;role=superadmin">Pemulihan oleh pihak berbeda</a>
+        </li>
+        <li>
+          <a href="/pages/auth/staff-login.html?view=session-expired">Sesi verifikasi berakhir</a>
+        </li>
+      </ul>
+    </section>
+    <section aria-labelledby="account-title">
+      <h2 id="account-title">Akun Pelanggan Lanjutan</h2>
+      <p>Gunakan kata sandi contoh ContohSandi2026 dan kode email 123456. Email lama tetap digunakan sebelum email baru terverifikasi. Alamat pesanan lama tidak berubah saat buku alamat diedit.</p>
+      <ul>
+        <li>
+          <a href="/pages/customer/account.html?section=profile">Profil dan perubahan email</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?section=addresses">Buku alamat</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=mapUnavailable&amp;section=addresses">Pemulihan lokasi gagal dimuat</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=emailPending&amp;section=profile">Email menunggu verifikasi</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=emailExpired&amp;section=profile">Kode email kedaluwarsa</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=deletionPending&amp;section=privacy">Penghapusan menunggu transaksi</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=deletionReady&amp;section=privacy">Penghapusan menunggu pemrosesan</a>
+        </li>
+        <li>
+          <a href="/pages/customer/account.html?state=googleOnly&amp;section=security">Akun Google tanpa kata sandi</a>
+        </li>
+      </ul>
+    </section>
+    <section aria-labelledby="google-title">
+      <h2 id="google-title">Masuk dan Penautan Google</h2>
+      <p>Tidak meniru halaman login Google. Rancangan menampilkan hasil provider, persetujuan akun baru, dan pembuktian akun RylVa melalui kata sandi atau kode email.</p>
+      <ul>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=new">Akun Google baru</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=linked">Identitas sudah tertaut</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=local">Buktikan kepemilikan akun lokal</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=pending">Menunggu konfirmasi Google</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=cancelled">Pengguna membatalkan</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=unverified">Email Google belum terverifikasi</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=conflict">Identitas tidak dapat ditautkan</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=expired">Konfirmasi kedaluwarsa</a>
+        </li>
+        <li>
+          <a href="/pages/auth/customer-login.html?preview=auth&amp;googleFlow=providerError">Gangguan provider</a>
+        </li>
+      </ul>
+    </section>
+    <section aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Katalog, Varian dan Stok</h2>
+      <p>Buka produk, pilih Pratinjau Storefront, lalu periksa nama, foto, harga SKU dan stok bebas pada lokasi yang dipilih. Pratinjau Draf membuka isian editor tanpa menyimpannya. Panel asli tetap terbuka pada tab semula; snapshot contoh kedaluwarsa setelah 20 menit.</p>
+      <ul>
+        <li>
+          <a href="/pages/staff/products.html?product=ficus">Produk dan pratinjau storefront</a>
+        </li>
+        <li>
+          <a href="/pages/staff/products.html?product=ficus&amp;mode=edit">Draf, kelengkapan dan varian</a>
+        </li>
+        <li>
+          <a href="/pages/staff/products.html?product=ficus&amp;mode=edit&amp;state=conflict">Perubahan bersamaan: ubah isian lalu simpan</a>
+        </li>
+        <li>
+          <a href="/pages/staff/products.html?product=ficus&amp;tab=stock">Saldo, reservasi dan stok bebas</a>
+        </li>
+        <li>
+          <a href="/pages/staff/products.html?role=superadmin">Persetujuan stok SuperAdmin</a>
+        </li>
+        <li>
+          <a href="/pages/staff/categories-attributes.html">Kategori dan atribut</a>
+        </li>
+        <li>
+          <a href="/pages/staff/production-materials.html">Bahan produksi dan batch</a>
+        </li>
+      </ul>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    document.getElementById("reset-flows").addEventListener("click", () =>
+    {
+      const sessionKeys = Object.keys(sessionStorage).filter((key) =>
+        key.startsWith("rylva-account-preview-v1:")
+          || key === "rylva-account-preview-access-v1"
+          || key === "rylva-customer-auth-preview-v1");
+      for (const key of sessionKeys)
+      {
+        sessionStorage.removeItem(key);
+      }
+      for (const key of Object.keys(localStorage).filter((key) => key.startsWith("rylva-catalog-design-v1:")))
+      {
+        localStorage.removeItem(key);
+      }
+      document.getElementById("reset-status").textContent = "Data contoh direset. Buka kembali halaman yang ingin diperiksa; panel produk yang masih terbuka dapat dimuat ulang untuk mengembalikan fixture awal.";
+    });
+  </script>
+</body>
+</html>
