@@ -797,10 +797,16 @@ async function verify()
       await shopper.waitForSelector("#checkout-consent:not(:disabled)");
       await shopper.click("#checkout-consent");
       await shopper.waitForSelector("#checkout-submit:not(:disabled)");
-      const response = shopper.waitForResponse((result) => result.url().endsWith("/api/checkout/place") && result.ok());
-      await shopper.click("#checkout-submit");
+      const [response] = await Promise.all([
+        shopper.waitForResponse((result) => result.url().endsWith("/api/checkout/place")),
+        shopper.click("#checkout-submit")
+      ]);
+      if (!response.ok())
+      {
+        throw new Error("Checkout could not create a fixture order (HTTP " + response.status() + ").");
+      }
       await shopper.waitForSelector("#checkout-result-title");
-      return (await response).json();
+      return response.json();
     };
     const online = await openCheckout();
     const availableLarge = async () =>
@@ -1109,6 +1115,7 @@ async function verify()
       fs.writeFileSync(reviewFile, JSON.stringify({ ...mismatch, gross_amount: reviewOrder.totalAmount + ".00" }));
       check((await recheck()).orderStatus === "SIAP_DIPROSES" && (await getQueue()).items.length === 0,
         "A matching gateway recheck restores an active reservation once and closes the case");
+      runPhp("tests/fixtures/auth-control.php", ["reset-checkout-test-limit"], environment);
       const manualOrder = await openCheckout();
       const { file: manualFile } = providerPath(manualOrder);
       const manualRecord = JSON.parse(fs.readFileSync(manualFile, "utf8"));

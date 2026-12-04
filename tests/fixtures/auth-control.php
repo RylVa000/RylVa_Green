@@ -30,6 +30,13 @@ elseif ($command === 'recovery-owner')
       rahasia_mfa_terenkripsi, 1, 'AKTIF' FROM akun_pengguna WHERE email = 'superadmin@auth.example.test'");
   echo '{}';
 }
+elseif ($command === 'reset-checkout-test-limit')
+{
+  $owner = $connection->query("SELECT id FROM akun_pengguna WHERE email = 'customer@auth.example.test'")->fetchColumn();
+  (new RylvaGreen\Infrastructure\Security\MySqlRateLimiter($connection, $fixture['settings']['sessionSecret']))
+    ->reset('RL-09', 'checkout:' . $owner, 3600);
+  echo '{}';
+}
 elseif ($command === 'defer-next-mail')
 {
   file_put_contents($fixture['directory'] . '/defer-next-mail', 'local-fixture');
