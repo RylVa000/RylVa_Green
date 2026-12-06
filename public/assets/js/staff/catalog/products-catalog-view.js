@@ -5,6 +5,20 @@ window.RylvaProductsCatalogView = (() =>
 {
   const expanded = new Set();
   const money = (value) => "Rp " + new Intl.NumberFormat("id-ID").format(Number(value));
+  const activityDateTime = new Intl.DateTimeFormat("id-ID",
+  {
+    dateStyle: "medium",
+    timeStyle: "medium",
+    timeZone: "Asia/Jakarta"
+  });
+
+  function formatActivityTime(utcDateTime)
+  {
+    // Audit dates are UTC DATETIME values without an offset.
+    const instant = new Date(utcDateTime?.replace(" ", "T") + "Z");
+    return Number.isNaN(instant.getTime()) ? "Waktu tidak tersedia" : activityDateTime.format(instant) + " WIB";
+  }
+
   function node(tag, className = "", text = "")
   {
     const element = document.createElement(tag);
@@ -359,12 +373,16 @@ window.RylvaProductsCatalogView = (() =>
     {
       activity.append(node("p", "product-help", "Belum ada perubahan tercatat."));
     }
+    const activityLabels = {
+      STOCK_RECEIPT_RECORDED: "Barang masuk dicatat",
+      PRODUCT_SAVED: "Produk disimpan",
+      PRODUCT_PRIMARY_SKU_CONVERTED: "Saldo SKU utama dialokasikan ke varian"
+    };
     product.history.forEach((entry) =>
     {
       const item = node("article", "product-movement");
-      item.append(node("h3", "", entry.kode_tindakan === "STOCK_RECEIPT_RECORDED" ? "Barang masuk dicatat"
-        : entry.kode_tindakan === "PRODUCT_SAVED" ? "Produk disimpan" : "Perubahan produk"),
-        node("p", "", entry.alasan_tindakan), node("p", "product-movement-meta", entry.waktu_kejadian + " UTC"));
+      item.append(node("h3", "", activityLabels[entry.kode_tindakan] ?? "Perubahan produk"),
+        node("p", "", entry.alasan_tindakan), node("p", "product-movement-meta", formatActivityTime(entry.waktu_kejadian)));
       activity.append(item);
     });
     const sections = [info, variants, stock, activity];

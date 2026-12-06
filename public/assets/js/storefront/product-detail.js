@@ -30,13 +30,39 @@
   let opener = null;
   let quoteVersion = 0;
   let shippingQuoteContext = null;
+  let shippingServices = [];
+  const courierPreviewLimit = 3;
+  let shippingAreas = [];
+  let shippingDestinationId = "";
   const savedShipping = history.state?.productShipping;
   const savedPostcode = savedShipping?.slug === slug && typeof savedShipping.postcode === "string"
     ? savedShipping.postcode.slice(0, 5) : "";
   let shippingPostcode = repository.workbench && repository.scenario === "shippingRates" ? "40526" : savedPostcode;
   let actionBarObserver = null;
-  const shippingDisabled = () => isStaffPreview || (repository.isLiveCatalog
-    && (!product?.shippingCouriers?.length || !variant?.weightGrams));
+  function shippingUnavailableReason()
+  {
+    if (isStaffPreview)
+    {
+      return "Cek ongkir dinonaktifkan dalam pratinjau.";
+    }
+    if (!repository.isLiveCatalog)
+    {
+      return "";
+    }
+    if (product.handling !== "TAHAN_LAMA" || !product.cartAvailable)
+    {
+      return "Estimasi berdasarkan kode pos belum tersedia untuk cara pengiriman produk ini.";
+    }
+    if (!Number.isSafeInteger(variant.weightGrams) || variant.weightGrams < 1)
+    {
+      return "Cek ongkir belum tersedia karena berat varian belum diisi.";
+    }
+    if (product.shippingAvailability === "configuration")
+    {
+      return "Layanan tarif kode pos belum memiliki konfigurasi yang lengkap.";
+    }
+    return product.shippingCouriers?.length ? "" : "Cek ongkir belum tersedia karena layanan tarif kode pos belum aktif.";
+  }
   const hoverZoomMedia = matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine)");
   const header = window.RylvaHomepageHeader.init(
   {
@@ -262,9 +288,9 @@
               <input id="product-postcode" name="postcode" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="Kode pos (5 angka)" value="${escapeHtml(shippingPostcode)}" aria-describedby="product-shipping-help product-shipping-result">
               <button class="product-button product-button-secondary" type="submit">Cek Ongkir</button>
             </div>
+            <div id="product-shipping-area-field">${shippingAreaMarkup()}</div>
             <p class="product-field-hint" id="product-shipping-help">
-              ${isStaffPreview ? "Cek ongkir dinonaktifkan dalam pratinjau."
-                : shippingDisabled() ? "Cek ongkir belum tersedia." : "Cek dengan kode pos tujuan, tanpa perlu masuk."}
+              ${shippingUnavailableReason() || "Cek dengan kode pos tujuan, tanpa perlu masuk."}
               <a href="/pages/public/shipping-information.html#ongkir" data-product-shipping-guide>Informasi Pengiriman</a>
             </p>
             <div class="product-shipping-result" id="product-shipping-result" aria-live="polite" hidden></div>
@@ -328,7 +354,7 @@
     {
       return;
     }
-    if (shippingDisabled())
+    if (shippingUnavailableReason())
     {
       content.querySelectorAll("#product-shipping input, #product-shipping button").forEach((control) => control.disabled = true);
     }
@@ -504,7 +530,7 @@
         {
           throw new Error("Produk belum tersedia untuk checkout. Periksa keranjang Anda.");
         }
-        sessionStorage.setItem("rylva-checkout-selection-v1", JSON.stringify([{ lineId: line.lineId, quantity: requested }]));
+        window.RylvaCartLiveRepository.prepareCheckout([{ lineId: line.lineId, quantity: requested }]);
         const path = "/pages/customer/checkout.html?from=cart";
         const target = cart.mode === "guest"
           ? "/pages/auth/customer-login.html?returnTo=" + encodeURIComponent(path) : path;
@@ -561,6 +587,7 @@
 
   function renderShippingMessage(title, message, state, retry = false)
   {
+    shippingServices = [];
     const result = document.getElementById("product-shipping-result");
     result.hidden = false;
     result.dataset.state = state;
@@ -570,6 +597,21 @@
       <h3>${escapeHtml(title)}</h3>
       <p>${escapeHtml(message)}</p>
       ${retry ? '<button class="product-shipping-retry" type="button" data-product-shipping-retry>Coba Lagi</button>' : ""}`;
+  }
+
+  function shippingAreaMarkup()
+  {
+    if (shippingUnavailableReason() || !shippingAreas.length)
+    {
+      return "";
+    }
+    return `
+      <label for="product-shipping-area">Pilih Kelurahan / Area</label>
+      <select id="product-shipping-area">
+        <option value="">Pilih area</option>
+        ${shippingAreas.map(({ id, label }) => `<option value="${escapeHtml(id)}"
+          ${String(id) === shippingDestinationId ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+      </select>`;
   }
 
   function invalidateShipping(reason, announce)
@@ -582,8 +624,9 @@
     const wasVisible = announce ?? !result.hidden;
     quoteVersion++;
     shippingQuoteContext = null;
+    shippingServices = [];
     const button = document.querySelector("#product-shipping button[type='submit']");
-    button.disabled = false;
+    button.disabled = Boolean(shippingUnavailableReason());
     button.textContent = "Cek Ongkir";
     button.removeAttribute("aria-busy");
     result.removeAttribute("aria-busy");
@@ -597,6 +640,21 @@
       result.replaceChildren();
       delete result.dataset.state;
     }
+  }
+
+  function shippingServicesMarkup(services)
+  {
+    return `
+      <ul class="product-shipping-services" aria-label="Layanan dan estimasi biaya pengiriman">
+        ${services.map((service) => `
+          <li>
+            <div>
+              <strong>${escapeHtml(service.name)}</strong>
+              <p>${escapeHtml(service.eta || "Estimasi tiba belum tersedia.")}</p>
+            </div>
+            <strong class="product-shipping-price">${money(service.price)}</strong>
+          </li>`).join("")}
+      </ul>`;
   }
 
   function renderShippingRates(response, requested)
@@ -620,6 +678,7 @@
       return;
     }
     const partial = response.partial || services.length < sourceServices.length;
+    shippingServices = services;
     const result = document.getElementById("product-shipping-result");
     result.hidden = false;
     result.dataset.state = partial ? "partial" : "success";
@@ -634,16 +693,10 @@
         ${response.preview ? '<span class="product-shipping-preview">Tarif contoh</span>' : ""}
         ${response.expired ? '<span class="product-shipping-preview">Tarif terakhir · kuota habis</span>' : ""}
       </div>
-      <ul class="product-shipping-services" aria-label="Layanan dan estimasi biaya pengiriman">
-        ${services.map((service) => `
-          <li>
-            <div>
-              <strong>${escapeHtml(service.name)}</strong>
-              <p>${escapeHtml(service.eta || "Estimasi tiba belum tersedia.")}</p>
-            </div>
-            <strong class="product-shipping-price">${money(service.price)}</strong>
-          </li>`).join("")}
-      </ul>
+      ${shippingServicesMarkup(services.slice(0, courierPreviewLimit))}
+      ${services.length > courierPreviewLimit ? `
+        <button class="home-panel-secondary product-shipping-more" type="button"
+          data-product-shipping-all aria-haspopup="dialog" aria-controls="home-dialog">Lihat Semua Kurir</button>` : ""}
       ${partial ? `
         <p class="product-shipping-partial">Sebagian tarif belum tersedia.</p>
         <button class="product-shipping-retry" type="button" data-product-shipping-retry>Coba Lagi</button>` : ""}
@@ -652,7 +705,7 @@
 
   async function checkShipping()
   {
-    if (shippingDisabled() || (!repository.isLiveCatalog && commerceDisabled))
+    if (shippingUnavailableReason() || (!repository.isLiveCatalog && commerceDisabled))
     {
       return;
     }
@@ -680,7 +733,7 @@
     }
     const version = ++quoteVersion;
     const requested = { postcode, productId: product.productId, variantId: variant.id, quantity: Number(quantity),
-      weightGrams: Number(quantity) * variant.weightGrams, couriers: product.shippingCouriers };
+      weightGrams: Number(quantity) * variant.weightGrams, couriers: product.shippingCouriers, destinationId: shippingDestinationId };
     shippingQuoteContext = requested;
     button.disabled = true;
     button.textContent = "Memeriksa…";
@@ -691,6 +744,18 @@
       const response = await repository.quote(postcode, requested);
       if (version === quoteVersion)
       {
+        if (response.need_area_selection)
+        {
+          shippingAreas = response.areas;
+          shippingDestinationId = "";
+          document.getElementById("product-shipping-area-field").innerHTML = shippingAreaMarkup();
+          renderShippingMessage("Pilih area tujuan", "Tarif akan dimuat setelah area dipilih.", "area-selection");
+          if (document.getElementById("product-shipping").contains(document.activeElement) || document.activeElement === document.body)
+          {
+            document.getElementById("product-shipping-area")?.focus();
+          }
+          return;
+        }
         renderShippingRates(response, requested);
         if (repository.workbench && repository.scenario === "shippingRates")
         {
@@ -819,6 +884,10 @@
     {
       document.getElementById("product-shipping").requestSubmit();
     }
+    else if (control.hasAttribute("data-product-shipping-all") && shippingServices.length > courierPreviewLimit)
+    {
+      openDialog("Layanan Pengiriman", shippingServicesMarkup(shippingServices));
+    }
     else if (control.hasAttribute("data-product-dismiss"))
     {
       control.closest(".product-feedback, .home-toast").hidden = true;
@@ -909,13 +978,25 @@
     else if (event.target.id === "product-postcode")
     {
       shippingPostcode = event.target.value;
+      shippingAreas = [];
+      shippingDestinationId = "";
+      document.getElementById("product-shipping-area-field").replaceChildren();
       event.target.removeAttribute("aria-invalid");
       invalidateShipping("postcode");
     }
   });
   content.addEventListener("change", (event) =>
   {
-    if (event.target.id === "product-variant")
+    if (event.target.id === "product-shipping-area")
+    {
+      shippingDestinationId = event.target.value;
+      invalidateShipping("area", false);
+      if (shippingDestinationId)
+      {
+        checkShipping();
+      }
+    }
+    else if (event.target.id === "product-variant")
     {
       const hadShippingResult = !document.getElementById("product-shipping-result").hidden;
       variant = product.variants.find((item) => item.id === event.target.value);

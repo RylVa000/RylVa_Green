@@ -732,6 +732,7 @@
       value="${type === "password" ? "" : escapeHtml(value)}" maxlength="${options.max || 100}"
       ${options.autocomplete ? `autocomplete="${options.autocomplete}"` : ""}
       ${options.inputmode ? `inputmode="${options.inputmode}"` : ""}
+      ${name === "newPassword" ? 'data-password-minimum="8"' : ""}
       ${options.placeholder ? `placeholder="${escapeHtml(options.placeholder)}"` : ""}
       aria-describedby="account-${name}-help account-${name}-error">`;
     return `<div class="account-field">

@@ -274,7 +274,7 @@ function selectProductType(type)
 
   for (const variant of productDraft.variants)
   {
-    if (!units.includes(variant.unit) && !catalogVariantReferenced(variant.id))
+    if (!units.includes(variant.unit) && !variant.primarySku && !catalogVariantReferenced(variant.id))
     {
       variant.unit = units[0];
     }
@@ -614,11 +614,32 @@ function renderProductEditor()
   }
 
   generator.append(pButton("Tambahkan kombinasi", "generate-variants"));
+  if (liveEditor)
+  {
+    const announcements = pNode("div");
+    announcements.setAttribute("role", "status");
+    const feedback = pNode("p", "product-feedback");
+    feedback.id = "product-combination-feedback";
+    feedback.hidden = true;
+    announcements.append(feedback);
+    generator.append(announcements);
+  }
   variants.append(generator);
+
+  if (liveEditor && productDraft.primarySkuSize)
+  {
+    const allocation = pNode("div");
+    allocation.append(pNote(`Saldo SKU ${productDraft.variants[0].sku} akan dipindahkan ke ${productDraft.primarySkuSize} saat produk disimpan.`),
+      productCheck("confirm-primary-sku", `Saya memastikan stok SKU lama sesuai dengan ${productDraft.primarySkuSize}`,
+        productDraft.primarySkuConfirmed, (checked) => productDraft.primarySkuConfirmed = checked));
+    variants.append(allocation);
+  }
 
   productDraft.variants.forEach((variant, index) => variants.append(renderCatalogVariantEditor(variant, index)));
   variants.append(pButton("Tambah satu varian", "add-variant"));
-  variants.append(pNote("Stok awal varian baru adalah 0. Setelah produk disimpan, gunakan Catat stok untuk menerima barang."));
+  variants.append(pNote(productDraft.primarySkuSize
+    ? "Ukuran tambahan dimulai dengan stok 0. Gunakan Catat stok untuk menerima barang setelah produk disimpan."
+    : "Stok awal varian baru adalah 0. Setelah produk disimpan, gunakan Catat stok untuk menerima barang."));
   const livePhotos = window.RylvaProductsLiveEditor?.photoFeedback();
   const photos = productFormSection("photos", "Foto produk", livePhotos
     ? "Unggah 1–8 foto JPG, PNG, atau WebP. Maksimal 5 MB per foto."
@@ -870,15 +891,17 @@ function renderCatalogVariantEditor(variant, index)
     }
   });
   const units = productUnitsFor(productDraft.type);
-  const lockedUnit = catalogVariantReferenced(variant.id);
+  const lockedUnit = Boolean(variant.primarySku) || catalogVariantReferenced(variant.id);
   const unitChoices = units.includes(variant.unit) ? units : [...units, variant.unit];
   fields.append(
     field("name", "Nama varian", "text", { required: true, maxLength: 100 }),
     field("sku", "SKU", "text", {
       required: !automaticSku,
+      disabled: Boolean(variant.primarySku),
       maxLength: 64,
-      help: automaticSku ? "Kosongkan untuk membuat SKU otomatis saat disimpan. Isi jika memakai SKU sendiri."
-        : "Unik di seluruh produk, termasuk produk nonaktif."
+      help: variant.primarySku ? "Varian ini mempertahankan SKU lama."
+        : automaticSku ? "Kosongkan untuk membuat SKU otomatis saat disimpan. Isi jika memakai SKU sendiri."
+          : "Unik di seluruh produk, termasuk produk nonaktif."
     }),
     field("price", "Harga normal (Rp)", "number", { required: true, min: 1 }),
     field("unit", "Satuan jual", "select",
@@ -898,7 +921,9 @@ function renderCatalogVariantEditor(variant, index)
     field("width", "Lebar (cm)", "number", { required: true, min: 0.1, step: "0.1" }),
     field("height", "Tinggi (cm)", "number", { required: true, min: 0.1, step: "0.1" })
   );
-  section.append(fields, productCheck(`${variant.id}-active`, "Varian aktif", variant.active, (checked) => variant.active = checked));
+  const allocatingPrimarySku = Boolean(variant.primarySku && productDraft.primarySkuSize);
+  section.append(fields, productCheck(`${variant.id}-active`, "Varian aktif", variant.active,
+    (checked) => variant.active = checked, allocatingPrimarySku));
   const existing = findCatalogVariant(variant.id);
   const hasUnbatchedBalance = !variant.batchTracked && Object.keys(productLocations)
     .some((locationId) => catalogStock(variant, locationId).balance > 0);
@@ -945,11 +970,13 @@ function renderCatalogVariantEditor(variant, index)
   }
 
   const remove = pButton("Hapus varian", "remove-variant", false, { variant: variant.id });
-  remove.disabled = Boolean(window.RylvaProductsLiveEditor?.isSavedVariant(variant.id) || existing && catalogVariantReferenced(variant.id));
+  remove.disabled = Boolean(variant.primarySku || window.RylvaProductsLiveEditor?.isSavedVariant(variant.id)
+    || existing && catalogVariantReferenced(variant.id));
   remove.setAttribute("aria-describedby", `variant-${variant.id}-help`);
-  const help = pNode("p", "product-help", remove.disabled
-    ? "Varian memiliki riwayat, reservasi, pengajuan stok, atau dipakai paket. Gunakan Nonaktif agar referensinya tetap tersedia."
-    : "Varian yang belum memiliki riwayat dapat dihapus dari produk.");
+  const help = pNode("p", "product-help", variant.primarySku ? "Varian ini terhubung dengan SKU lama."
+    : remove.disabled
+      ? "Varian memiliki riwayat, reservasi, pengajuan stok, atau dipakai paket. Gunakan Nonaktif agar referensinya tetap tersedia."
+      : "Varian yang belum memiliki riwayat dapat dihapus dari produk.");
   help.id = `variant-${variant.id}-help`;
   section.append(remove, help);
   return section;
@@ -1116,7 +1143,8 @@ function validateCatalogProduct(product)
     }
 
     const originalVariant = findCatalogVariant(variant.id)?.variant;
-    if (!productUnitsFor(product.type).includes(variant.unit) && !(live && originalVariant?.unit === variant.unit))
+    if (!productUnitsFor(product.type).includes(variant.unit)
+      && !(live && (variant.primarySku || originalVariant?.unit === variant.unit)))
     {
       add(`${variant.id}-unit`, `${variant.name}: satuan tidak sesuai jenis produk. Gunakan SKU baru untuk satuan berbeda pada barang yang sudah memiliki riwayat.`);
     }
@@ -1582,7 +1610,7 @@ async function productEditorAction(button)
       return;
     }
 
-    if (catalogVariantReferenced(variant.id))
+    if (variant.primarySku || catalogVariantReferenced(variant.id))
     {
       return;
     }
@@ -1650,9 +1678,15 @@ async function productEditorAction(button)
     const liveEditor = window.RylvaProductsLiveEditor;
     if (liveEditor)
     {
-      focusedVariant = liveEditor.addCombinations();
+      const result = liveEditor.addCombinations();
+      focusedVariant = result.variantId;
       if (!focusedVariant)
       {
+        const feedback = document.getElementById("product-combination-feedback");
+        feedback.classList.toggle("product-feedback--error", Boolean(result.error));
+        feedback.hidden = false;
+        feedback.textContent = result.message;
+        feedback.scrollIntoView({ block: "center" });
         return;
       }
     }

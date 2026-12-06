@@ -68,6 +68,7 @@ window.RylvaHomepageHeader = (() =>
     let requestVersion = 0;
     let pendingRemoval = null;
     let openedByClick = false;
+    let accountRequest = null;
 
     function renderWishlist()
     {
@@ -289,9 +290,8 @@ window.RylvaHomepageHeader = (() =>
       }
     }
 
-    function renderAccount()
+    function renderAccount(signedOut)
     {
-      const signedOut = window.RylvaCustomerPreviewAccess.isSignedOut();
       document.getElementById("home-account-panel-body").innerHTML = signedOut ? `
         <div class="home-account-welcome">
           <h3>Selamat datang di RylVa</h3>
@@ -301,7 +301,7 @@ window.RylvaHomepageHeader = (() =>
             <a class="home-panel-secondary" href="/pages/auth/customer-register.html">Daftar</a>
           </div>
         </div>` : `
-        <p class="home-panel-muted">Kelola akun dan aktivitas belanja Anda. Data akun masih pratinjau.</p>
+        ${window.RylvaBackend ? "" : '<p class="home-panel-muted">Kelola akun dan aktivitas belanja Anda. Data akun masih pratinjau.</p>'}
         <nav class="home-account-shortcuts" aria-label="Pintasan akun pelanggan">
           <a href="/pages/customer/account.html?section=profile">Profil Saya</a>
           <a href="/pages/customer/my-orders.html">Daftar Pesanan</a>
@@ -310,6 +310,59 @@ window.RylvaHomepageHeader = (() =>
           <a href="/pages/customer/account.html?section=security">Keamanan Akun</a>
           <a href="/pages/customer/account.html?section=privacy">Privasi &amp; Akun</a>
         </nav>`;
+    }
+
+    async function refreshAccount()
+    {
+      if (!window.RylvaBackend)
+      {
+        renderAccount(window.RylvaCustomerPreviewAccess.isSignedOut());
+        return;
+      }
+      const body = document.getElementById("home-account-panel-body");
+      body.setAttribute("aria-busy", "true");
+      body.innerHTML = '<p class="home-panel-loading" role="status">Memeriksa sesi akun…</p>';
+      accountRequest ||= window.RylvaBackend.request("/auth/session").finally(() =>
+      {
+        accountRequest = null;
+      });
+      try
+      {
+        const { account } = await accountRequest;
+        if (active === "account" && account?.id)
+        {
+          renderAccount(false);
+        }
+        else if (active === "account")
+        {
+          throw new Error("Sesi akun belum dapat dibaca.");
+        }
+      }
+      catch (error)
+      {
+        if (active !== "account")
+        {
+          return;
+        }
+        if (error.status === 401)
+        {
+          renderAccount(true);
+        }
+        else
+        {
+          body.innerHTML = `
+            <p role="status">Sesi akun belum dapat diperiksa. Coba lagi.</p>
+            <button class="home-button" type="button" data-header-account-retry>Coba Lagi</button>`;
+        }
+      }
+      finally
+      {
+        body.setAttribute("aria-busy", "false");
+        if (active === "account")
+        {
+          position();
+        }
+      }
     }
 
     function open(type, focus = false)
@@ -334,7 +387,7 @@ window.RylvaHomepageHeader = (() =>
       }
       else
       {
-        renderAccount();
+        refreshAccount();
       }
       position();
       document.dispatchEvent(new CustomEvent("rylva:header-panel"));
@@ -475,6 +528,11 @@ window.RylvaHomepageHeader = (() =>
       {
         wishlistStore.refresh();
       }
+      else if (control.hasAttribute("data-header-account-retry"))
+      {
+        panels.account.querySelector("[data-header-close]").focus();
+        refreshAccount();
+      }
       else if (control.dataset.headerWishlistReconcile)
       {
         wishlistStore.reconcile(control.dataset.headerWishlistReconcile);
@@ -518,6 +576,13 @@ window.RylvaHomepageHeader = (() =>
       }
     });
     backdrop.addEventListener("click", () => close(true));
+    window.addEventListener("pageshow", (event) =>
+    {
+      if (event.persisted && active === "account")
+      {
+        refreshAccount();
+      }
+    });
     window.addEventListener("resize", position);
     document.addEventListener("rylva:header-visibility", position);
     window.addEventListener("scroll", () =>

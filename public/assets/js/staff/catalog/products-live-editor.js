@@ -132,7 +132,8 @@ window.RylvaProductsLiveEditor = (() =>
       weight: value.weight, length: value.length / 10, width: value.width / 10, height: value.height / 10,
       salePrice: value.salePrice ?? 0, saleStart: wibDate(value.saleStart), saleEnd: wibDate(value.saleEnd),
       active: value === parent || value.active, batchTracked: parent.batchRequired, liveStock: value.stock,
-      liveAttributes: value.attributes && value !== parent ? structuredClone(value.attributes) : [], saved: value
+      liveAttributes: value.attributes && value !== parent ? structuredClone(value.attributes) : [], saved: value,
+      primarySku: value !== parent && value.sku === parent.sku
     };
   }
 
@@ -376,23 +377,37 @@ window.RylvaProductsLiveEditor = (() =>
     });
     if (!productDraft.variantOptions[0]?.attributeId || dimensions.some((options) => !options.length || options.some((item) => !item)))
     {
-      catalogFeedback("Pilih pembeda pertama dan minimal satu nilai aktif untuk setiap pembeda.", true);
-      return "";
+      return { message: "Pilih pembeda pertama dan minimal satu nilai aktif untuk setiap pembeda.", error: true };
     }
     if (dimensions.reduce((count, options) => count * options.length, 1) > 30)
     {
-      catalogFeedback("Pilih nilai yang menghasilkan maksimal 30 kombinasi sekali tambah.", true);
-      return "";
+      return { message: "Pilih nilai yang menghasilkan maksimal 30 kombinasi sekali tambah.", error: true };
     }
     const rows = dimensions.reduce((combinations, options) =>
       combinations.flatMap((row) => options.map((option) => [...row, option])), [[]]);
 
     const [first] = productDraft.variants;
     const original = productDraft.variants.length === 1 && !first.liveAttributes?.length ? first : null;
-    if (original?.saved && catalogVariantReferenced(original.id))
+    const current = catalogEditorContext.current;
+    const preservePrimarySku = Boolean(original?.saved && !current?.hasVariants
+      && (current?.primarySkuConversionRequired || catalogVariantReferenced(original.id)));
+    if (preservePrimarySku && findCatalogVariant(original.id)?.variant.liveStock?.reserved > 0)
     {
-      catalogFeedback("Produk ini masih memiliki saldo atau reservasi pada SKU utama. Perubahan ke stok per varian memerlukan penanganan stok terlebih dahulu.", true);
-      return "";
+      return {
+        message: "SKU utama memiliki reservasi aktif. Periksa tab Stok & reservasi, lalu selesaikan pesanan terkait sebelum konversi.",
+        error: true
+      };
+    }
+    if (preservePrimarySku)
+    {
+      if (original.batchTracked || current.stockPolicy !== "BUKAN_PAKET" || current.type === "BUKET_KUSTOM")
+      {
+        return { message: "Konversi SKU utama tersedia untuk produk jual biasa tanpa pelacakan batch.", error: true };
+      }
+      if (rows.length < 2)
+      {
+        return { message: "Pilih ukuran untuk SKU lama terlebih dahulu, lalu pilih minimal satu ukuran baru.", error: true };
+      }
     }
 
     const existing = original ? [] : productDraft.variants;
@@ -401,8 +416,7 @@ window.RylvaProductsLiveEditor = (() =>
     const expected = attributeKey(rows[0].map(({ attribute }) => attribute));
     if (existing.some((variant) => attributeKey(variant.liveAttributes || []) !== expected))
     {
-      catalogFeedback("Pakai kelompok pembeda yang sama dengan varian yang sudah ada.", true);
-      return "";
+      return { message: "Pakai kelompok pembeda yang sama dengan varian yang sudah ada.", error: true };
     }
 
     const used = new Set(existing.map((variant) => combinationKey(variant.liveAttributes)));
@@ -422,20 +436,26 @@ window.RylvaProductsLiveEditor = (() =>
       {
         const { price, unit, weight, length, width, height, active, salePrice, saleStart, saleEnd } = original;
         Object.assign(next, {
-          price, unit, weight, length, width, height, active, salePrice, saleStart, saleEnd,
-          sku: original.saved ? "" : original.sku
+          price, weight, length, width, height, active, salePrice, saleStart, saleEnd,
+          unit: preservePrimarySku ? (unitNames[current.unit] || current.unit.toLowerCase()) : unit,
+          sku: preservePrimarySku || !original.saved ? original.sku : "",
+          primarySku: preservePrimarySku
         });
+        if (preservePrimarySku)
+        {
+          productDraft.primarySkuSize = next.name;
+          productDraft.primarySkuConfirmed = false;
+        }
       }
       added.push(next);
       used.add(code);
     }
     if (!added.length)
     {
-      catalogFeedback("Kombinasi yang dipilih sudah ada di daftar varian.");
-      return "";
+      return { message: "Kombinasi yang dipilih sudah ada di daftar varian." };
     }
     productDraft.variants = [...existing, ...added];
-    return added[0].id;
+    return { variantId: added[0].id };
   }
 
   function readSku(variant)
@@ -491,6 +511,10 @@ window.RylvaProductsLiveEditor = (() =>
       images: draft.photos.map(({ key, alt, proof }) => ({ key, alt, ...(proof ? { proof } : {}) })),
       reason: current ? draft.editReason : "Produk baru dibuat melalui form katalog."
     };
+    if (draft.primarySkuSize)
+    {
+      result.preservePrimarySku = true;
+    }
     if (!fields.sku || variants.some((variant) => !variant.sku))
     {
       result.skuName = draft.skuName.trim();
@@ -699,6 +723,11 @@ window.RylvaProductsLiveEditor = (() =>
     {
       errors.push({ field: "editReason", message: "Isi alasan perubahan dengan 5–500 karakter." });
     }
+    if (draft.primarySkuSize && (!draft.primarySkuConfirmed || draft.variants.length < 2))
+    {
+      errors.push({ field: "confirm-primary-sku",
+        message: "Sisakan minimal dua varian dan konfirmasikan ukuran untuk SKU lama." });
+    }
     const hasVariants = Boolean(catalogEditorContext.current?.hasVariants || draft.variants.length > 1
       || draft.variants.some((variant) => variant.liveAttributes?.length));
     if (hasVariants)
@@ -718,10 +747,11 @@ window.RylvaProductsLiveEditor = (() =>
 
   return {
     open, categories, attributeRow, combinationFields, addCombinations, submit, upload, uploadExample, photoFeedback, previewLink,
-    canGenerateSku: (variant) => !variant.saved,
+    canGenerateSku: (variant) => !variant.saved && !variant.primarySku,
     isSavedVariant: (id) => id.startsWith("db-variant-"),
     defaultBatch: () => productDraft?.variants[0]?.batchTracked ?? false,
-    batchLocked: () => catalogEditorContext.base.variants.some((variant) => catalogVariantReferenced(variant.id)),
+    batchLocked: () => Boolean(productDraft?.primarySkuSize) || catalogEditorContext.base.variants
+      .some((variant) => catalogVariantReferenced(variant.id)),
     syncBatch(checked)
     {
       productDraft.variants.forEach((variant) => variant.batchTracked = checked);

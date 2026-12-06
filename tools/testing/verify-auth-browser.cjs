@@ -44,6 +44,13 @@ function installLocalTurnstileFixture()
       {
         widget.options["expired-callback"]();
       }
+    },
+    failLocalFixture(code)
+    {
+      for (const widget of widgets.values())
+      {
+        widget.options["error-callback"](code);
+      }
     }
   };
 }
@@ -262,13 +269,37 @@ async function verify()
     await authReady();
     check(await page.$$eval("#auth-form input:not([type=checkbox])", (elements) => elements.every((element) => element.placeholder.length > 0)),
       "Registration fields provide useful placeholders alongside visible labels");
+    check(await page.$eval("#auth-phone", (input) => input.autocomplete === "tel-national"
+      && input.previousElementSibling.textContent === "+62"), "Registration displays a fixed country code with a national-number input");
+    const passwordGuide = "#auth-password-requirements";
+    const consentPosition = () => page.$eval(".auth-consent", (element) => element.offsetTop);
+    const priorConsentPosition = await consentPosition();
+    check(await page.$eval(passwordGuide, (guide) => guide.hidden), "The password checklist stays out of the way before focus");
+    await page.focus("#auth-password");
+    check(await page.$eval(passwordGuide, (guide) => !guide.hidden && guide.textContent.includes("Minimal 8 karakter")
+      && guide.querySelectorAll('[data-met="true"]').length === 0), "Focusing an empty registration password immediately shows its rules");
+    check(await consentPosition() === priorConsentPosition
+      && await page.$eval(passwordGuide, (guide) => getComputedStyle(guide).position === "absolute"),
+    "Password guidance overlays the form without shifting the consent row");
+    await page.type("#auth-password", "12345678");
+    check(await page.$eval(passwordGuide, (guide) => guide.querySelectorAll('[data-met="true"]').length === 2),
+      "A common password meets the length rules while its common-password rule remains unchecked");
+    await capture("register-password-guidance-mobile", 390);
+    await page.setViewport({ width: 1440, height: 1000 });
+    await page.focus("#auth-confirmPassword");
+    check(await page.$eval(passwordGuide, (guide) => guide.hidden), "Password guidance closes on leaving the field");
     await page.waitForSelector('[data-auth-action="captcha-retry"]', { visible: true });
     check(await page.$eval("#auth-submit", (element) => element.disabled), "A failed CAPTCHA script blocks submission and offers retry");
     await page.click('[data-auth-action="captcha-retry"]');
     await page.waitForSelector("[data-local-captcha]", { visible: true });
+    await page.evaluate(() => window.turnstile.failLocalFixture("600010"));
+    check(await page.$eval("#auth-captcha-state", (state) => state.textContent.includes("Kode Turnstile 600010")),
+      "Customer forms surface the provider's error code for a failed Turnstile challenge");
+    await page.click('[data-auth-action="captcha-retry"]');
+    await page.waitForSelector("[data-local-captcha]", { visible: true });
     check(await page.$eval("#auth-submit", (element) => element.disabled), "Registration stays disabled before CAPTCHA verification");
     const password = "LocalBrowser-" + crypto.randomBytes(12).toString("hex");
-    await fill({ name: "Browser Plant Owner", phone: "08123456789", email: "browser@auth.example.test",
+    await fill({ name: "Browser Plant Owner", phone: "8123456789", email: "browser@auth.example.test",
       password, confirmPassword: password, consent: true });
     await page.click("[data-local-captcha]");
     await page.waitForFunction(() => !document.getElementById("auth-submit").disabled);
@@ -721,7 +752,10 @@ async function verify()
     await addressPage.click('[data-account-action="addAddress"]');
     await addressPage.click('[data-account-action="manualAddress"]');
     await addressPage.waitForSelector("#account-street");
-    const addressValues = { label: "Rumah Browser", recipient: "Penerima Browser", recipientPhone: "081234567890",
+    await addressPage.waitForSelector("#account-recipientPhone-country");
+    check(await addressPage.$eval("#account-recipientPhone-country", (prefix) => prefix.textContent === "+62"),
+      "Address editing displays the same country prefix as registration");
+    const addressValues = { label: "Rumah Browser", recipient: "Penerima Browser", recipientPhone: "81234567890",
       street: "Jalan Pengujian Nomor 10", village: "Kelurahan Contoh", district: "Kecamatan Contoh",
       city: "Bandung", province: "Jawa Barat", postcode: "40111", note: "Pagar contoh" };
     await addressPage.evaluate((values) =>
@@ -736,7 +770,8 @@ async function verify()
     await addressPage.click("#account-submit");
     await addressPage.waitForSelector(".account-address");
     check(await addressPage.$eval(".account-address", (element) => element.textContent.includes("Rumah Browser")
-      && element.dataset.primary === "true"), "The manual address form saves through the real backend and displays the primary address");
+      && element.textContent.includes("+6281234567890") && element.dataset.primary === "true"),
+      "The manual address form saves the canonical number through the real backend and displays the primary address");
     await addressPage.reload();
     await addressPage.waitForSelector(".account-address");
     check(await addressPage.$eval(".account-address-street", (element) => element.textContent.includes("Nomor 10")),

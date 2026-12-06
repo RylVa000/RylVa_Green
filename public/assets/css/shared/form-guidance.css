@@ -1,0 +1,109 @@
+.form-phone-control
+{
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.form-phone-prefix
+{
+  position: absolute;
+  inset-block: 20%;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 3.55rem;
+  border-inline-end: 1px solid var(--neutral-soft, #aec3b0);
+  color: var(--primary-dark, #0f2a1d);
+  font-size: 0.875rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.form-phone-control > input[type="tel"][data-form-guidance]
+{
+  inline-size: 100%;
+  padding-inline-start: 4.3rem;
+}
+
+.form-password-anchor
+{
+  position: relative;
+}
+
+.form-password-requirements
+{
+  position: absolute;
+  z-index: 5;
+  inset-block-end: calc(100% + 0.5rem);
+  inset-inline: 0;
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--neutral-soft, #aec3b0);
+  border-radius: 12px;
+  background: var(--color-paper-2, #f0f3ed);
+  color: var(--primary-dark, #0f2a1d);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  list-style: none;
+  pointer-events: none;
+  box-shadow: 0 0.375rem 1.125rem color-mix(in srgb, var(--primary-dark, #0f2a1d) 18%, transparent);
+}
+
+.form-password-requirements[data-placement="below"]
+{
+  inset-block: calc(100% + 0.5rem) auto;
+}
+
+.form-password-requirements[hidden]
+{
+  display: none;
+}
+
+.form-password-requirements li
+{
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.form-password-mark
+{
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  align-self: start;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid var(--primary-light, #6b9071);
+  border-radius: 4px;
+}
+
+.form-password-mark svg
+{
+  visibility: hidden;
+}
+
+[data-met="true"] > .form-password-mark
+{
+  border-color: var(--primary, #375534);
+  background: var(--primary, #375534);
+  color: #fff;
+}
+
+[data-met="true"] > .form-password-mark svg
+{
+  visibility: visible;
+}
+
+.form-guidance-sr
+{
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

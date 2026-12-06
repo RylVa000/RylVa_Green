@@ -147,14 +147,29 @@
       ? (product, variantId, quantity) => liveCart.add(product.productId, product.hasVariants ? variantId : null, quantity)
       : unavailable,
     remove: liveCart && !staffPublished ? (lineId) => liveCart.mutate(lineId, null) : unavailable,
-    async quote(postcode, { weightGrams, couriers })
+    async quote(postcode, { weightGrams, couriers, destinationId })
     {
-      const outcomes = await Promise.allSettled(couriers.map((courier) =>
+      const fetchRate = (courier) =>
       {
         const query = new URLSearchParams({ action: "rates", postal_code: postcode, weight_gram: String(weightGrams), courier });
+        if (destinationId)
+        {
+          query.set("destination_id", destinationId);
+        }
         return request("/api_shipping.php?" + query);
-      }));
+      };
+      const [first] = await Promise.allSettled([fetchRate(couriers[0])]);
+      if (first.status === "fulfilled" && first.value.need_area_selection)
+      {
+        return first.value;
+      }
+      const outcomes = [first, ...await Promise.allSettled(couriers.slice(1).map(fetchRate))];
       const quotes = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const selection = quotes.find(({ value }) => value.need_area_selection);
+      if (selection)
+      {
+        return selection.value;
+      }
       if (!quotes.length)
       {
         throw outcomes[0].reason;

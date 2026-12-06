@@ -698,12 +698,7 @@
       const path = "/pages/customer/checkout.html?from=cart";
       try
       {
-        sessionStorage.setItem("rylva-checkout-selection-v1", JSON.stringify([...selected]));
-        const previous = JSON.parse(sessionStorage.getItem("rylva-checkout-order-intent-v1"));
-        if (previous?.completed)
-        {
-          sessionStorage.removeItem("rylva-checkout-order-intent-v1");
-        }
+        repository.prepareCheckout([...selected]);
       }
       catch
       {

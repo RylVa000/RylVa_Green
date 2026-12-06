@@ -254,6 +254,19 @@ async function verify()
     check(persisted.sku === "P" + id.padStart(3, "0") + "-PRODUKTEST-BROWSER-RG",
       "Leaving SKU blank in the editor saves the category code, short product name and optional brand code");
     check(persisted.name === "Produk Browser" && persisted.images.length === 1 && persisted.stock.balance === 0, "Photos and product fields persist with zero initial stock");
+    const activityTime = new Intl.DateTimeFormat("id-ID",
+    {
+      dateStyle: "medium",
+      timeStyle: "medium",
+      timeZone: "Asia/Jakarta"
+    });
+    const expectedActivity = persisted.history.map(({ waktu_kejadian: utcDateTime }) =>
+      activityTime.format(new Date(utcDateTime.replace(" ", "T") + "Z")) + " WIB");
+    await page.click('[data-detail-tab="activity"]');
+    const displayedActivity = await page.$$eval(".product-panel:not([hidden]) .product-movement-meta",
+      (rows) => rows.map((row) => row.textContent));
+    check(expectedActivity.length > 0 && JSON.stringify(displayedActivity) === JSON.stringify(expectedActivity),
+      "The active product history tab displays UTC audit dates in Jakarta time");
     check(JSON.stringify(persisted.careSections.map((entry) => [entry.title, entry.icon, entry.text])) === JSON.stringify(care)
       && persisted.careSections[0].open && persisted.careSections.slice(1).every((entry) => !entry.open),
       "Four independently editable care sections persist through the authenticated product API");
@@ -339,6 +352,43 @@ async function verify()
     await searchCombo("0-values", seed.options[1].name.toLowerCase());
     await page.screenshot({ path: path.join(output, "variant-search-1440.png") });
     await page.keyboard.press("Enter");
+    await page.evaluate(() => catalogEditorContext.base.variants[0].liveStock.reserved = 1);
+    await page.$eval('[data-action="generate-variants"]', (button) => button.scrollIntoView({ block: "center" }));
+    await page.click('[data-action="generate-variants"]');
+    check(await page.evaluate(() =>
+    {
+      const feedback = document.getElementById("product-combination-feedback");
+      const bounds = feedback.getBoundingClientRect();
+      return !feedback.hidden && feedback.classList.contains("product-feedback--error")
+        && feedback.textContent.includes("reservasi aktif") && bounds.top >= 0 && bounds.bottom <= innerHeight
+        && productDraft.variants.length === 1;
+    }), "An active reservation explains the blocker below the combination button");
+    await page.evaluate(() =>
+    {
+      window.unstockedVariantDraft = structuredClone(productDraft);
+      catalogEditorContext.base.variants[0].liveStock.reserved = 0;
+      catalogEditorContext.base.variants[0].liveStock.balance = 4;
+    });
+    await page.$eval('[data-action="generate-variants"]', (button) => button.click());
+    await page.waitForSelector("#product-confirm-primary-sku", { visible: true });
+    check(await page.evaluate(() =>
+    {
+      const size = productDraft.variants[0];
+      return productDraft.variants.length === 2 && size.sku === catalogEditorContext.current.sku
+        && document.getElementById("product-" + size.id + "-sku").disabled
+        && !document.getElementById("product-confirm-primary-sku").checked;
+    }), "A stocked SKU opens its matching size with the existing code locked and an explicit confirmation");
+    await page.$eval("#product-confirm-primary-sku", (checkbox) => checkbox.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.click("#product-confirm-primary-sku");
+    check(await page.evaluate(() => productDraft.primarySkuConfirmed), "The selected old inventory size can be confirmed");
+    await page.evaluate(({ balance, reserved }) =>
+    {
+      Object.assign(catalogEditorContext.base.variants[0].liveStock, { balance, reserved });
+      productDraft = window.unstockedVariantDraft;
+      delete window.unstockedVariantDraft;
+      productVariantEditorId = "generator";
+      refreshProductEditor();
+    }, beforeConversion.stock);
     await page.$eval('[data-action="generate-variants"]', (button) => button.click());
     await page.waitForFunction(() => productDraft.variants.length === 2);
     const newVariants = await page.evaluate(() => productDraft.variants.map(({ id, sku, price, weight, liveAttributes }) =>
@@ -346,6 +396,9 @@ async function verify()
     check(newVariants[0].price === beforeConversion.price && newVariants[0].weight === beforeConversion.weight
       && newVariants.every((item) => item.liveAttributes.length === 1 && !item.sku),
     "Converting a single-SKU product carries its price and packaging to the first defined variant");
+    await page.waitForSelector("#product-" + newVariants[0].id + "-price", { visible: true });
+    await page.click("#variant-editor-" + newVariants[1].id + " > summary");
+    await page.waitForSelector("#product-" + newVariants[1].id + "-price", { visible: true });
     await fill({ sku: "BROWSER-SKU-K" }, newVariants[0].id);
     await fill({ price: 12000, weight: 100, length: 10, width: 10, height: 10 }, newVariants[1].id);
     await fill({ editReason: "Tambahkan SKU varian", skuName: "Browser", skuSuffix: "RG" });
@@ -379,7 +432,12 @@ async function verify()
     await page.screenshot({ path: path.join(output, "variant-search-390.png") });
     await page.keyboard.press("Enter");
     await page.click('[data-action="generate-variants"]');
-    check(await page.evaluate(() => productDraft.variants.length === 2), "Generating an existing attribute combination does not duplicate it");
+    check(await page.evaluate(() =>
+    {
+      const feedback = document.getElementById("product-combination-feedback");
+      return productDraft.variants.length === 2 && !feedback.hidden
+        && feedback.textContent.includes("sudah ada di daftar varian");
+    }), "Generating an existing combination shows feedback without adding a duplicate");
     await page.click('[data-action="cancel-editor"]');
     await waitDetail();
     await page.setViewport({ width: 1440, height: 1000 });

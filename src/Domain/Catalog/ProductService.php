@@ -34,6 +34,12 @@ final class ProductService
     {
       $result = isset($query['id']) ? ['item' => $this->repository->detail(TaxonomyInput::id($query['id']))]
         : $this->repository->listing($query);
+      if (isset($result['item']) && !$result['item']['hasVariants'])
+      {
+        $item = $result['item'];
+        $result['item']['primarySkuConversionRequired'] = $item['stock']['balance'] !== 0
+          || $this->repository->references('produk', (int) $item['id']) > 0;
+      }
       $result['metadata'] = $this->repository->metadata();
       if ($actor['peran'] === 'SUPERADMIN' && $result['metadata']['locations'] === []
         && !$this->repository->hasStockLocations())
@@ -103,19 +109,31 @@ final class ProductService
         $beforeSnapshot = $before === null ? null : $this->productAudit($before, $existing);
         $normalized = (new ProductRelations($connection, $this->repository))->validate($values, $existing);
         $oldVariants = $id === null ? [] : array_column($this->repository->variants($id), null, 'id');
+        $conversion = $normalized['preservePrimarySku'] ? new PrimarySkuConversion($connection) : null;
+        $conversion?->validate($before, $normalized, $oldVariants);
+        // SKU induk tetap menjadi identitas pesanan lama. Hanya varian yang mewarisi stok boleh memakai kode yang sama.
+        $legacySkuId = null;
+        foreach ($oldVariants as $oldVariant)
+        {
+          if ($oldVariant['sku_varian'] === $before['sku'])
+          {
+            $legacySkuId = (int) $oldVariant['id'];
+            break;
+          }
+        }
         $seenIds = [];
         $seenSkus = [];
         if ($normalized['sku'] !== '')
         {
-          $this->sku($normalized['sku'], $id, null, $seenSkus);
+          $this->sku($normalized['sku'], $id, $legacySkuId, $seenSkus);
         }
         $priceChanges = [];
         if ($before !== null)
         {
           $references = $this->repository->references('produk', $id);
-          if (($references > 0 || (int) $before['jumlah_stok_jual'] !== 0)
+          if (($legacySkuId !== null || $references > 0 || (int) $before['jumlah_stok_jual'] !== 0)
             && ($before['sku'] !== $normalized['sku'] || $before['satuan_jual'] !== $normalized['unit']
-              || (bool) $before['memiliki_varian'] !== $normalized['hasVariants']
+              || ($conversion === null && (bool) $before['memiliki_varian'] !== $normalized['hasVariants'])
               || (bool) $before['wajib_pencatatan_batch'] !== $normalized['batchRequired']
               || $before['kebijakan_stok_paket'] !== $normalized['stockPolicy']))
           {
@@ -123,7 +141,7 @@ final class ProductService
           }
           $this->priceChanges($this->values($before, ProductInput::FIELDS), $normalized, $priceChanges);
         }
-        foreach ($normalized['variants'] as $variant)
+        foreach ($normalized['variants'] as $position => $variant)
         {
           $variantId = $variant['id'];
           if ($variantId !== null && (!isset($oldVariants[$variantId]) || isset($seenIds[$variantId])))
@@ -135,7 +153,8 @@ final class ProductService
             $seenIds[$variantId] = true;
             $old = $oldVariants[$variantId];
             $oldDefinition = array_values(array_filter($existing['variants'], static fn (array $item): bool => (int) $item['id'] === $variantId))[0];
-            if (($this->repository->references('varian_produk', $variantId) > 0 || (int) $old['jumlah_stok_varian'] !== 0)
+            if (($variantId === $legacySkuId || $this->repository->references('varian_produk', $variantId) > 0
+              || (int) $old['jumlah_stok_varian'] !== 0)
               && ($old['sku_varian'] !== $variant['sku'] || $old['satuan_jual_varian'] !== $variant['unit']
                 || $this->combination($oldDefinition['attributes']) !== $this->combination($variant['attributes'])))
             {
@@ -143,7 +162,12 @@ final class ProductService
             }
             $this->priceChanges($this->values($old, ProductInput::VARIANT_FIELDS), $variant, $priceChanges);
           }
-          if ($variant['sku'] !== '')
+          $inheritsPrimarySku = $conversion !== null && $position === 0;
+          if ($inheritsPrimarySku)
+          {
+            $this->priceChanges($this->values($before, ProductInput::FIELDS), $variant, $priceChanges);
+          }
+          elseif ($variant['sku'] !== '' && ($variantId === null || $variantId !== $legacySkuId))
           {
             $this->sku($variant['sku'], null, $variantId, $seenSkus);
           }
@@ -162,6 +186,7 @@ final class ProductService
         {
           $imageVariants[$image['kunci_penyimpanan_berkas']] = $image['varian_produk_id'];
         }
+        $balances = $conversion?->takePrimaryBalance($id, (int) $before['jumlah_stok_jual'], (int) $actor['id']) ?? [];
         $productColumns = [...$this->columns($normalized, ProductInput::FIELDS),
           'kategori_utama_id' => $normalized['primaryCategory'], ...($id === null ? ['dibuat_oleh_akun_id' => $actor['id']] : [])];
         if ($normalized['sku'] === '')
@@ -203,6 +228,15 @@ final class ProductService
           $variantId = $this->persist('varian_produk', $variant['id'], [...$this->columns($variant, ProductInput::VARIANT_FIELDS),
             'produk_id' => $targetId, 'urutan_tampil' => $position, 'status_varian_utama' => (int) ($position === ($defaultVariant ?? 0))]);
           $relations->writeAttributes($variantId, $variant['attributes'], true);
+          if ($conversion !== null && $position === 0)
+          {
+            $conversion->assignToVariant($targetId, $variantId, $balances, (int) $actor['id']);
+            $record(['actorId' => (int) $actor['id'], 'role' => $actor['peran'], 'action' => 'PRODUCT_PRIMARY_SKU_CONVERTED',
+              'objectType' => 'produk', 'objectId' => (string) $targetId,
+              'before' => ['sku' => $before['sku'], 'balance' => (int) $before['jumlah_stok_jual']],
+              'after' => ['sku' => $variant['sku'], 'variantId' => $variantId, 'attributes' => $variant['attributes']],
+              'reason' => $reason]);
+          }
           $record(['actorId' => (int) $actor['id'], 'role' => $actor['peran'], 'action' => 'PRODUCT_VARIANT_SAVED',
             'objectType' => 'produk', 'objectId' => (string) $targetId,
             'before' => isset($oldVariants[$variantId]) ? [...$this->variantAudit($oldVariants[$variantId]),
@@ -364,7 +398,8 @@ final class ProductService
     foreach ($variants as $variant)
     {
       $used = $used || $this->repository->references('varian_produk', (int) $variant['id']) > 0
-        || (int) $variant['jumlah_stok_varian'] !== 0;
+        || (int) $variant['jumlah_stok_varian'] !== 0
+        || ($variantId !== null && $variant['sku_varian'] === $product['sku']);
     }
     if ($used)
     {

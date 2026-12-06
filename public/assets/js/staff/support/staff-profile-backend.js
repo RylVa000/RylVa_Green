@@ -195,6 +195,10 @@
     input.minLength = name === "name" ? 2 : name === "newPassword" ? 12 : 0;
     input.autocomplete = name === "currentPassword" ? "current-password"
       : type === "password" ? "new-password" : name === "name" ? "name" : "tel";
+    if (name === "newPassword")
+    {
+      input.dataset.passwordMinimum = "12";
+    }
     wrapper.append(caption, input);
     if (type === "password")
     {
@@ -223,7 +227,7 @@
       field(form, "currentPassword", "Kata sandi saat ini", "password");
       if (kind === "password")
       {
-        field(form, "newPassword", "Kata sandi baru (12–128 karakter)", "password");
+        field(form, "newPassword", "Kata sandi baru", "password");
         field(form, "confirmPassword", "Ulangi kata sandi baru", "password");
       }
     }
@@ -257,7 +261,7 @@
       {
         const form = document.getElementById("staff-profile-form");
         const savedProfile = editing.kind === "profile" && snapshot.name === form.elements.name.value.trim()
-          && snapshot.phone === form.elements.phone.value.trim();
+          && snapshot.phone === window.RylvaFormGuidance.normalizePhone(form.elements.phone.value);
         const endedSession = editing.kind === "revokeSession" && !snapshot.sessions.some((item) => item.id === editing.id);
         if (savedProfile || endedSession)
         {

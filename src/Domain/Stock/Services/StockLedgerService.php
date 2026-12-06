@@ -183,8 +183,18 @@ final class StockLedgerService
   private function apply(array $m): array
   {
     $product = $this->lockProduct($m['productId']);
+    $legacyReturn = $m['variantId'] === null && (bool) $product['memiliki_varian'] && $m['referenceType'] === 'PESANAN'
+      && in_array($m['type'], ['PEMBATALAN_RESTOK', 'RETUR_LAYAK'], true);
+    if ($legacyReturn)
+    {
+      // Pesanan lama tetap menunjuk produk tanpa varian. SKU yang sama menandai varian penerima stok lama.
+      $statement = $this->connection->prepare('SELECT id FROM varian_produk WHERE produk_id = ? AND sku_varian = ? FOR UPDATE');
+      $statement->execute([$m['productId'], $product['sku']]);
+      $variantId = $statement->fetchColumn();
+      $m['variantId'] = $variantId === false ? null : (int) $variantId;
+    }
     $variant = $this->lockVariant($product, $m['variantId']);
-    $replay = $this->findReplay($m);
+    $replay = $this->findReplay($m, $legacyReturn);
     if ($replay !== null)
     {
       return $replay;
@@ -267,7 +277,7 @@ final class StockLedgerService
 
   private function lockProduct(int $productId): array
   {
-    $statement = $this->connection->prepare('SELECT id, memiliki_varian, wajib_pencatatan_batch, jumlah_stok_jual
+    $statement = $this->connection->prepare('SELECT id, sku, memiliki_varian, wajib_pencatatan_batch, jumlah_stok_jual
       FROM produk WHERE id = ? FOR UPDATE');
     $statement->execute([$productId]);
     $product = $statement->fetch(PDO::FETCH_ASSOC);
@@ -302,7 +312,7 @@ final class StockLedgerService
     return $variant;
   }
 
-  private function findReplay(array $m): ?array
+  private function findReplay(array $m, bool $legacyReturn): ?array
   {
     $statement = $this->connection->prepare('SELECT id, produk_id, varian_produk_id, lokasi_stok_id, jenis_mutasi_stok,
         perubahan_kuantitas, saldo_setelah_mutasi, batch_persediaan_id, jenis_referensi, referensi_id,
@@ -314,7 +324,8 @@ final class StockLedgerService
     {
       return null;
     }
-    $sameVariant = $row['varian_produk_id'] === null ? $m['variantId'] === null : (int) $row['varian_produk_id'] === $m['variantId'];
+    $sameVariant = $row['varian_produk_id'] === null ? $m['variantId'] === null || $legacyReturn
+      : (int) $row['varian_produk_id'] === $m['variantId'];
     if ((int) $row['produk_id'] !== $m['productId'] || !$sameVariant || (int) $row['lokasi_stok_id'] !== $m['locationId']
       || $row['jenis_mutasi_stok'] !== $m['type'] || (int) $row['perubahan_kuantitas'] !== $m['delta']
       || $row['jenis_referensi'] !== $m['referenceType'] || $row['alasan_mutasi'] !== $m['reason']

@@ -18,6 +18,11 @@ final class CatalogMediaStorage
       ? dirname($root, 2) . '/shared/catalog-media' : $root . '/storage/catalog-media';
   }
 
+  public static function orderEvidenceDirectory(string $root): string
+  {
+    return dirname(self::directory($root)) . '/order-evidence';
+  }
+
   public function upload(string $bytes, int $actorId): array
   {
     if (!CatalogImageProcessor::available())

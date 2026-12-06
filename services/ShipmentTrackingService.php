@@ -5,6 +5,7 @@ namespace RylvaGreen\Shipping;
 
 use Closure;
 use PDO;
+use RylvaGreen\Domain\Orders\TrackingCourier;
 use RylvaGreen\Http\HttpException;
 
 require_once __DIR__ . '/ShippingHttp.php';
@@ -27,27 +28,35 @@ final class ShipmentTrackingService
   public function trackWaybill(string $waybillNumber, string $courier): array
   {
     $waybill = trim($waybillNumber);
-    $courier = strtolower(trim($courier));
-    if (!preg_match('/^[A-Za-z0-9._-]{3,100}$/D', $waybill) || !isset($this->config['courierAliases'][$courier]))
+    $code = TrackingCourier::code($courier);
+    if (!preg_match('/^[A-Za-z0-9._-]{3,100}$/D', $waybill))
     {
-      throw new HttpException(422, 'INVALID_TRACKING_INPUT', 'Nomor resi atau kode kurir tidak valid.');
+      throw new HttpException(422, 'INVALID_TRACKING_INPUT', 'Format nomor resi tidak valid. Hubungi toko untuk memeriksa resi.');
     }
-    $code = $this->config['courierAliases'][$courier];
+    if ($code === null)
+    {
+      throw new HttpException(422, 'UNSUPPORTED_TRACKING_COURIER', 'Pelacakan BinderByte belum tersedia untuk kurir ini.');
+    }
     $stored = $this->shipment($waybill, $code);
     $existing = $this->reuse($stored);
     if ($existing !== null)
     {
       return $existing;
     }
-    return ShippingHttp::locked($this->db, 'tracking:' . $stored['shipment_id'], function () use ($waybill, $code): array
+    $shipmentId = $stored['shipment_id'];
+    return ShippingHttp::locked($this->db, 'tracking:' . $shipmentId, function () use ($waybill, $code, $shipmentId): array
     {
       $stored = $this->shipment($waybill, $code);
+      if ($stored['shipment_id'] !== $shipmentId)
+      {
+        throw new HttpException(409, 'TRACKING_CHANGED', 'Resi berubah saat diperiksa. Buka ulang detail pesanan.');
+      }
       $existing = $this->reuse($stored);
       if ($existing !== null)
       {
         return $existing;
       }
-      $key = $this->config['binderByteKey'];
+      $key = trim($this->config['binderByteKey']);
       if (!$this->config['trackingEnabled'] || $key === '')
       {
         throw new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Pelacakan BinderByte belum diaktifkan.');
@@ -57,18 +66,18 @@ final class ShipmentTrackingService
       ], '', '&', PHP_QUERY_RFC3986);
       $response = ($this->http)('GET', $url, []);
       $body = $response['body'] ?? null;
-      if ($response['status'] !== 200 || (int) ($body['status'] ?? 0) !== 200
-        || strcasecmp((string) ($body['data']['summary']['awb'] ?? ''), $waybill) !== 0)
+      $providerStatus = (int) ($body['status'] ?? $response['status']);
+      if ($response['status'] !== 200 || $providerStatus !== 200)
       {
-        if ($response['status'] === 429 || preg_match('/credit|kuota|quota/i', (string) ($body['message'] ?? '')))
-        {
-          throw new HttpException(429, 'SHIPPING_QUOTA', 'Kuota pelacakan sedang habis.');
-        }
-        throw new HttpException(503, 'TRACKING_NOT_READY', 'Kurir belum menyediakan pembaruan untuk resi ini.');
+        $message = is_string($body['message'] ?? null) ? $body['message'] : '';
+        throw $this->providerError($response['status'], $providerStatus, $message);
       }
-      $status = strtoupper(trim((string) ($body['data']['summary']['status'] ?? '')));
+      $reportedWaybill = $body['data']['summary']['awb'] ?? null;
+      $reportedStatus = $body['data']['summary']['status'] ?? null;
+      $status = is_string($reportedStatus) ? strtoupper(trim($reportedStatus)) : '';
       $events = $body['data']['history'] ?? [];
-      if (!preg_match('/^[A-Z][A-Z _-]{0,29}$/D', $status) || !is_array($events))
+      if (!is_string($reportedWaybill) || strcasecmp(trim($reportedWaybill), $waybill) !== 0
+        || !preg_match('/^[A-Z][A-Z _-]{0,29}$/D', $status) || !is_array($events))
       {
         throw new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Status pelacakan dari kurir belum dapat dibaca.');
       }
@@ -90,7 +99,7 @@ final class ShipmentTrackingService
       {
         throw new HttpException(409, 'TRACKING_CHANGED', 'Resi berubah saat diperiksa. Buka ulang detail pesanan.');
       }
-      return ['source' => 'api', 'trackingStatus' => $status, 'history' => $history,
+      return ['source' => 'api', 'trackingStatus' => $status, 'carrierStatus' => $status, 'history' => $history,
         'lastTrackedAt' => gmdate('Y-m-d\TH:i:s\Z')];
     });
   }
@@ -98,21 +107,40 @@ final class ShipmentTrackingService
   private function shipment(string $waybill, string $courier): array
   {
     $m = $this->mapping;
-    $aliases = array_keys($this->config['courierAliases'], $courier, true);
-    $marks = implode(', ', array_fill(0, count($aliases), '?'));
     $statement = $this->db->prepare("SELECT s.{$m['id']} AS shipment_id, s.{$m['courier']} AS courier_code,
       s.{$m['shipmentStatus']} AS shipment_status, s.{$m['status']} AS tracking_status, s.{$m['history']} AS history_json,
       s.{$m['lastChecked']} AS last_checked, COALESCE(s.{$m['handoff']}, s.{$m['created']}) AS waybill_created
       FROM {$m['table']} s JOIN {$m['orders']} o ON o.{$m['ordersId']} = s.{$m['orderId']}
-      WHERE s.{$m['waybill']} = ? AND o.{$m['customer']} = ? AND LOWER(s.{$m['courier']}) IN ($marks)
-      ORDER BY s.{$m['id']} DESC LIMIT 1");
-    $statement->execute([$waybill, $this->customerId, ...$aliases]);
-    $row = $statement->fetch(PDO::FETCH_ASSOC);
-    if ($row === false)
+      WHERE s.{$m['waybill']} = ? AND o.{$m['customer']} = ? ORDER BY s.{$m['id']} DESC");
+    $statement->execute([$waybill, $this->customerId]);
+    while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false)
     {
-      throw new HttpException(404, 'TRACKING_NOT_FOUND', 'Resi tidak ditemukan untuk akun ini.');
+      if (TrackingCourier::code($row['courier_code']) === $courier)
+      {
+        $statement->closeCursor();
+        return $row;
+      }
     }
-    return $row;
+    throw new HttpException(404, 'TRACKING_NOT_FOUND', 'Resi tidak ditemukan untuk akun ini.');
+  }
+
+  private function providerError(int $httpStatus, int $status, string $message): HttpException
+  {
+    if ($httpStatus === 429 || $status === 429 || preg_match('/credit|kuota|quota/i', $message))
+    {
+      return new HttpException(429, 'SHIPPING_QUOTA', 'Kuota pelacakan sedang habis. Coba lagi nanti.');
+    }
+    if (in_array($httpStatus, [401, 403], true) || in_array($status, [401, 403], true)
+      || preg_match('/api[ _-]?key/i', $message))
+    {
+      return new HttpException(503, 'SHIPPING_ACCESS_UNAVAILABLE', 'Akses pelacakan kurir belum tersedia. Hubungi toko untuk bantuan.');
+    }
+    if (in_array($httpStatus, [404, 410], true) || in_array($status, [404, 410], true)
+      || preg_match('/not found|expired|tidak ditemukan|kedaluwarsa|kadaluarsa/i', $message))
+    {
+      return new HttpException(503, 'TRACKING_NOT_READY', 'Resi belum terbaca atau sudah kedaluwarsa di sistem kurir. Coba lagi nanti atau hubungi toko.');
+    }
+    return new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Pemeriksaan status kurir sedang terganggu. Coba lagi nanti.');
   }
 
   private function reuse(array $row): ?array
@@ -125,7 +153,8 @@ final class ShipmentTrackingService
     };
     $history = json_decode($row['history_json'] ?? '[]', true);
     $last = $row['last_checked'] === null ? null : str_replace(' ', 'T', $row['last_checked']) . 'Z';
-    $result = ['trackingStatus' => $status, 'history' => is_array($history) ? $history : [], 'lastTrackedAt' => $last];
+    $result = ['trackingStatus' => $status, 'carrierStatus' => $last === null && empty($history) ? null : $row['tracking_status'],
+      'history' => is_array($history) ? $history : [], 'lastTrackedAt' => $last];
     if (in_array($status, self::FINAL, true))
     {
       return ['source' => 'database_final', ...$result];

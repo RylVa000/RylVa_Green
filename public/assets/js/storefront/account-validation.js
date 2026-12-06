@@ -24,9 +24,9 @@ window.RylvaAccountValidation = (() =>
     function phone(field, required)
     {
       const value = normalizePhone(values[field]);
-      if ((required || value) && !/^\+62\d{7,13}$/.test(value))
+      if ((required || value) && !/^\+62[1-9]\d{6,12}$/.test(value))
       {
-        errors[field] = "Gunakan format +62 dengan total 9–15 digit, atau masukkan nomor berawalan 08.";
+        errors[field] = "Masukkan nomor HP Indonesia yang valid, misalnya 81234567890.";
       }
     }
     if (action === "profile")

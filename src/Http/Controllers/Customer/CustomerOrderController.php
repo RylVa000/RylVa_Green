@@ -5,6 +5,7 @@ namespace RylvaGreen\Http\Controllers\Customer;
 
 use PDO;
 use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
 use RylvaGreen\Domain\Orders\OrderAftercare;
 use RylvaGreen\Domain\Orders\OrderFulfillment;
 use RylvaGreen\Domain\Orders\OrderReader;
@@ -19,7 +20,7 @@ use RylvaGreen\Infrastructure\Security\SessionService;
 final class CustomerOrderController
 {
   public function __construct(private readonly PDO $connection, private readonly ?string $baseUrl = null,
-    private readonly ?VendorPaymentGatewayAdapter $gateway = null)
+    private readonly ?VendorPaymentGatewayAdapter $gateway = null, private readonly ?CatalogMediaStorage $evidence = null)
   {
   }
 
@@ -45,6 +46,15 @@ final class CustomerOrderController
     }
     $available = CheckoutController::available();
     $orders = new OrderReader($this->connection, $available, $available && $this->gateway !== null);
+    if ($detail === 'handoff-photo')
+    {
+      $key = $orders->handoffPhotoKey($owner, $request->query['orderId'] ?? null);
+      $storage = $this->evidence ?? new CatalogMediaStorage(CatalogMediaStorage::orderEvidenceDirectory(dirname(__DIR__, 4)),
+        AppConfig::get('SESSION_SECRET', ''));
+      return new Response($storage->bytes($key), 200, ['Content-Type' => 'image/webp',
+        'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+        'Cross-Origin-Resource-Policy' => 'same-origin']);
+    }
     if (in_array($detail, ['complete', 'aftercare'], true))
     {
       if (!$available)

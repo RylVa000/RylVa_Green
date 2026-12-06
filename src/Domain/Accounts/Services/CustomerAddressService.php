@@ -135,6 +135,11 @@ final class CustomerAddressService
 
   private function validate(array $input): array
   {
+    // Autocomplete and the address textarea can both supply multiple street lines.
+    if (is_string($input['street'] ?? null))
+    {
+      $input['street'] = preg_replace('/[ \t]*[\r\n\t]+[ \t]*/', ' ', $input['street']);
+    }
     $values = [];
     foreach (self::FIELDS as $field => [$column, $maximum, $minimum])
     {

@@ -1308,7 +1308,7 @@
         "Undangan dikirim ke alamat ini.",
         { required: true, maxLength: 254 }
       ),
-      ...(backendEnabled ? [] : [formField("Nomor telepon (opsional)", "staff-invite-phone", "tel", "+62xxxxxxxxx", { maxLength: 20 })]),
+      ...(backendEnabled ? [] : [formField("Nomor telepon (opsional)", "staff-invite-phone", "tel", "81234567890", { maxLength: 20 })]),
       formField(
         "Peran",
         "staff-invite-role",
@@ -1502,7 +1502,7 @@
     const errors = [];
     const name = form.elements.namedItem("staff-invite-name").value.trim();
     const email = form.elements.namedItem("staff-invite-email").value.trim().toLowerCase();
-    const phone = form.elements.namedItem("staff-invite-phone")?.value.trim() || "";
+    const phone = window.RylvaFormGuidance.normalizePhone(form.elements.namedItem("staff-invite-phone")?.value);
 
     if (name.length < 2 || name.length > 100)
     {
@@ -1519,9 +1519,9 @@
       errors.push("Email tersebut sudah terdaftar sebagai akun staf.");
     }
 
-    if (phone && !/^\+62\d{9,15}$/.test(phone))
+    if (phone && !/^\+62[1-9]\d{6,12}$/.test(phone))
     {
-      errors.push("Nomor telepon harus memakai format +62 diikuti 9–15 digit.");
+      errors.push("Masukkan nomor telepon Indonesia yang valid, misalnya 81234567890.");
     }
 
     return errors;
@@ -1742,7 +1742,7 @@
 
     const name = form.elements.namedItem("staff-invite-name").value.trim();
     const email = form.elements.namedItem("staff-invite-email").value.trim().toLowerCase();
-    const phone = form.elements.namedItem("staff-invite-phone").value.trim();
+    const phone = window.RylvaFormGuidance.normalizePhone(form.elements.namedItem("staff-invite-phone").value);
     const now = new Date().toISOString();
     const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const user =

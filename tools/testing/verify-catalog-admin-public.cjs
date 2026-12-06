@@ -19,7 +19,7 @@ async function verify()
   const fixture = JSON.parse(fs.readFileSync(fixtureFile, "utf8"));
   const environment = { ...phpEnvironment, RYLVA_AUTH_FIXTURE_FILE: fixtureFile, BACKEND_ENABLED: "true",
     DB_HOST: "127.0.0.1", DB_PORT: String(fixture.connection.port), DB_NAME: fixture.database,
-    DB_USER: fixture.connection.user, DB_PASSWORD: fixture.connection.password };
+    DB_USER: fixture.connection.user, DB_PASSWORD: fixture.connection.password, SHIPPING_TRACKING_ENABLED: "true" };
   const { catalogFile } = JSON.parse(runPhp("tests/integration/products.php", ["--seed"], environment));
   const seed = JSON.parse(fs.readFileSync(catalogFile, "utf8"));
   const origin = "http://127.0.0.1:" + await freePort();
@@ -57,14 +57,14 @@ async function verify()
       await new Promise((resolve) => server.once("exit", resolve));
     }
   };
-  const startServer = async (enabled) =>
+  const startServer = async (enabled, overrides = {}) =>
   {
     server = spawn(php, ["-d", "display_errors=0", "-S", new URL(origin).host, "tools/preview/catalog-review-router.php"],
     {
       cwd: root, windowsHide: true, stdio: "ignore",
       env: { ...process.env, ...environment, RYLVA_AUTH_FIXTURE_ORIGIN: origin,
         RYLVA_CHECKOUT_PAYMENT_FIXTURE: realSandbox ? "false" : "true", RYLVA_MIDTRANS_SANDBOX: realSandbox ? "true" : "false",
-        RYLVA_AUTH_QUERY_MODE: "false", RYLVA_LOCAL_CATALOG_REVIEW: enabled ? "1" : "0" }
+        RYLVA_AUTH_QUERY_MODE: "false", RYLVA_LOCAL_CATALOG_REVIEW: enabled ? "1" : "0", ...overrides }
     });
     for (let attempt = 0; attempt < 60; attempt++)
     {
@@ -226,7 +226,8 @@ async function verify()
     await guest.waitForSelector('.home-product[data-product-id="' + productId + '"]');
     await guest.goto(origin + "/pages/public/product-detail.html?product=" + product.slug);
     await guest.waitForSelector(".product-care details:nth-of-type(2)");
-    check(await guest.$eval("#product-shipping", (element) => getComputedStyle(element).display === "none")
+    check(await guest.$eval("#product-shipping", (element) => getComputedStyle(element).display !== "none"
+      && [...element.elements].every((control) => control.disabled))
       && await guest.$eval("#product-add", (element) => element.disabled && element.getBoundingClientRect().width > 0),
     "A product without stock keeps the existing purchase controls visible and prevents addition");
     const carePanel = await guest.$(".product-care");
@@ -343,11 +344,21 @@ async function verify()
     checkoutPage = shopper;
     shopper.setDefaultTimeout(15000);
     let failSnap = false;
+    let holdCarrierRequest = false;
+    const isTrack = (request) =>
+    {
+      const url = new URL(request.url());
+      return url.pathname === "/api_shipping.php" && url.searchParams.get("action") === "track";
+    };
     if (!realSandbox)
     {
       await shopper.setRequestInterception(true);
       shopper.on("request", (request) =>
       {
+        if (holdCarrierRequest && isTrack(request))
+        {
+          return;
+        }
         if (request.url() !== "https://app.sandbox.midtrans.com/snap/snap.js")
         {
           return request.continue();
@@ -447,8 +458,20 @@ async function verify()
     const login = await customer.evaluate((password) => window.RylvaBackend.request("/auth/login",
       { email: "customer@auth.example.test", password, captchaToken: "local-fixture-login" }), fixture.password);
     check(login.outcome === "authenticated", "The fixture uses the real customer sign-in route");
+    const checkAccountPanel = async (label) =>
+    {
+      await customer.evaluate(() => sessionStorage.setItem("rylva-account-preview-access-v1", "signed-out"));
+      await customer.click('[data-storefront-page="Akun"]');
+      await customer.waitForSelector("#home-account-panel .home-account-shortcuts", { visible: true });
+      check(await customer.$eval("#home-account-panel", (panel) =>
+        panel.textContent.includes("Profil Saya") && !panel.querySelector(".home-account-auth-actions")),
+      `The ${label} account panel follows the active server session`);
+      await customer.keyboard.press("Escape");
+      await customer.waitForSelector("#home-account-panel", { hidden: true });
+    };
     await customer.goto(origin + detailPath);
     await customer.waitForSelector("#product-variant");
+    await checkAccountPanel("product detail");
     await customer.select("#product-variant", large.id);
     await customer.waitForSelector("#product-buy:not(:disabled)");
     await Promise.all([customer.waitForNavigation({ waitUntil: "domcontentloaded" }), customer.click("#product-buy")]);
@@ -464,6 +487,8 @@ async function verify()
     check(await customer.$eval("#wishlist-mode", (mode) => mode.textContent.includes("Pilihan tersimpan di akun")
       && document.getElementById("wishlist-login").hidden && document.getElementById("storefront-preview-note").hidden),
     "A signed-in wishlist uses saved account products without the guest or preview notice");
+    await checkAccountPanel("wishlist");
+    await customer.evaluate(() => sessionStorage.removeItem("rylva-account-preview-access-v1"));
     await customer.goto(origin + "/pages/public/home.html");
     await customer.waitForFunction(() => ["cart", "wishlist"].every((name) =>
       document.querySelector(".storefront-" + name + "-count:not([hidden])")?.textContent === "1"));
@@ -505,16 +530,6 @@ async function verify()
       .request("/api/cart/merge", { key, items }), storedGuest);
     check(mergedAgain.items.map(({ quantity }) => quantity).join(",") === "3,1",
       "Replaying a guest merge cannot add any items again");
-    await shopper.evaluate(async () =>
-    {
-      const { account } = await window.RylvaBackend.request("/me");
-      await window.RylvaBackend.request("/me/addresses/save",
-      {
-        expectedVersion: account.version, label: "Rumah Uji", recipient: "Penerima Fixture", recipientPhone: "+6281234567890",
-        street: "Jalan Taman Pengujian nomor 12", village: "Dago", district: "Coblong", city: "Bandung", province: "Jawa Barat",
-        postcode: "40135", note: "", primary: true, point: null
-      });
-    });
     await shopper.$eval("#cart-select-all", (input) =>
     {
       if (!input.checked)
@@ -524,8 +539,96 @@ async function verify()
     });
     await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }), shopper.click("#cart-checkout")]);
     await shopper.waitForSelector(".checkout-product");
+    await shopper.click('[data-checkout-action="address"]');
+    await shopper.click('[data-address-action="new"]');
+    const addressFields = {
+      recipient: "Penerima Fixture", recipientPhone: "081234567890", street: "Jalan Taman Pengujian\nnomor 12",
+      village: "Dago", district: "Coblong", city: "Bandung", province: "Jawa Barat", postcode: "40135", label: "Rumah Uji"
+    };
+    for (const [field, value] of Object.entries(addressFields))
+    {
+      await shopper.type("#address-" + field, value);
+    }
+    await shopper.click(".checkout-save-address");
+    await shopper.waitForSelector("#use-address:not(:disabled)");
+    await shopper.click("#use-address");
+    check(await shopper.evaluate(async () =>
+    {
+      const { account } = await window.RylvaBackend.request("/me");
+      const saved = account.addresses[0];
+      return saved.point === null && saved.recipientPhone === "+6281234567890"
+        && saved.street === "Jalan Taman Pengujian nomor 12";
+    }), "Checkout saves a manual multiline address with a canonical phone and no coordinates");
     check(await shopper.$eval(".checkout-address", (element) => element.textContent.includes("Penerima Fixture")),
       "Checkout uses the customer's persisted address");
+    const postalCheckout = JSON.parse(runPhp("tests/integration/shipping-feature.php", ["--checkout"], environment));
+    check(postalCheckout.rate === 14000 && postalCheckout.stockLocation === Number(saved.metadata.locations[0].id),
+      "Two variants at the configured warehouse share one RajaOngkir tariff and an invalid warehouse has its own error");
+    await stopServer();
+    await startServer(true,
+    {
+      SHIPPING_RATES_ENABLED: "true", SHIPPING_ORIGIN_POSTAL_CODE: "40526", SHIPPING_ORIGIN_DESTINATION_ID: "121",
+      SHIPPING_ORIGIN_LOCATION_ID: String(postalCheckout.stockLocation), SHIPPING_DESTINATION_IDS_JSON: "{}",
+      SHIPPING_CHECKOUT_COURIERS: "jne", RAJAONGKIR_API_KEY: "fixture-shared-checkout"
+    });
+    const areaApi = await fetch(origin + "/api_shipping.php?action=rates&postal_code=40135&weight_gram=100&courier=jne",
+      { headers: { Accept: "application/json" } }).then((response) => response.json());
+    check(areaApi.need_area_selection === true && areaApi.areas.length === 2,
+      "The public shipping HTTP endpoint offers area choices for an ambiguous postal code");
+    const areaGuestContext = await browser.createBrowserContext();
+    const areaGuest = await areaGuestContext.newPage();
+    areaGuest.on("pageerror", (error) => errors.push(error.message));
+    await areaGuest.setViewport({ width: 390, height: 844 });
+    await areaGuest.goto(origin + detailPath, { waitUntil: "domcontentloaded" });
+    await areaGuest.waitForSelector("#product-postcode:not(:disabled)");
+    await areaGuest.type("#product-postcode", "40135");
+    await areaGuest.click('#product-shipping button[type="submit"]');
+    await areaGuest.waitForSelector("#product-shipping-area", { visible: true });
+    check(await areaGuest.$eval("#product-shipping-area", (select) => select.options.length === 3
+      && document.documentElement.scrollWidth <= innerWidth), "Product postcode offers both areas at mobile width");
+    await areaGuest.select("#product-shipping-area", "143");
+    await areaGuest.waitForFunction(() => document.getElementById("product-shipping-result")?.textContent.includes("14.000"));
+    check((await areaGuest.$$("#product-shipping-result .product-shipping-services li")).length === 3,
+      "The product estimate initially displays three shipping services");
+    await areaGuest.click("[data-product-shipping-all]");
+    check(await areaGuest.$eval("#home-dialog", (dialog) => dialog.open
+      && dialog.querySelectorAll(".product-shipping-services li").length === 5
+      && document.documentElement.scrollWidth <= innerWidth), "The mobile product dialog displays all five cached services");
+    await areaGuest.keyboard.press("Escape");
+    await areaGuest.select("#product-shipping-area", "144");
+    await areaGuest.waitForFunction(() => document.getElementById("product-shipping-result")?.textContent.includes("18.000"));
+    check(await areaGuest.$eval("#product-shipping-area", (select) => select.value === "144"),
+      "The product dropdown automatically refreshes tariffs when the buyer changes area");
+    check(!(await areaGuest.$("[data-product-shipping-all]")), "A product estimate with one service omits the all-couriers button");
+    await areaGuestContext.close();
+    await shopper.reload({ waitUntil: "domcontentloaded" });
+    await shopper.waitForSelector("#checkout-destination-area", { visible: true });
+    check((await shopper.$("#checkout-submit:not(:disabled)")) === null,
+      "Checkout requires an area before approving an ambiguous destination");
+    await shopper.select("#checkout-destination-area", "144");
+    await shopper.waitForFunction(() => document.querySelector(".checkout-courier-options")?.textContent.includes("18.000"));
+    await shopper.select("#checkout-destination-area", "143");
+    await shopper.waitForFunction(() => document.querySelector(".checkout-courier-options")?.textContent.includes("14.000"));
+    check(await shopper.$eval("#checkout-destination-area", (select) => select.value === "143"),
+      "Checkout changes the actual route and offers its cached courier without leaving the page");
+    const inlineCouriers = '.checkout-courier-options input[name="shippingService"]';
+    check((await shopper.$$(inlineCouriers)).length === 3, "Checkout initially displays three shipping services");
+    await shopper.click('[data-checkout-action="couriers"]');
+    const dialogCouriers = '#checkout-dialog[open] input[name="checkoutChoice"]';
+    check((await shopper.$$(dialogCouriers)).length === 5, "The checkout courier dialog displays all five services");
+    const selectedCourier = await shopper.$$eval(dialogCouriers, (choices) =>
+    {
+      choices[4].click();
+      return choices[4].value;
+    });
+    await shopper.click('[data-checkout-action="use-choice"]');
+    await shopper.waitForFunction((id) => document.querySelector('.checkout-courier-options input:checked')?.value === id,
+      {}, selectedCourier);
+    check((await shopper.$$(inlineCouriers)).length === 3,
+      "A service chosen from the full list remains visible among the three checkout rows");
+    await stopServer();
+    await startServer(true, { SHIPPING_RATES_ENABLED: "false" });
+    await shopper.reload({ waitUntil: "domcontentloaded" });
     await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
     const courierChoice = 'input[name="shippingService"][value="REGULER-UJI"]';
     await shopper.waitForSelector(courierChoice, { visible: true });
@@ -657,8 +760,6 @@ async function verify()
     await otherCustomer.waitForFunction(() => document.getElementById("invoice-feedback")?.textContent.includes("tidak ditemukan"));
     check(await otherCustomer.$eval("#invoice-content", (invoice) => invoice.hidden && !invoice.textContent.includes("Penerima Fixture")),
       "An invoice does not disclose another customer's order");
-    await otherContext.close();
-
     await page.goto(origin + orderQueuePath);
     await page.waitForFunction((orderNumber) => document.querySelector("#order-rows")?.textContent.includes(orderNumber), {}, orderNumber);
     check(await page.$eval("#order-rows", (rows) => rows.textContent.includes("COD") && rows.textContent.includes("194.000")),
@@ -715,6 +816,8 @@ async function verify()
       "Handoff fields are stacked and use the same staff control height");
     await page.screenshot({ path: path.join(output, "order-handoff-390.png") });
     await page.type(fulfillmentDialog + " [name=tracking]", "RESI-COD-UJI");
+    const evidencePath = path.join(root, "public/assets/images/products/plant.jpg");
+    await (await page.$(fulfillmentDialog + " [name=evidence]")).uploadFile(evidencePath);
     await page.click(fulfillmentDialog + ' [type="submit"]');
     await page.waitForSelector("#deliver-order:not([hidden])");
     await shopper.reload({ waitUntil: "domcontentloaded" });
@@ -722,7 +825,21 @@ async function verify()
     check(await shopper.$eval("#order-root", (node) => node.textContent.includes("Dalam Pengiriman")
       && node.textContent.includes("RESI-COD-UJI") && node.textContent.includes("COD belum lunas")),
     "Handoff records the tracking reference and leaves COD unpaid in the customer's view");
-    const photo = fs.readFileSync(path.join(root, "public/assets/images/products/plant.jpg")).toString("base64");
+    await shopper.click('[data-order-action="track"]');
+    await shopper.waitForSelector(".tracking-information .tracking-proof img");
+    check(await shopper.$eval(".tracking-information .tracking-proof img", async (image) =>
+    {
+      image.loading = "eager";
+      await image.decode();
+      return image.naturalWidth > 0 && image.parentElement.target === "_blank";
+    }), "The handoff upload appears in the customer tracking panel with a full-size photo link");
+    const evidenceUrl = "/api/orders/handoff-photo?orderId=" + encodeURIComponent(replayedOrder.orderId);
+    check((await fetch(origin + evidenceUrl)).status === 401
+      && await otherCustomer.evaluate(async (url) => (await fetch(url)).status === 404, evidenceUrl),
+    "The private handoff image is unavailable to guests and other customers even when they know the order ID");
+    await otherContext.close();
+    await shopper.keyboard.press("Escape");
+    const photo = fs.readFileSync(evidencePath).toString("base64");
     check((await sendStaffAction("delivered", 3, { recipient: "Penerima Fixture" })).status === 422,
       "Manual delivery requires photo evidence");
     const delivered = await sendStaffAction("delivered", 3, { recipient: "Penerima Fixture", evidence: photo });
@@ -766,34 +883,83 @@ async function verify()
     {
       const shipping = JSON.parse(runPhp("tests/integration/shipping-feature.php", [], environment));
       check(shipping.shippingChecks >= 10, `Shipping SQL, rate quota and tracking passed ${shipping.shippingChecks} checks`);
+      await shopper.reload({ waitUntil: "domcontentloaded" });
+      await shopper.waitForSelector('[data-order-action="track"]');
+      await shopper.click('[data-order-action="track"]');
+      await shopper.waitForSelector("#tracker-provider-status:not([hidden]) .badge-positive");
+      check(await shopper.$eval(".tracking-activity", (panel) =>
+      {
+        const carrier = panel.querySelector(".tracking-carrier");
+        const shop = panel.querySelector('section[aria-labelledby="tracking-history-heading"]');
+        return carrier.querySelector('[data-order-action="track-live"]').textContent.trim() === "Periksa Status Kurir"
+          && carrier.querySelector("#tracker-provider-status").textContent.includes("Terkirim / Delivered")
+          && carrier.querySelector("#tracker-provider-history").textContent.includes("Paket diantar")
+          && !shop.textContent.includes("Paket diantar") && carrier.nextElementSibling === shop;
+      }), "BinderByte delivery badge and history stay separate from the internal order timeline");
+      holdCarrierRequest = true;
+      const trackingRequest = shopper.waitForRequest(isTrack);
+      await shopper.click('[data-order-action="track-live"]');
+      const trackingRetry = await trackingRequest;
+      check(new URL(trackingRetry.url()).searchParams.get("courier") === "jnt",
+        "The refresh button sends the canonical J&T code to the tracking endpoint");
+      check(await shopper.$eval('[data-order-action="track-live"]', (control) =>
+        control.disabled && control.textContent === "Memeriksa…" && control.getAttribute("aria-busy") === "true"),
+      "An in-progress tracking check displays a loading state");
+      await trackingRetry.respond({ status: 503, contentType: "application/json", body: JSON.stringify({
+        status: false, error: { code: "TRACKING_NOT_READY", message: "Resi belum terbaca di sistem kurir." },
+      }) });
+      holdCarrierRequest = false;
+      await shopper.waitForFunction(() => document.getElementById("tracker-provider-note").textContent.includes("Resi belum terbaca"));
+      check(await shopper.$eval(".tracking-carrier", (carrier) =>
+      {
+        const control = carrier.querySelector('[data-order-action="track-live"]');
+        return !control.disabled && control.nextElementSibling.id === "tracker-provider-note"
+          && carrier.querySelector("#tracker-provider-history").textContent.includes("Paket diantar");
+      }), "A failed refresh explains the problem below the button and preserves the displayed history");
+      await shopper.keyboard.press("Escape");
     }
     const afterOrder = await fetch(origin + "/api/catalog/product?slug=produk-uji-keranjang").then((response) => response.json());
     check(afterOrder.product.variants.map((variant) => variant.stock).join(",") === "0,3",
       "COD commits each selected SKU exactly once");
     await shopper.goto(origin + cartPath);
     await shopper.waitForSelector(".cart-empty");
-    const openCheckout = async (method = "qris") =>
+    const openCheckout = async (method = "qris", direct = false) =>
     {
       await shopper.goto(origin + detailPath);
-      await addFromDetail(shopper, large.id, 1);
-      await shopper.goto(origin + cartPath);
-      await shopper.waitForSelector(".cart-item:not(.cart-skeleton)");
-      await shopper.$eval("#cart-select-all", (input) =>
+      if (direct)
       {
-        if (!input.checked)
+        await shopper.waitForSelector("#product-variant");
+        await shopper.select("#product-variant", large.id);
+        await shopper.waitForSelector("#product-buy:not(:disabled)");
+        await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }), shopper.click("#product-buy")]);
+      }
+      else
+      {
+        await addFromDetail(shopper, large.id, 1);
+        await shopper.goto(origin + cartPath);
+        await shopper.waitForSelector(".cart-item:not(.cart-skeleton)");
+        await shopper.$eval("#cart-select-all", (input) =>
         {
-          input.click();
-        }
-      });
-      await shopper.waitForSelector("#cart-checkout:not(:disabled)");
-      await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }),
-        shopper.$eval("#cart-checkout", (control) => control.click())]);
+          if (!input.checked)
+          {
+            input.click();
+          }
+        });
+        await shopper.waitForSelector("#cart-checkout:not(:disabled)");
+        await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }),
+          shopper.$eval("#cart-checkout", (control) => control.click())]);
+      }
       await shopper.waitForSelector(".checkout-product");
+      if (direct)
+      {
+        check(await shopper.$("#checkout-result-title") === null
+          && await shopper.evaluate(() => !sessionStorage.getItem("rylva-checkout-order-intent-v1")),
+        "Signing in again and buying the same SKU opens a new checkout instead of its completed result");
+      }
       await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
       await shopper.waitForSelector(courierChoice, { visible: true });
       await shopper.click(courierChoice);
-      await shopper.waitForSelector("#payment-" + method + ":not(:disabled)");
-      await shopper.click("#payment-" + method);
+      await shopper.locator("#payment-" + method + ":not(:disabled)").click();
       await shopper.waitForSelector("#checkout-consent:not(:disabled)");
       await shopper.click("#checkout-consent");
       await shopper.waitForSelector("#checkout-submit:not(:disabled)");
@@ -808,7 +974,17 @@ async function verify()
       await shopper.waitForSelector("#checkout-result-title");
       return response.json();
     };
-    const online = await openCheckout();
+    const returnedCustomer = await shopper.evaluate(async (password) =>
+    {
+      const oldIntent = JSON.parse(sessionStorage.getItem("rylva-checkout-order-intent-v1"));
+      await window.RylvaBackend.request("/auth/logout", {});
+      window.RylvaBackend.recover();
+      const account = await window.RylvaBackend.request("/auth/login",
+        { email: "customer@auth.example.test", password, captchaToken: "local-fixture-login" });
+      return oldIntent?.completed === true && account.outcome === "authenticated";
+    }, fixture.password);
+    check(returnedCustomer, "The same tab signs in again with a finished checkout still in its session storage");
+    const online = await openCheckout("qris", true);
     const availableLarge = async () =>
     {
       const catalog = await fetch(origin + "/api/catalog/product?slug=produk-uji-keranjang").then((response) => response.json());
@@ -838,7 +1014,10 @@ async function verify()
         const { reference, file } = providerPath(order);
         const data = JSON.parse(fs.readFileSync(file, "utf8"));
         const event = { ...data, status_code: "200", transaction_status: status };
-        fs.writeFileSync(file, JSON.stringify(event));
+        if (valid)
+        {
+          fs.writeFileSync(file, JSON.stringify(event));
+        }
         const signature = createHash("sha512").update(reference + event.status_code + event.gross_amount + "fixture-checkout-signature").digest("hex");
         return fetch(origin + "/webhooks/midtrans",
         {
@@ -863,15 +1042,20 @@ async function verify()
         && await shopper.$("#checkout-result-title"), "The browser callback leaves payment pending until provider verification succeeds");
       check((await notify(online, "settlement", false)).status === 400
         && (await getPaymentOrder(online.orderId)).paymentStatus === "Menunggu", "Invalid webhooks cannot settle the order");
+      await shopper.bringToFront();
+      const checkoutDocument = await shopper.evaluate(() => performance.timeOrigin);
       check((await notify(online, "settlement")).ok && (await notify(online, "settlement")).ok
         && await availableLarge() === 2, "Duplicate settlement does not deduct stock twice");
       const paid = await getPaymentOrder(online.orderId);
       check(paid.orderStatus === "Siap Diproses" && paid.paymentStatus === "Berhasil" && paid.verifiedPaidAmount === online.totalAmount,
         "Verified settlement makes the order ready and exposes the paid amount");
-      await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }), shopper.evaluate(() =>
+      await shopper.waitForFunction(() => document.getElementById("checkout-result-title")?.textContent === "Pembayaran berhasil");
+      check(await shopper.evaluate((origin) =>
       {
-        window.reportFixturePayment();
-      })]);
+        return performance.timeOrigin === origin && !document.getElementById("checkout-snap");
+      }, checkoutDocument), "Verified payment updates the open checkout without another Snap callback or reload");
+      await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }),
+        shopper.click('.checkout-result a[href*="order-detail.html"]')]);
       await shopper.waitForSelector(".detail-product .detail-photo img");
       check(await shopper.$eval(".detail-product .detail-photo img", async (image) =>
       {
@@ -969,6 +1153,12 @@ async function verify()
       await shopper.waitForFunction(() => document.querySelector("#order-root")?.textContent.includes("Pesanan dibatalkan"));
       check((await getPaymentOrder(unpaid.orderId)).paymentStatus === "Dibatalkan" && await availableLarge() === 2,
         "The customer can cancel QRIS and release one reservation only after the gateway closes it");
+      await shopper.goBack({ waitUntil: "domcontentloaded" });
+      await shopper.waitForFunction(() => document.getElementById("checkout-result-title")?.textContent === "Pesanan dibatalkan");
+      check(await shopper.$eval(".checkout-result", (result) =>
+        result.querySelectorAll('[data-status="Dibatalkan"]').length === 2
+        && !result.querySelector(".checkout-qr, .checkout-payment-fallback")),
+      "Back navigation shows cancellation and removes the old QRIS payment instructions");
 
       const codToCancel = await openCheckout("cod");
       const codCancelled = await customerAftercare(codToCancel, "cancel", 1);

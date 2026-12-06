@@ -46,9 +46,14 @@ final class CatalogController
         && $data['product']['handling'] === 'TAHAN_LAMA')
       {
         $config = require dirname(__DIR__, 4) . '/config/shipping_config.php';
-        if ($config['rajaOngkirKey'] !== '' && preg_match('/^[0-9]{5}$/D', $config['originPostalCode']))
+        if ($config['rajaOngkirKey'] !== '' && preg_match('/^[0-9]{5}$/D', $config['originPostalCode'])
+          && $config['checkoutCouriers'] !== [])
         {
-          $data['product']['shippingCouriers'] = array_values(array_intersect($config['checkoutCouriers'], array_keys($config['courierAliases'])));
+          $data['product']['shippingCouriers'] = $config['checkoutCouriers'];
+        }
+        else
+        {
+          $data['product']['shippingAvailability'] = 'configuration';
         }
       }
       return Response::json($data);

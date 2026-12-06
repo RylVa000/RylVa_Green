@@ -9,14 +9,16 @@ final class AppConfig
 {
   private static array $fileValues = [];
   private static bool $booted = false;
+  private static bool $preferFileForShipping = false;
 
-  public static function boot(string $envFilePath): void
+  public static function boot(string $envFilePath, bool $preferFileForShipping = false): void
   {
     if (self::$booted)
     {
       return;
     }
     self::$fileValues = [];
+    self::$preferFileForShipping = $preferFileForShipping;
     if (is_file($envFilePath))
     {
       if (!is_readable($envFilePath))
@@ -60,6 +62,11 @@ final class AppConfig
 
   public static function get(string $key, ?string $default = null): ?string
   {
+    if (self::$preferFileForShipping && isset(self::$fileValues[$key])
+      && (str_starts_with($key, 'SHIPPING_') || in_array($key, ['RAJAONGKIR_API_KEY', 'BINDERBYTE_API_KEY'], true)))
+    {
+      return self::$fileValues[$key];
+    }
     $value = getenv($key);
     return $value !== false ? $value : (self::$fileValues[$key] ?? $default);
   }

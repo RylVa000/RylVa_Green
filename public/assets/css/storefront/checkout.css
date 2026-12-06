@@ -716,6 +716,12 @@ body.checkout-page .checkout-quantity input[type="text"]
   margin-block-start: var(--space-lg);
 }
 
+.checkout-qr[hidden],
+.checkout-payment-fallback[hidden]
+{
+  display: none;
+}
+
 .checkout-page-state > .icon,
 .checkout-result-icon .icon
 {

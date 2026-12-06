@@ -24,8 +24,10 @@ final class ProductInput
   public static function product(array $input): array
   {
     TaxonomyInput::fields($input, [...array_keys(self::FIELDS), 'id', 'expectedVersion', 'reason', 'priceConfirmed',
-      'categoryIds', 'primaryCategory', 'attributes', 'variants', 'images', 'careSections', 'skuVariant', 'skuName', 'skuSuffix']);
+      'categoryIds', 'primaryCategory', 'attributes', 'variants', 'images', 'careSections', 'skuVariant', 'skuName', 'skuSuffix',
+      'preservePrimarySku']);
     $values = self::common($input, !isset($input['id']));
+    $values['preservePrimarySku'] = array_key_exists('preservePrimarySku', $input) && self::boolean($input, 'preservePrimarySku');
     foreach (['hasVariants', 'batchRequired'] as $key)
     {
       $values[$key] = self::boolean($input, $key);

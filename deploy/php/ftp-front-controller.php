@@ -26,7 +26,7 @@ try
     && ($_GET['route'] ?? null) === '/webhooks/midtrans')
   {
     require_once $releaseRoot . '/vendor/autoload.php';
-    AppConfig::boot($releaseRoot . '/config/.env');
+    AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
     $webhook = AppConfig::boolean('BACKEND_ENABLED') && CheckoutController::stagingSandboxAvailable()
       && CheckoutController::sandboxGateway() !== null;
   }
@@ -54,7 +54,7 @@ try
     return;
   }
   require_once $releaseRoot . '/vendor/autoload.php';
-  AppConfig::boot($releaseRoot . '/config/.env');
+  AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
   date_default_timezone_set('UTC');
   require_once $releaseRoot . '/deploy/php/StagingQueryRouting.php';
   $request = StagingQueryRouting::request(Request::fromGlobals());
@@ -80,7 +80,7 @@ try
     'txt' => 'text/plain; charset=utf-8', 'xml' => 'application/xml',
     'webmanifest' => 'application/manifest+json', 'mp4' => 'video/mp4', 'webm' => 'video/webm',
   ];
-  if ($file !== false && is_file($file) && $request->path !== '/index.php'
+  if ($file !== false && is_file($file) && !in_array($request->path, ['/index.php', '/api_shipping.php'], true)
     && !in_array($request->path, $errorPages, true))
   {
     $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));

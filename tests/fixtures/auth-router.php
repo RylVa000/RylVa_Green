@@ -100,6 +100,10 @@ foreach (['/api/catalog' => false, '/api/catalog/product' => true] as $path => $
     'handler' => static fn (Request $request): Response =>
       (new \RylvaGreen\Http\Controllers\PublicStore\CatalogController($connection, $settings))->handle($request, $detail)];
 }
+$routes[] = ['method' => 'GET', 'path' => '/api_shipping.php',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\PublicStore\ShippingController($connection,
+      [...require $fixture['root'] . '/config/shipping_config.php', 'sessionSecret' => $settings['sessionSecret']]))->handle($request)];
 foreach ([['GET', '/api/cart', 'read'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
   ['POST', '/api/cart/merge', 'merge']]
   as [$method, $path, $action])
@@ -128,11 +132,13 @@ $routes[] = ['method' => 'POST', 'path' => '/webhooks/midtrans',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\Webhooks\PaymentWebhookController($gateway === null ? null
       : new \RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm($connection, $gateway)))->handle($request)];
-foreach ([['/api/orders', false], ['/api/orders/detail', true]] as [$path, $detail])
+foreach ([['/api/orders', false], ['/api/orders/detail', true], ['/api/orders/handoff-photo', 'handoff-photo']] as [$path, $detail])
 {
   $routes[] = ['method' => 'GET', 'path' => $path,
     'handler' => static fn (Request $request): Response =>
-      (new \RylvaGreen\Http\Controllers\Customer\CustomerOrderController($connection, $baseUrl, $gateway))->handle($request, $detail)];
+      (new \RylvaGreen\Http\Controllers\Customer\CustomerOrderController($connection, $baseUrl, $gateway,
+        new \RylvaGreen\Domain\Catalog\CatalogMediaStorage($fixture['directory'] . '/order-evidence', $settings['sessionSecret'])))
+          ->handle($request, $detail)];
 }
 foreach ([['/api/staff/orders', false], ['/api/staff/orders/detail', true]] as [$path, $detail])
 {

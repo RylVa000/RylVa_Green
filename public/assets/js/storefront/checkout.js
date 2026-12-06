@@ -12,8 +12,10 @@
   const source = window.RylvaCheckoutPreviewData;
   const quantityDrafts = new Map();
   const fieldErrors = new Map();
+  const courierPreviewLimit = 3;
   let context = null;
   let quote = null;
+  let destinationAreas = [];
   let consent = false;
   let approvedPurchaseFingerprint = null;
   let quoteRevision = 0;
@@ -31,6 +33,9 @@
   let bypassLeave = false;
   let addressDialog;
   let snapScript;
+  let paymentCheckTimer;
+  let checkingPayment = false;
+  let lastGatewayCheckAt = 0;
 
   function escapeHtml(value)
   {
@@ -337,7 +342,18 @@
     {
       return "Pilih alamat pengiriman.";
     }
+    if (quote?.need_area_selection)
+    {
+      return "Pilih kelurahan atau area tujuan pada Metode Pengiriman.";
+    }
     const addressErrors = window.RylvaAccountValidation.validate("address", address, { addressNote: 50 });
+    if (quote?.destination_id)
+    {
+      for (const field of ["village", "district", "city", "province"])
+      {
+        delete addressErrors[field];
+      }
+    }
     if (Object.keys(addressErrors).length)
     {
       return "Lengkapi alamat, wilayah dan kode pos melalui Ganti Alamat.";
@@ -529,7 +545,7 @@
     if (repository.live)
     {
       const choices = availableServices();
-      const visible = choices.slice(0, 4);
+      const visible = choices.slice(0, courierPreviewLimit);
       if (service && !visible.includes(service))
       {
         visible[visible.length - 1] = service;
@@ -537,13 +553,23 @@
       return `
         <section class="checkout-panel checkout-shipping" data-figma-node="401:246">
           ${panelHeading("Metode Pengiriman", "truck", choices.length > visible.length ? button("couriers", "Lihat Semua Kurir") : "")}
+          ${destinationAreas.length ? `
+            <div class="checkout-field">
+              <label for="checkout-destination-area">Pilih Kelurahan / Area Tujuan</label>
+              <select id="checkout-destination-area">
+                <option value="">Pilih area</option>
+                ${destinationAreas.map(({ id, label }) => `<option value="${escapeHtml(id)}"
+                  ${String(id) === context.destinationId ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+              </select>
+            </div>` : ""}
           ${choices.length && Number.isSafeInteger(quote?.packageWeightGrams)
             ? '<p class="checkout-helper">Satu paket · ' + new Intl.NumberFormat("id-ID").format(quote.packageWeightGrams) + ' g total</p>' : ""}
           ${visible.length ? `<fieldset class="checkout-options checkout-courier-options">
             <legend class="visually-hidden">Pilih layanan pengiriman</legend>
             ${courierOptions(visible, "shippingService")}
           </fieldset>` : `<p id="checkout-shipping-message" class="checkout-helper" role="status">${pendingQuote
-            ? "Memuat pilihan kurir…" : context.addressId ? "Belum ada layanan tersedia untuk alamat, jadwal, dan isi pesanan ini."
+            ? "Memuat pilihan kurir…" : quote?.need_area_selection ? "Tarif akan dimuat setelah area dipilih."
+              : context.addressId ? "Belum ada layanan tersedia untuk alamat, jadwal, dan isi pesanan ini."
               : "Pilih alamat untuk melihat pilihan kurir."}</p>`}
         </section>`;
     }
@@ -634,13 +660,14 @@
         <div class="checkout-grand-total"><dt>Total pembayaran</dt><dd>${quote ? money(quote.total) : "Belum dihitung"}</dd></div>
       </dl>
       <p class="checkout-quote-status" role="status">${pendingQuote ? "Menghitung ulang rincian…"
-        : quote ? (repository.live ? quote.liveRates ? "Tarif pengiriman RajaOngkir." : "Ongkir simulasi untuk pengujian lokal."
+        : quote?.need_area_selection ? "Pilih area tujuan untuk menghitung ongkir."
+          : quote ? (repository.live ? quote.liveRates ? "Tarif pengiriman RajaOngkir." : "Ongkir simulasi untuk pengujian lokal."
           : "Rincian contoh sudah diperbarui.")
           : "Perbarui rincian sebelum membuat pesanan."}</p>
       ${!quote && !pendingQuote ? button("requote", "Perbarui Rincian") : ""}
       ${policyMarkup()}
       <label class="checkout-consent checkout-check">
-        <input id="checkout-consent" type="checkbox" ${consent ? "checked" : ""} ${!quote || pendingQuote || submitting || uncertain ? "disabled" : ""}>
+        <input id="checkout-consent" type="checkbox" ${consent ? "checked" : ""} ${!quote || quote.need_area_selection || pendingQuote || submitting || uncertain ? "disabled" : ""}>
         <span>Saya telah memeriksa rincian pesanan dan menyetujui kebijakan pembelian.</span>
       </label>
       <button id="checkout-submit" class="button button-primary" type="button"
@@ -742,6 +769,12 @@
           Object.assign(item, { price, basePrice, availableStock, available });
         });
         context.services = next.services;
+        if (next.need_area_selection)
+        {
+          destinationAreas = next.areas;
+          context.destinationId = null;
+          context.serviceId = "";
+        }
         repository.acceptQuote(next);
         pendingQuote = false;
         render();
@@ -758,6 +791,12 @@
     {
       if (revision === quoteRevision)
       {
+        if (error.code === "SHIPPING_AREA_MISMATCH")
+        {
+          context.destinationId = null;
+          await requestQuote();
+          return;
+        }
         if (shippingMessage)
         {
           shippingMessage.textContent = "Pilihan kurir belum dapat dimuat. Perbarui rincian untuk mencoba lagi.";
@@ -859,36 +898,98 @@
     return snapScript;
   }
 
-  async function showQrPayment(session, orderId, detailUrl)
+  function awaitingOnlinePayment()
+  {
+    return repository.live && order && !order.isCod && order.paymentStatus === "Menunggu"
+      && order.orderStatus === "Menunggu Pembayaran";
+  }
+
+  function schedulePaymentCheck(delay = 5000)
+  {
+    clearTimeout(paymentCheckTimer);
+    if (awaitingOnlinePayment() && !document.hidden && navigator.onLine)
+    {
+      paymentCheckTimer = setTimeout(checkPaymentStatus, delay);
+    }
+  }
+
+  function showPaymentRevalidation(message)
+  {
+    const status = document.getElementById("checkout-payment-revalidation");
+    if (!status)
+    {
+      return;
+    }
+    status.textContent = message;
+    status.hidden = !message;
+    root.querySelector(".checkout-qr")?.toggleAttribute("hidden", Boolean(message));
+    root.querySelector(".checkout-payment-fallback")?.toggleAttribute("hidden", Boolean(message));
+  }
+
+  async function checkPaymentStatus(fromSnap = false, revalidate = false)
+  {
+    if (!repository.live || !order || !intent || (!revalidate && !awaitingOnlinePayment()) || document.hidden)
+    {
+      return;
+    }
+    if (revalidate)
+    {
+      showPaymentRevalidation(navigator.onLine ? "Memeriksa status pesanan…"
+        : "Sambungkan kembali untuk memeriksa status pesanan.");
+    }
+    if (checkingPayment || !navigator.onLine)
+    {
+      return;
+    }
+    clearTimeout(paymentCheckTimer);
+    checkingPayment = true;
+    let delay = 5000;
+    try
+    {
+      // Read the database first so a verified webhook updates the UI without a gateway call.
+      let updated = await repository.inspectIntent(intent);
+      if (!revalidate && awaitingOnlinePayment()
+        && updated.orderStatus === order.orderStatus && updated.paymentStatus === order.paymentStatus
+        && order.paymentUrl && Date.now() - lastGatewayCheckAt >= (fromSnap ? 10000 : 30000))
+      {
+        lastGatewayCheckAt = Date.now();
+        updated = await repository.payment(order.orderId, "refresh");
+      }
+      if (updated.orderStatus !== order.orderStatus || updated.paymentStatus !== order.paymentStatus)
+      {
+        order = { ...order, orderStatus: updated.orderStatus, paymentStatus: updated.paymentStatus };
+        renderResult();
+      }
+      else
+      {
+        showPaymentRevalidation("");
+      }
+    }
+    catch (error)
+    {
+      if (revalidate || [401, 403, 404].includes(error.status))
+      {
+        showPaymentRevalidation("Status pesanan belum dapat diperiksa. Buka Detail Pesanan untuk melanjutkan.");
+      }
+      if ([401, 403, 404].includes(error.status))
+      {
+        return;
+      }
+      delay = Math.max(10000, (error.retryAt || 0) - Date.now());
+    }
+    finally
+    {
+      checkingPayment = false;
+    }
+    schedulePaymentCheck(delay);
+  }
+
+  async function showQrPayment(session)
   {
     const target = document.getElementById("checkout-snap");
     const status = document.getElementById("checkout-snap-status");
     const fallback = document.querySelector(".checkout-payment-fallback");
-    let checking = false;
-    const verify = async () =>
-    {
-      if (checking || !target.isConnected)
-      {
-        return;
-      }
-      checking = true;
-      status.textContent = "Memeriksa status pembayaran…";
-      try
-      {
-        const updated = await repository.payment(orderId, "refresh");
-        if (target.isConnected && (updated.orderStatus !== "Menunggu Pembayaran" || updated.paymentStatus !== "Menunggu"))
-        {
-          location.assign(detailUrl);
-          return;
-        }
-      }
-      catch
-      {
-        // A Snap callback is never treated as payment confirmation.
-      }
-      status.textContent = "Status pembayaran belum terkonfirmasi. Periksa kembali di Detail Pesanan.";
-      checking = false;
-    };
+    const verify = () => checkPaymentStatus(true);
     const unavailable = () =>
     {
       target.hidden = true;
@@ -945,27 +1046,54 @@
     const paymentStatus = repository.live ? order.paymentStatus || "Menunggu" : "Menunggu";
     const awaitingPayment = !order.isCod && paymentStatus === "Menunggu" && order.orderStatus === "Menunggu Pembayaran";
     const canEmbed = awaitingPayment && sandboxUrl && order.snap?.token && order.snap?.clientKey;
+    let title = repository.live ? "Pesanan berhasil dibuat" : "Pesanan contoh berhasil dibuat";
+    let resultIcon = "check";
+    let finalMessage = "";
+    if (paymentStatus === "Kedaluwarsa")
+    {
+      title = "Waktu pembayaran berakhir";
+      resultIcon = "clock";
+      finalMessage = "Instruksi pembayaran kedaluwarsa. Buka Detail Pesanan untuk melihat status terakhir.";
+    }
+    else if (order.orderStatus === "Dibatalkan" || paymentStatus === "Dibatalkan")
+    {
+      title = "Pesanan dibatalkan";
+      resultIcon = "close";
+      finalMessage = "Instruksi pembayaran pesanan ini sudah ditutup.";
+    }
+    else if (paymentStatus === "Gagal")
+    {
+      title = "Pembayaran gagal";
+      resultIcon = "close";
+      finalMessage = "Buka Detail Pesanan untuk memeriksa tindakan yang tersedia.";
+    }
+    else if (paymentStatus === "Berhasil")
+    {
+      title = "Pembayaran berhasil";
+    }
     root.innerHTML = `
       <section class="checkout-result${canEmbed ? " checkout-result--qr" : ""}">
-        ${canEmbed ? "" : `<div class="checkout-result-icon">${icon("check")}</div>`}
-        <h2 tabindex="-1" id="checkout-result-title">${repository.live ? "Pesanan berhasil dibuat" : "Pesanan contoh berhasil dibuat"}</h2>
-        ${order.isCod ? "<p>Pesanan siap diproses. Pembayaran dilakukan saat pesanan diterima.</p>" : ""}
+        ${canEmbed ? "" : `<div class="checkout-result-icon">${icon(resultIcon)}</div>`}
+        <h2 tabindex="-1" id="checkout-result-title">${title}</h2>
+        ${finalMessage ? `<p>${finalMessage}</p>` : ""}
+        ${order.isCod && !finalMessage ? "<p>Pesanan siap diproses. Pembayaran dilakukan saat pesanan diterima.</p>" : ""}
         ${!repository.live && !order.isCod ? "<p>Lanjutkan ke instruksi pembayaran untuk menyelesaikan pesanan.</p>" : ""}
         ${canEmbed ? `<section class="checkout-qr" aria-labelledby="checkout-qr-title">
           <h3 id="checkout-qr-title" tabindex="-1">Bayar dengan QRIS</h3>
           <p class="checkout-helper" id="checkout-snap-status" role="status">Memuat kode QRIS…</p>
           <div id="checkout-snap" hidden></div>
         </section>` : ""}
-        <p class="checkout-helper">${repository.live ? order.isCod
+        ${repository.live && awaitingPayment ? '<p id="checkout-payment-revalidation" class="checkout-helper" role="status" hidden></p>' : ""}
+        ${finalMessage ? "" : `<p class="checkout-helper">${repository.live ? order.isCod
           ? "Pesanan dan komit stok tercatat di database uji. Kurir dan COD memakai skenario lokal."
-          : `Pembayaran menggunakan Midtrans Sandbox. Ongkir ${order.liveRates ? "mengikuti tarif RajaOngkir" : "memakai tarif simulasi"}. Stok dicadangkan sampai pembayaran terkonfirmasi.`
-          : "Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata."}</p>
+          : `Pembayaran menggunakan Midtrans Sandbox. Ongkir ${order.liveRates ? "mengikuti tarif RajaOngkir" : "memakai tarif simulasi"}.${awaitingPayment ? " Stok dicadangkan sampai pembayaran terkonfirmasi." : ""}`
+          : "Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata."}</p>`}
         ${repository.live && awaitingPayment && !sandboxUrl ? '<p class="checkout-helper">Instruksi QRIS dapat disiapkan dari Detail Pesanan.</p>' : ""}
         <dl class="checkout-result-details">
           <div><dt>${repository.live ? "Nomor pesanan" : "Nomor pesanan contoh"}</dt><dd>${escapeHtml(order.orderNo)}</dd></div>
           <div><dt>Status pesanan</dt><dd><span class="badge" data-status="${escapeHtml(order.orderStatus)}">${escapeHtml(order.orderStatus)}</span></dd></div>
           <div><dt>Status pembayaran</dt><dd><span class="badge" data-status="${escapeHtml(paymentStatus)}">${escapeHtml(paymentStatus)}${order.isCod && paymentStatus === "Menunggu" ? " — Bayar saat diterima" : ""}</span></dd></div>
-          <div><dt>Total pembayaran</dt><dd><strong>${money(order.totalAmount)}</strong></dd></div>
+          <div><dt>${finalMessage ? "Total pesanan" : "Total pembayaran"}</dt><dd><strong>${money(order.totalAmount)}</strong></dd></div>
         </dl>
         ${repository.scenario === "paymentInitError" ? '<p class="checkout-feedback">Pesanan contoh sudah dibuat, tetapi instruksi pembayaran belum tersedia. Buka Pembayaran untuk menyiapkan instruksi pada pesanan yang sama.</p>' : ""}
         <div class="checkout-dialog-actions${repository.live ? " checkout-result-actions" : ""}">
@@ -977,12 +1105,13 @@
         </div>
       </section>`;
     root.setAttribute("aria-busy", "false");
-    announce(repository.live ? "Pesanan tersimpan. Status pembayaran " + paymentStatus + "." : "Pesanan contoh dibuat. Status pembayaran masih menunggu.");
+    announce(repository.live ? title + ". Status pembayaran " + paymentStatus + "." : "Pesanan contoh dibuat. Status pembayaran masih menunggu.");
+    schedulePaymentCheck();
     if (canEmbed)
     {
       const qrTitle = document.getElementById("checkout-qr-title");
       qrTitle.focus({ preventScroll: true });
-      showQrPayment(order.snap, order.orderId, detailUrl);
+      showQrPayment(order.snap);
       return;
     }
     window.scrollTo(0, 0);
@@ -1076,6 +1205,7 @@
         else if (error.code === "addressChanged")
         {
           context.addressId = null;
+          resetDestination();
           feedback("Alamat terpilih sudah berubah. Pilih alamat dan periksa ongkir kembali.", "warning");
         }
         else if (error.code === "cutoffChanged")
@@ -1111,20 +1241,42 @@
     }
   }
 
+  function resetDestination()
+  {
+    if (!repository.live)
+    {
+      return;
+    }
+    destinationAreas = [];
+    context.destinationId = null;
+    context.serviceId = "";
+    context.services = [];
+    quote = null;
+  }
+
   addressDialog = window.RylvaCheckoutAddress({ dialog, content: dialogContent, repository, escapeHtml, icon,
     show: showDialog, close: closeDialog, announce, confirm,
     select(id)
     {
+      if (context.addressId !== id)
+      {
+        resetDestination();
+      }
       context.addressId = id;
       render();
       changed();
     },
     addressesChanged(addresses)
     {
+      const previousAddress = selectedAddress();
       context.addresses = addresses;
       if (!addresses.some((address) => address.id === context.addressId))
       {
         context.addressId = null;
+      }
+      if (JSON.stringify(previousAddress) !== JSON.stringify(selectedAddress()))
+      {
+        resetDestination();
       }
       render();
       changed();
@@ -1458,6 +1610,13 @@
     {
       context.serviceId = target.value;
     }
+    else if (target.id === "checkout-destination-area")
+    {
+      context.destinationId = target.value || null;
+      context.serviceId = "";
+      context.services = [];
+      quote = null;
+    }
     else if (target.id === "checkout-date" || target.id === "checkout-slot")
     {
       const key = target.id === "checkout-date" ? "date" : "slot";
@@ -1547,11 +1706,32 @@
   });
   document.addEventListener("visibilitychange", () =>
   {
-    if (!document.hidden && context && !submitting && !uncertain && !order)
+    if (document.hidden)
+    {
+      clearTimeout(paymentCheckTimer);
+    }
+    else if (order)
+    {
+      checkPaymentStatus(false, true);
+    }
+    else if (context && !submitting && !uncertain)
     {
       requestQuote(true);
     }
   });
+  window.addEventListener("pagehide", () =>
+  {
+    clearTimeout(paymentCheckTimer);
+    showPaymentRevalidation("Memeriksa status pesanan…");
+  });
+  window.addEventListener("pageshow", (event) =>
+  {
+    if (event.persisted)
+    {
+      checkPaymentStatus(false, true);
+    }
+  });
+  window.addEventListener("online", () => checkPaymentStatus(false, true));
   document.addEventListener("rylva:before-search", (event) =>
   {
     if (submitting || uncertain)

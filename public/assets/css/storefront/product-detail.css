@@ -388,6 +388,13 @@ body.product-detail-page
   scroll-margin-bottom: calc(var(--product-action-bar-height, 0px) + var(--space-lg));
 }
 
+#product-shipping-area-field:not(:empty)
+{
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
 .product-shipping-result h3
 {
   margin: 0;
@@ -482,6 +489,11 @@ body.product-detail-page
   margin-top: var(--space-xs);
   padding-top: var(--space-sm);
   border-top: 1px solid var(--color-rule);
+}
+
+.product-shipping-more
+{
+  margin-bottom: var(--space-sm);
 }
 
 .product-shipping-retry

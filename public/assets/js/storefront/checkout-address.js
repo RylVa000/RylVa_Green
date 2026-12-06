@@ -352,7 +352,8 @@ window.RylvaCheckoutAddress = (options) =>
       selectedId = saved.id;
       options.addressesChanged(addresses);
       busy = false;
-      message = "Alamat contoh tersimpan. Pilih Gunakan Alamat untuk menggunakannya.";
+      message = repository.live ? "Alamat tersimpan. Pilih Gunakan Alamat untuk melanjutkan."
+        : "Alamat contoh tersimpan. Pilih Gunakan Alamat untuk menggunakannya.";
       picker();
       options.announce(message);
     }
@@ -369,8 +370,18 @@ window.RylvaCheckoutAddress = (options) =>
       }
       else
       {
-        message = error.message;
+        const field = error.field;
+        if (["recipient", "recipientPhone", "street", "village", "district", "city", "province", "postcode", "label", "note", "point"].includes(field))
+        {
+          errors = { [field]: error.message };
+          message = "Periksa isian alamat yang ditandai.";
+        }
+        else
+        {
+          message = error.message;
+        }
         form();
+        content.querySelector('[aria-invalid="true"]')?.focus();
       }
     }
     return true;

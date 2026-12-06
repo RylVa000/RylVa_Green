@@ -203,8 +203,8 @@ final class OrderReader
   public function detail(?int $owner, mixed $reference): array
   {
     $staff = $owner === null;
-    if (!is_string($reference) || !preg_match($staff ? '/\A[A-Za-z0-9-]{1,20}\z/' : '/\A[1-9][0-9]{0,19}\z/', $reference)
-      || (!$staff && strlen($reference) === 20 && strcmp($reference, '18446744073709551615') > 0))
+    if ($staff ? !is_string($reference) || !preg_match('/\A[A-Za-z0-9-]{1,20}\z/', $reference)
+      : !self::validCustomerReference($reference))
     {
       throw $this->notFound();
     }
@@ -216,7 +216,7 @@ final class OrderReader
         o.metode_pembayaran_utama, o.pesan_kartu_ucapan, o.subtotal_produk_rupiah, o.biaya_pengiriman_rupiah,
         o.status_sebelum_penanganan, o.versi_kunci_optimis, o.mengandung_produk_mudah_layu,
         a.nama_lengkap, s.id AS shipping_id,
-        s.nomor_resi_atau_referensi, s.tautan_pelacakan_langsung, s.hasil_inspeksi_paket_kembali,
+        s.nomor_resi_atau_referensi, s.tautan_pelacakan_langsung, s.hasil_inspeksi_paket_kembali, s.kunci_foto_serah_utama,
         sp.nama_tampil_slot, sp.jam_selesai_wib
         FROM pesanan o JOIN akun_pengguna a ON a.id = o.akun_pengguna_id' . self::SHIPPING_SELECT . " WHERE $criteria",
         $staff ? [$reference] : [$reference, $owner])[0] ?? null;
@@ -279,8 +279,9 @@ final class OrderReader
       return [...$this->summary($row, $items), 'subtotalAmount' => (int) $row['subtotal_produk_rupiah'],
         'shippingAmount' => (int) $row['biaya_pengiriman_rupiah'], 'recipient' => $recipient,
         'trackingUrl' => $row['tautan_pelacakan_langsung'], 'trackingNumber' => $row['nomor_resi_atau_referensi'],
-        'trackingCourier' => $row['kode_kurir'] === null || $row['kode_kurir'] === 'SIMULASI' ? null : strtolower($row['kode_kurir']),
+        'trackingCourier' => TrackingCourier::code($row['kode_kurir'] ?? ''),
         'liveTracking' => \RylvaGreen\Config\AppConfig::boolean('SHIPPING_TRACKING_ENABLED'),
+        'handoffPhotoAvailable' => self::validHandoffPhotoKey($row['kunci_foto_serah_utama']),
         'deliveryDate' => $row['tanggal_pengiriman'], 'deliverySlot' => $this->slotLabel($row),
         'paymentMethod' => $row['metode_pembayaran_utama'], 'verifiedPaidAmount' => $amount === null ? null : (int) $amount,
         'invoiceStatus' => $paid ? 'Lunas' : ($unpaidCod ? 'Belum Lunas' : null),
@@ -298,6 +299,32 @@ final class OrderReader
         'snapshotAt' => gmdate(DATE_ATOM), 'serverNow' => gmdate(DATE_ATOM),
       ];
     });
+  }
+
+  public function handoffPhotoKey(int $owner, mixed $reference): string
+  {
+    if (!self::validCustomerReference($reference))
+    {
+      throw $this->notFound();
+    }
+    $key = $this->read('SELECT s.kunci_foto_serah_utama FROM pesanan o' . self::SHIPPING_SELECT
+      . ' WHERE o.id = CAST(? AS UNSIGNED) AND o.akun_pengguna_id = ?', [$reference, $owner])[0]['kunci_foto_serah_utama'] ?? null;
+    if (!self::validHandoffPhotoKey($key))
+    {
+      throw new HttpException(404, 'IMAGE_NOT_FOUND', 'Foto bukti penyerahan tidak tersedia.');
+    }
+    return $key;
+  }
+
+  private static function validCustomerReference(mixed $reference): bool
+  {
+    return is_string($reference) && preg_match('/\A[1-9][0-9]{0,19}\z/', $reference)
+      && (strlen($reference) < 20 || strcmp($reference, '18446744073709551615') <= 0);
+  }
+
+  private static function validHandoffPhotoKey(mixed $key): bool
+  {
+    return is_string($key) && preg_match('/\A[a-f0-9]{48}\.webp\z/', $key);
   }
 
   private function read(string $sql, array $values = []): array

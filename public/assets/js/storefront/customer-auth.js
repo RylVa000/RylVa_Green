@@ -89,7 +89,7 @@
         const retry = document.querySelector('[data-auth-action="captcha-retry"]');
         if (status)
         {
-          status.textContent = state.message;
+          status.textContent = state.errorCode ? `${state.message} Kode Turnstile ${state.errorCode}.` : state.message;
           retry.hidden = !state.failed;
           tick();
         }
@@ -151,7 +151,7 @@
     const placeholders =
     {
       name: "Nama lengkap Anda",
-      phone: "Contoh: 081234567890",
+      phone: "81234567890",
       email: "Contoh: nama@contoh.com",
       password: view === "login" ? "Masukkan kata sandi Anda" : "8–128 karakter",
       confirmPassword: "Ulangi kata sandi"
@@ -164,6 +164,7 @@
             placeholder="${escapeHtml(placeholders[name] || label)}"
             autocomplete="${options.autocomplete || "off"}" ${options.inputmode ? `inputmode="${options.inputmode}"` : ""}
             ${options.maximum ? `maxlength="${options.maximum}"` : ""}
+            ${name === "password" && options.autocomplete === "new-password" ? 'data-password-minimum="8"' : ""}
             aria-describedby="auth-${name}-error${options.help ? " auth-" + name + "-help" : ""}"
             aria-invalid="false" ${options.optional ? "" : "required"}>
           ${password ? `<button class="auth-password-toggle" type="button" data-auth-action="password"
@@ -268,7 +269,6 @@
         + field("password", "Kata Sandi", { type: "password", autocomplete: "new-password", maximum: 128 })
         + field("confirmPassword", "Konfirmasi Kata Sandi", { type: "password", autocomplete: "new-password", maximum: 128 });
       after = `
-        <p class="auth-helper">Gunakan minimal 8 karakter dan hindari kata sandi yang umum.</p>
         <div class="auth-consent">
           <input id="auth-consent" name="consent" type="checkbox" aria-describedby="auth-consent-error" required>
           <div>
@@ -304,7 +304,7 @@
       introduction = `
         <h1 id="auth-title" tabindex="-1">Buat Kata Sandi Baru</h1>
         <p class="auth-introduction">Gunakan kata sandi yang berbeda dan tidak mudah ditebak.</p>`;
-      fields = field("password", "Kata Sandi Baru", { type: "password", autocomplete: "new-password", maximum: 128, help: "Minimal 8 karakter." })
+      fields = field("password", "Kata Sandi Baru", { type: "password", autocomplete: "new-password", maximum: 128 })
         + field("confirmPassword", "Konfirmasi Kata Sandi", { type: "password", autocomplete: "new-password", maximum: 128 });
     }
     root.className = "auth-scene auth-" + view;

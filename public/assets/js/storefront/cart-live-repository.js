@@ -155,6 +155,18 @@ window.RylvaCartLiveRepository = (() =>
     }
   }
 
+  function prepareCheckout(selection)
+  {
+    const intentKey = "rylva-checkout-order-intent-v1";
+    const previous = JSON.parse(sessionStorage.getItem(intentKey));
+    sessionStorage.setItem("rylva-checkout-selection-v1", JSON.stringify(selection));
+    // A new selection can replace a confirmed result. Uncertain submissions still need recovery.
+    if (previous?.completed)
+    {
+      sessionStorage.removeItem(intentKey);
+    }
+  }
+
   async function change(operation, identity, quantity, revision)
   {
     if (!current)
@@ -203,7 +215,7 @@ window.RylvaCartLiveRepository = (() =>
   }
 
   return {
-    live: true, scenario: "normal", guestKey, load, mergeAfterLogin, takeMergeNotice,
+    live: true, scenario: "normal", guestKey, load, mergeAfterLogin, takeMergeNotice, prepareCheckout,
     add(productId, variantId, quantity)
     {
       return change("add", { productId, variantId }, quantity);

@@ -201,6 +201,11 @@
     const control = input("", "password");
     control.maxLength = 128;
     control.autocomplete = "off";
+    if (name === "new-password")
+    {
+      control.dataset.passwordMinimum = "12";
+      control.autocomplete = "new-password";
+    }
     const area = field(label, name, control, hint, true);
     const group = node("div", "support-password");
     const toggle = button("Tampilkan", "show-password", { target: control.id });

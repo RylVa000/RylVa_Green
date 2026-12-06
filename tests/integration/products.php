@@ -380,6 +380,83 @@ $check($vitaminVariants['sku'] === $variantPrefix . '-RG'
   'New variants share the chosen short name, include an explicit brand code and handle a collision');
 $check(0 === (int) $connection->query("SELECT COUNT(*) FROM produk WHERE sku LIKE 'TMP-%'")->fetchColumn(),
   'No temporary product SKU is committed');
+
+$stockLedger = new RylvaGreen\Domain\Stock\Services\StockLedgerService($connection);
+$connection->exec("INSERT INTO lokasi_stok (kode_lokasi, nama_lokasi, status_aktif) VALUES ('CONVERT-TEST', 'Gudang Kedua Uji', 'AKTIF')");
+$otherLocationId = (int) $connection->lastInsertId();
+$stockLedger->record(['productId' => (int) $id, 'locationId' => $otherLocationId, 'type' => 'BARANG_MASUK', 'delta' => 3,
+  'referenceType' => 'PENERIMAAN', 'idempotencyKey' => 'catalog-conversion-stock', 'reason' => 'Stok ukuran lama di lokasi kedua']);
+$beforeConversion = $read($id);
+$conversion = [...$product, 'id' => $id, 'price' => $beforeConversion['price'], 'hasVariants' => true,
+  'preservePrimarySku' => true, 'variants' => [
+    [...$variantBase, 'sku' => $product['sku'], 'price' => $beforeConversion['price']],
+    [...$variantProduct['variants'][1], 'sku' => 'PHP-TEST-LITER', 'price' => 90000]
+  ]];
+$check($beforeConversion['primarySkuConversionRequired'], 'The editor sees that the old SKU must be preserved');
+$connection->prepare("INSERT INTO reservasi_stok_pesanan (pesanan_id, produk_id, lokasi_stok_id, metode_pembayaran,
+  kuantitas_direservasi, kunci_idempotensi, waktu_kedaluwarsa)
+  VALUES (?, ?, ?, 'QRIS', 1, 'catalog-conversion-hold', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR))")
+  ->execute([$orderId, $id, $locationId]);
+$reject(static fn () => $save($conversion), 'PRIMARY_SKU_RESERVED');
+$connection->exec("UPDATE reservasi_stok_pesanan SET status_reservasi = 'RELEASED' WHERE kunci_idempotensi = 'catalog-conversion-hold'");
+$reject(static fn () => $save([...$conversion, 'preservePrimarySku' => false, 'variants' => [
+  [...$conversion['variants'][0], 'sku' => 'PHP-TEST-NEW'], $conversion['variants'][1]
+]]), 'PRODUCT_IN_USE');
+$connection->prepare("INSERT INTO keranjang (akun_pengguna_id, status_keranjang) VALUES (?, 'AKTIF')")->execute([$customer['id']]);
+$cartId = $connection->lastInsertId();
+$connection->prepare('INSERT INTO item_keranjang_belanja (keranjang_id, produk_id) VALUES (?, ?)')->execute([$cartId, $id]);
+$cartItemId = $connection->lastInsertId();
+$ledgerBefore = $connection->query('SELECT * FROM riwayat_perubahan_stok_produk WHERE produk_id = ' . (int) $id)
+  ->fetchAll(PDO::FETCH_ASSOC);
+$locationStatus = $connection->prepare('UPDATE lokasi_stok SET status_aktif = ? WHERE id = ?');
+$locationStatus->execute(['NONAKTIF', $otherLocationId]);
+$reject(static fn () => $save($conversion), 'LOCATION_INACTIVE');
+$failedConversion = $read($id);
+$check(!$failedConversion['hasVariants'] && $failedConversion['stock']['balance'] === 8
+  && $failedConversion['stockByLocation'] === $beforeConversion['stockByLocation'],
+  'A failed transfer rolls back both locations and leaves the old SKU intact');
+$locationStatus->execute(['AKTIF', $otherLocationId]);
+$save($conversion);
+$afterConversion = $read($id);
+$converted = $afterConversion['variants'];
+$check($afterConversion['sku'] === $product['sku'] && $converted[0]['sku'] === $product['sku']
+  && $converted[0]['stock']['balance'] === 8 && $converted[1]['stock']['balance'] === 0
+  && $afterConversion['stock']['balance'] === $beforeConversion['stock']['balance'],
+  'The original SKU keeps both location balances while the new variant starts at zero');
+$check($afterConversion['skus'][0]['price'] === $beforeConversion['price'] && $converted[1]['price'] === 90000
+  && $stockLedger->verifyIntegrity((int) $id) === [], 'Both prices and stock counters agree with the ledger');
+$convertedLocations = [];
+foreach ($afterConversion['stockByLocation'] as $row)
+{
+  if ((int) $row['sku'] === (int) $converted[0]['id'])
+  {
+    $convertedLocations[(int) $row['locationId']] = (int) $row['balance'];
+  }
+}
+$check($convertedLocations[$locationId] === 5 && $convertedLocations[$otherLocationId] === 3,
+  'The conversion allocates the old stock to the same warehouses');
+$originalLedger = $connection->query("SELECT * FROM riwayat_perubahan_stok_produk WHERE jenis_referensi <> 'KONVERSI_VARIAN'
+  AND produk_id = " . (int) $id)->fetchAll(PDO::FETCH_ASSOC);
+$check($originalLedger === $ledgerBefore
+  && $snapshot === $connection->query('SELECT * FROM item_pesanan WHERE pesanan_id = ' . (int) $orderId)->fetch(PDO::FETCH_ASSOC),
+  'Past ledger movements and the old order snapshot are unchanged');
+$check((int) $connection->query('SELECT varian_produk_id FROM item_keranjang_belanja WHERE id = ' . (int) $cartItemId)
+  ->fetchColumn() === (int) $converted[0]['id'], 'Existing active cart items point to the matching size');
+$return = ['productId' => (int) $id, 'locationId' => $locationId, 'type' => 'RETUR_LAYAK', 'delta' => 1,
+  'referenceType' => 'PESANAN', 'referenceId' => (int) $orderId, 'idempotencyKey' => 'catalog-conversion-return',
+  'reason' => 'Retur dari pesanan yang memakai SKU sebelum konversi'];
+$stockLedger->record($return);
+$check($stockLedger->record($return)['replayed'] && $read($id)['variants'][0]['stock']['balance'] === 9,
+  'A return from the old order increases the original size once');
+$editedConversion = [...$conversion, 'preservePrimarySku' => false, 'variants' => [
+  [...$conversion['variants'][0], 'id' => $converted[0]['id']],
+  [...$conversion['variants'][1], 'id' => $converted[1]['id'], 'price' => 95000]
+]];
+$save($editedConversion);
+$check($read($id)['variants'][1]['price'] === 95000, 'Editing a converted product preserves its SKU association');
+$reject(static fn () => $save([...$product, 'slug' => 'converted-sku-duplicate']), 'SKU_DUPLICATE');
+$reject(static fn () => $save($conversion), 'PRIMARY_SKU_CONVERSION_UNAVAILABLE');
+
 $connection->prepare('UPDATE sesi_login SET waktu_dicabut = UTC_TIMESTAMP() WHERE hash_id_sesi = ?')->execute([$sessionHash]);
 $reject(static fn () => $service->mutate($owner, $sessionHash, 'save', $product), 'AUTHENTICATION_REQUIRED');
 $check((new AuditChainVerifier($connection))->verify()['valid'], 'The complete product audit chain remains valid');

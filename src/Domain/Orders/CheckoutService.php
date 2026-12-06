@@ -53,6 +53,8 @@ final class CheckoutService
     $expires = time() + 300;
     return ['items' => $calculation['items'], 'services' => $calculation['services'],
       'packageWeightGrams' => self::packageWeight($calculation['items']), 'liveRates' => AppConfig::boolean('SHIPPING_RATES_ENABLED'),
+      'need_area_selection' => $calculation['areas'] !== [], 'areas' => $calculation['areas'],
+      'destination_id' => $calculation['shippingRoute']['destinationId'] ?? null,
       'subtotal' => $calculation['subtotal'], 'shipping' => $calculation['service']['price'] ?? null,
       'total' => $calculation['total'], 'expires' => $expires,
       'signature' => $calculation['total'] === null ? null : $this->signature($owner, $expires, $calculation)];
@@ -181,7 +183,7 @@ final class CheckoutService
 
   private function calculate(int $owner, array $input, bool $placing = false): array
   {
-    TaxonomyInput::fields($input, ['revision', 'items', 'addressId', 'date', 'slot', 'serviceId', 'method', 'gift']);
+    TaxonomyInput::fields($input, ['revision', 'items', 'addressId', 'date', 'slot', 'serviceId', 'method', 'gift', 'destination_id']);
     $selection = $this->selection($owner, $input);
     $skus = (new PublicCatalogRepository($this->connection))->cartSkus(array_values(array_unique(array_column($selection, 'productId'))));
     $items = [];
@@ -217,8 +219,36 @@ final class CheckoutService
     {
       throw new HttpException(409, 'ADDRESS_CHANGED', 'Alamat ini tidak tersedia di buku alamat akun.');
     }
-    $locationId = $this->location($items);
-    $services = $address === null ? [] : $this->services($locationId, $address, $items, $perishable, $placing);
+    $shipping = AppConfig::boolean('SHIPPING_RATES_ENABLED')
+      ? require dirname(__DIR__, 3) . '/config/shipping_config.php' : null;
+    $locationId = $this->location($items, $shipping);
+    $services = [];
+    $shippingRoute = null;
+    $areas = [];
+    if ($address !== null && $shipping === null)
+    {
+      $services = $this->simulationRates($locationId, $address, $items, $perishable);
+    }
+    elseif ($address !== null && !$perishable)
+    {
+      $destinationId = isset($input['destination_id']) ? TaxonomyInput::id($input['destination_id']) : null;
+      $delivery = $this->postalRates($shipping, $address, self::packageWeight($items), $destinationId, $placing);
+      $shippingRoute = $delivery['route'] ?? null;
+      $areas = $delivery['areas'] ?? [];
+      $services = $delivery['services'] ?? [];
+      if ($shippingRoute !== null)
+      {
+        $address['destination_id'] = $shippingRoute['destinationId'];
+        foreach (['village', 'district', 'city', 'province'] as $field)
+        {
+          $areaValue = $delivery['area'][$field] ?? '';
+          if ($areaValue !== '' && ($destinationId !== null || trim($address[$field] ?? '') === ''))
+          {
+            $address[$field] = $areaValue;
+          }
+        }
+      }
+    }
     $service = array_column($services, null, 'id')[TaxonomyInput::text($input, 'serviceId', 0, 50)] ?? null;
     $subtotal = array_sum(array_map(static fn (array $item): int => $item['price'] * $item['quantity'], $items));
     $gift = $input['gift'] ?? [];
@@ -229,6 +259,7 @@ final class CheckoutService
     $message = TaxonomyInput::text($gift, 'message', 0, $this->parameters->value('P-10')['characters']);
     $sender = TaxonomyInput::text($gift, 'from', 0, 100);
     return ['items' => $items, 'services' => $services, 'service' => $service, 'subtotal' => $subtotal,
+      'areas' => $areas, 'shippingRoute' => $shippingRoute,
       'total' => $service === null ? null : $subtotal + $service['price'],
       'address' => $address, 'locationId' => $locationId, 'date' => $date, 'slot' => $slot,
       'perishable' => $perishable, 'method' => TaxonomyInput::text($input, 'method', 0, 12), 'revision' => $input['revision'],
@@ -267,12 +298,20 @@ final class CheckoutService
     return array_values($items);
   }
 
-  private function location(array $items): int
+  private function location(array $items, ?array $shipping): int
   {
     $held = StockReservationService::heldSql('r.');
-    $origin = AppConfig::boolean('SHIPPING_RATES_ENABLED') ? AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '') : null;
+    $origin = $shipping['originLocationId'] ?? null;
+    if ($shipping !== null && $origin === null)
+    {
+      throw new HttpException(503, 'SHIPPING_ORIGIN_UNAVAILABLE', 'Lokasi stok asal RajaOngkir belum dikonfigurasi dengan benar.');
+    }
     $locations = $this->rows("SELECT id FROM lokasi_stok WHERE status_aktif = 'AKTIF'"
       . ($origin === null ? '' : ' AND id = ?') . ' ORDER BY status_lokasi_default_jual DESC, id', $origin === null ? [] : [$origin]);
+    if ($locations === [] && $origin !== null)
+    {
+      throw new HttpException(503, 'SHIPPING_ORIGIN_UNAVAILABLE', 'Lokasi stok asal RajaOngkir belum aktif.');
+    }
     foreach ($locations as $location)
     {
       foreach ($items as $item)
@@ -289,7 +328,9 @@ final class CheckoutService
       }
       return (int) $location['id'];
     }
-    throw new HttpException(409, 'CHECKOUT_CHANGED', 'Stok seluruh item belum tersedia di satu lokasi pengiriman. Sesuaikan pilihan keranjang.');
+    throw new HttpException(409, 'CHECKOUT_CHANGED', $origin === null
+      ? 'Stok seluruh item belum tersedia di satu lokasi pengiriman. Sesuaikan pilihan keranjang.'
+      : 'Stok tersedia di gudang asal belum mencukupi untuk semua varian yang dipilih. Sesuaikan jumlah di keranjang.');
   }
 
   private static function packageWeight(array $items): int
@@ -297,13 +338,9 @@ final class CheckoutService
     return array_sum(array_map(static fn (array $item): int => $item['weight'] * $item['quantity'], $items));
   }
 
-  private function services(int $location, array $address, array $items, bool $perishable, bool $placing): array
+  private function simulationRates(int $location, array $address, array $items, bool $perishable): array
   {
     $weight = self::packageWeight($items);
-    if (AppConfig::boolean('SHIPPING_RATES_ENABLED'))
-    {
-      return $perishable ? [] : $this->postalRates($location, $address['postcode'], $weight, $placing);
-    }
     $expiry = gmdate('Y-m-d\TH:i:s\Z', time() + 600);
     $kilograms = max(1, (int) ceil($weight / 1000));
     $options = [['serviceCode' => 'REGULER-UJI', 'serviceType' => 'REGULER', 'feeRupiah' => 12000 + $kilograms * 2000, 'validUntil' => $expiry]];
@@ -320,28 +357,40 @@ final class CheckoutService
       'weightGrams' => max(1, $weight), 'handlingType' => $perishable ? 'MUDAH_LAYU' : 'TAHAN_LAMA']));
   }
 
-  private function postalRates(int $location, string $postcode, int $weight, bool $cacheOnly): array
+  private function postalRates(array $config, array $address, int $weight, ?int $destinationId, bool $cacheOnly): array
   {
-    $originLocation = AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '');
-    if ((string) $location !== $originLocation)
+    if ($config['checkoutCouriers'] === [] || $config['rajaOngkirKey'] === ''
+      || !preg_match('/^[0-9]{5}$/D', $config['originPostalCode']))
     {
-      throw new HttpException(422, 'SHIPPING_ORIGIN_UNAVAILABLE', 'Lokasi stok belum memiliki kode pos asal pengiriman.');
+      throw new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Konfigurasi tarif RajaOngkir belum lengkap.');
     }
-    $root = dirname(__DIR__, 3);
-    require_once $root . '/services/ShippingRateService.php';
-    $config = require $root . '/config/shipping_config.php';
+    require_once dirname(__DIR__, 3) . '/services/ShippingRateService.php';
     $service = new ShippingRateService($this->connection, $config);
+    $resolution = $service->resolveRoute($address['postcode'], $destinationId, $address, $cacheOnly);
+    if (!isset($resolution['route']))
+    {
+      return $resolution;
+    }
     $options = [];
+    $failure = null;
     foreach ($config['checkoutCouriers'] as $courier)
     {
-      $quote = $cacheOnly ? $service->getCachedRates($postcode, $weight, $courier) : $service->getRates($postcode, $weight, $courier);
-      if ($quote === null)
+      try
       {
-        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Tarif pengiriman perlu diperbarui. Muat ulang pilihan kurir.');
+        $quote = $service->ratesFor($resolution['route'], $weight, $courier, $cacheOnly);
+        if ($quote === null)
+        {
+          continue;
+        }
+        if ($quote['source'] === 'cache_expired')
+        {
+          throw new HttpException(429, 'SHIPPING_QUOTA', 'Tarif checkout menunggu kuota RajaOngkir diperbarui.');
+        }
       }
-      if ($quote['source'] === 'cache_expired')
+      catch (HttpException $error)
       {
-        throw new HttpException(429, 'SHIPPING_QUOTA', 'Tarif checkout menunggu kuota RajaOngkir diperbarui.');
+        $failure ??= $error;
+        continue;
       }
       foreach ($quote['rates'] as $rate)
       {
@@ -351,7 +400,11 @@ final class CheckoutService
           'kind' => 'regular', 'eta' => $rate['eta'], 'provider' => $rate['name'], 'price' => $rate['cost'], 'cod' => false];
       }
     }
-    return array_values($options);
+    if ($options === [] && $failure !== null)
+    {
+      throw $failure;
+    }
+    return [...$resolution, 'services' => array_values($options)];
   }
 
   private function schedule(string $date, string $slot, bool $perishable, bool $placing = false): void

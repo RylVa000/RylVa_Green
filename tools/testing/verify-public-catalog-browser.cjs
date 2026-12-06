@@ -218,6 +218,10 @@ async function verify()
     await page.click('[data-home-detail="tanaman-katalog-13"]');
     await page.waitForSelector("#product-title");
     check(await page.$eval("#product-title", (element) => element.textContent === "Tanaman Dua Varian"), "Catalog opens the persisted product detail");
+    await page.waitForSelector("#product-shipping", { visible: true });
+    check(await page.$eval("#product-shipping button[type='submit']", (button) => button.disabled)
+      && await page.$eval("#product-shipping-help", (hint) => hint.textContent.includes("belum tersedia")),
+    "Live product detail displays the shipping form and reports a disabled provider honestly");
     check(await page.$eval('[data-storefront-category="plants"]', (link) => !link.hidden && link.href.includes("domain=TANAMAN_HIAS")),
       "Detail navigation preserves the same complete category groups");
     if (queryMode)

@@ -44,6 +44,7 @@
     validation: "Isian belum dapat diterima. Periksa alasan, kategori dan bukti yang diperlukan.",
     document: "Bukti pelunasan belum dapat dimuat. Coba lagi tanpa mengulangi pembayaran."
   };
+  const trackLabel = "Periksa Status Kurir";
   let snapshot = null;
   let reading = false;
   let busy = false;
@@ -60,6 +61,7 @@
   let retryUntil = 0;
   let deadlineTimer = null;
   let dialogRevision = 0;
+  let carrierView = null;
   let photoRevision = 0;
   let formValidationAttempted = false;
 
@@ -656,6 +658,23 @@
     const trackingUrl = safeUrl(snapshot.trackingUrl);
     const events = Array.isArray(snapshot.history) ? snapshot.history : [];
     const dispatched = events.find((event) => event.title === "Diserahkan ke kurir");
+    const canTrack = snapshot.liveTracking && snapshot.trackingCourier && snapshot.trackingNumber;
+    const key = canTrack ? JSON.stringify([snapshot.orderId, snapshot.trackingCourier, snapshot.trackingNumber]) : null;
+    const startTracking = key !== null && carrierView?.key !== key;
+    if (startTracking)
+    {
+      carrierView = { key, pending: false, message: "", status: null, history: [] };
+    }
+    else if (!canTrack)
+    {
+      carrierView = null;
+    }
+    const missingTracking = snapshot.trackingNumber
+      ? "Pelacakan otomatis belum tersedia untuk layanan kurir ini."
+      : "Riwayat kurir akan tersedia setelah paket diserahkan dan nomor resi tercatat.";
+    const photoEndpoint = "/api/orders/handoff-photo?orderId=" + encodeURIComponent(snapshot.orderId);
+    const photoUrl = escapeHtml(window.RylvaQueryRouting?.physicalUrl(photoEndpoint) || photoEndpoint);
+
     openDialog("Lacak Pengiriman", `<div class="tracking-layout">
       <section class="tracking-information" aria-label="Informasi pengiriman">
         <dl class="detail-fields">
@@ -675,66 +694,142 @@
           <strong>${escapeHtml(snapshot.recipient?.name || "Belum tersedia")}</strong>
           <p>${escapeHtml(snapshot.recipient?.address || "Alamat belum tersedia")}</p>
         </div>
-        ${trackingUrl ? `<a class="button button-secondary" href="${trackingUrl}" target="_blank" rel="noopener noreferrer">Buka Pelacakan Kurir</a>` : '<p class="tracking-service-note">Tautan pelacakan langsung belum tersedia. Riwayat pesanan yang tercatat ditampilkan di samping.</p>'}
+        ${snapshot.handoffPhotoAvailable ? `<div class="tracking-info-block">
+          <h3>Foto bukti penyerahan kurir</h3>
+          <a class="tracking-proof" href="${photoUrl}" target="_blank" rel="noopener" aria-label="Perbesar foto bukti penyerahan kurir di tab baru">
+            <img src="${photoUrl}" alt="" loading="lazy">
+            <span>Perbesar foto</span>
+          </a>
+          <p id="tracking-proof-error" hidden>Foto bukti belum dapat dimuat.</p>
+        </div>` : ""}
+        ${trackingUrl ? `<a class="button button-secondary" href="${trackingUrl}" target="_blank" rel="noopener noreferrer">Buka Pelacakan Kurir</a>` : ""}
       </section>
-      <section class="tracking-activity" aria-labelledby="tracking-history-heading">
-        <div class="tracking-current-status">
-          ${icon("truck")}
-          <span>Status Pengiriman</span>
-          <span class="badge" data-status="${escapeHtml(snapshot.shippingStatus)}">${escapeHtml(snapshot.shippingStatus)}</span>
-        </div>
-        ${snapshot.liveTracking && snapshot.trackingCourier && snapshot.trackingNumber ? button("track-live", "Periksa status kurir") : ""}
-        <div id="tracker-provider-status" role="status"></div>
-        <ol id="tracker-provider-history" class="tracking-timeline" hidden></ol>
-        <h2 id="tracking-history-heading">Riwayat Pesanan & Pengiriman</h2>
-        ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li${(event.isCurrent ?? index === 0) ? ' aria-current="step"' : ""}>
-          <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
-          <span class="tracking-point" aria-hidden="true"></span>
-          <div>
-            <h3>${escapeHtml(event.title)}</h3>
-            <p>${escapeHtml(event.detail)}</p>
+      <div class="tracking-activity">
+        <section class="tracking-carrier" aria-labelledby="tracking-carrier-heading">
+          <h2 id="tracking-carrier-heading">Riwayat Perjalanan Kurir (BinderByte)</h2>
+          <div id="tracker-provider-status" class="tracking-carrier-status" role="status" hidden></div>
+          <ol id="tracker-provider-history" class="tracking-timeline" hidden></ol>
+          ${canTrack ? button(trackLabel, "track-live") : ""}
+          <p id="tracker-provider-note" class="tracking-service-note" role="status" ${canTrack ? "hidden" : ""}>${canTrack ? "" : escapeHtml(missingTracking)}</p>
+        </section>
+        <section aria-labelledby="tracking-history-heading">
+          <h2 id="tracking-history-heading">Riwayat Status Pesanan Internal</h2>
+          <div class="tracking-current-status">
+            ${statusBadge("Pengiriman menurut toko", snapshot.shippingStatus)}
           </div>
-        </li>`).join("\n")}</ol>` : '<p>Riwayat belum tersedia. Perbarui status pesanan untuk memeriksa kembali.</p>'}
-      </section>
+          ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li${(event.isCurrent ?? index === 0) ? ' aria-current="step"' : ""}>
+            <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
+            <span class="tracking-point" aria-hidden="true"></span>
+            <div>
+              <h3>${escapeHtml(event.title)}</h3>
+              <p>${escapeHtml(event.detail)}</p>
+            </div>
+          </li>`).join("\n")}</ol>` : "<p>Riwayat pesanan belum tersedia.</p>"}
+        </section>
+      </div>
     </div>
     <div class="dialog-actions">${button("Tutup", "close")}</div>`);
+    if (startTracking)
+    {
+      refreshCarrier();
+    }
+    else if (canTrack)
+    {
+      renderCarrier();
+    }
   }
 
-  async function refreshCarrier(control)
+  function renderCarrier()
   {
-    const status = document.getElementById("tracker-provider-status");
-    const history = document.getElementById("tracker-provider-history");
-    control.disabled = true;
-    status.textContent = "Memeriksa resi…";
+    const control = dialogContent.querySelector('[data-order-action="track-live"]');
+    if (!dialog.open || !control || !carrierView)
+    {
+      return;
+    }
+    const { pending, message, status, history } = carrierView;
+    const note = document.getElementById("tracker-provider-note");
+    const badge = document.getElementById("tracker-provider-status");
+    const timeline = document.getElementById("tracker-provider-history");
+    control.disabled = pending;
+    control.textContent = pending ? "Memeriksa…" : trackLabel;
+    control.setAttribute("aria-busy", String(pending));
+    note.textContent = pending ? "Memeriksa status kurir…" : message;
+    note.hidden = !note.textContent;
+    const labels =
+    {
+      PENDING: "Menunggu pembaruan", DELIVERED: "Terkirim / Delivered", RETURNED: "Dikembalikan",
+      ON_PROCESS: "Dalam pengiriman", IN_TRANSIT: "Dalam pengiriman", ON_DELIVERY: "Sedang diantar",
+      OUT_FOR_DELIVERY: "Sedang diantar", PICKED_UP: "Paket dijemput"
+    };
+    const delivered = status === "DELIVERED";
+    badge.hidden = !status;
+    badge.innerHTML = status ? `<span class="badge${delivered ? " badge-positive" : ""}">
+      ${icon(delivered ? "check" : (status === "PENDING" ? "clock" : "truck"))}
+      ${escapeHtml(labels[status.replace(/[ -]+/g, "_")] || status.replace(/[_-]+/g, " "))}
+    </span>` : "";
+    timeline.hidden = history.length === 0;
+    timeline.innerHTML = history.map((event, index) => `<li${index === 0 ? ' aria-current="step"' : ""}>
+      <time>${escapeHtml(event.date || "Waktu belum tersedia")}</time>
+      <span class="tracking-point" aria-hidden="true"></span>
+      <div>
+        <h3>${escapeHtml(event.description || "Pembaruan kurir")}</h3>
+        ${event.location ? `<p>${escapeHtml(event.location)}</p>` : ""}
+      </div>
+    </li>`).join("\n");
+  }
+
+  async function refreshCarrier()
+  {
+    const view = carrierView;
+    if (!view || view.pending)
+    {
+      return;
+    }
+    const [orderId, courier, waybill] = JSON.parse(view.key);
+    if (snapshot.orderId !== orderId || snapshot.trackingNumber !== waybill || snapshot.trackingCourier !== courier)
+    {
+      showTracking();
+      return;
+    }
+    view.pending = true;
+    renderCarrier();
     try
     {
-      const params = new URLSearchParams({ action: "track", waybill: snapshot.trackingNumber, courier: snapshot.trackingCourier });
+      const params = new URLSearchParams({ action: "track", waybill, courier });
       const result = await window.RylvaBackend.request("/api_shipping.php?" + params);
-      const labels = { PENDING: "Paket baru diproses", DELIVERED: "Terkirim", RETURNED: "Dikembalikan" };
-      status.textContent = result.source === "pending" ? result.message
-        : "Status kurir " + (labels[result.data.trackingStatus] || result.data.trackingStatus);
-      history.replaceChildren();
-      for (const event of result.data.history)
+      if (!Array.isArray(result.data?.history))
       {
-        const row = document.createElement("li");
-        const description = document.createElement("p");
-        const eventDate = document.createElement("time");
-        description.textContent = [event.description, event.location].filter(Boolean).join(" · ");
-        eventDate.textContent = event.date;
-        row.append(eventDate, description);
-        history.append(row);
+        throw new Error("Riwayat perjalanan kurir belum dapat dibaca. Coba lagi nanti.");
       }
-      history.hidden = history.childElementCount === 0;
+      view.status = typeof result.data.carrierStatus === "string" ? result.data.carrierStatus : null;
+      view.history = result.data.history;
+      view.message = result.source === "pending" ? result.message : "";
+      if (!view.message && !view.history.length)
+      {
+        view.message = result.source === "database_final" && !view.status
+          ? "Status pengiriman sudah dicatat oleh toko. Riwayat dari kurir belum tersedia."
+          : "Kurir belum menyediakan riwayat untuk resi ini.";
+      }
+      else if (!view.message)
+      {
+        view.message = result.source === "api" ? "Status kurir diperbarui."
+          : "Menampilkan riwayat kurir yang terakhir tercatat.";
+      }
     }
     catch (error)
     {
-      status.textContent = error.message;
+      view.message = error.message || "Status kurir belum dapat dimuat. Coba lagi nanti.";
     }
     finally
     {
-      control.disabled = false;
+      view.pending = false;
+      if (carrierView === view)
+      {
+        renderCarrier();
+      }
     }
   }
+
 
   function trackingNumber()
   {
@@ -1178,7 +1273,7 @@
     }
     else if (action === "track-live")
     {
-      await refreshCarrier(control);
+      await refreshCarrier();
     }
     else if (action === "view-case")
     {
@@ -1201,6 +1296,15 @@
   });
 
   dialog.addEventListener("submit", submit);
+  dialog.addEventListener("error", (event) =>
+  {
+    const proof = event.target.closest?.(".tracking-proof");
+    if (proof)
+    {
+      proof.hidden = true;
+      document.getElementById("tracking-proof-error").hidden = false;
+    }
+  }, true);
   dialog.addEventListener("input", () =>
   {
     dirty = true;

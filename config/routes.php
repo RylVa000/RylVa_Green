@@ -102,7 +102,7 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
   $routes[] = ['method' => 'POST', 'path' => '/webhooks/midtrans',
     'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\Webhooks\PaymentWebhookController::create()->handle($request)];
-  foreach ([['/api/orders', false], ['/api/orders/detail', true]] as [$path, $detail])
+  foreach ([['/api/orders', false], ['/api/orders/detail', true], ['/api/orders/handoff-photo', 'handoff-photo']] as [$path, $detail])
   {
     $routes[] = ['method' => 'GET', 'path' => $path,
       'handler' => static fn (Request $request): Response => CustomerOrderController::create()->handle($request, $detail)];

@@ -59,7 +59,7 @@ final class OrderManagementController
         throw new HttpException(413, 'PAYLOAD_TOO_LARGE', 'Ukuran foto bukti maksimal 5 MB.');
       }
       $directory = $this->settings['orderEvidenceDirectory']
-        ?? dirname(CatalogMediaStorage::directory(dirname(__DIR__, 4))) . '/order-evidence';
+        ?? CatalogMediaStorage::orderEvidenceDirectory(dirname(__DIR__, 4));
       $storage = new CatalogMediaStorage($directory, $this->settings['sessionSecret']);
       $order = $detail === 'action' ? (new OrderFulfillment($this->connection, $storage))->staff($actor, $request->jsonObject())
         : (new OrderAftercare($this->connection, $gateway, $storage))->act($actor, $request->jsonObject());

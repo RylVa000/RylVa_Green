@@ -371,6 +371,60 @@
   font-size: var(--text-sm);
 }
 
+.tracking-proof:not([hidden])
+{
+  display: inline-grid;
+  width: min(100%, 160px);
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+  color: var(--primary);
+}
+
+.tracking-proof img
+{
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+}
+
+.tracking-carrier
+{
+  padding-bottom: var(--space-lg);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.tracking-carrier-status:not([hidden])
+{
+  margin-bottom: var(--space-md);
+}
+
+.tracking-service-note
+{
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+  background: var(--background);
+}
+
+.tracking-carrier > .button
+{
+  margin-top: var(--space-md);
+}
+
+.tracking-carrier > .button + .tracking-service-note
+{
+  margin-top: var(--space-sm);
+}
+
+.tracking-carrier .tracking-timeline li
+{
+  min-height: 72px;
+}
+
 .tracking-current-status
 {
   display: flex;

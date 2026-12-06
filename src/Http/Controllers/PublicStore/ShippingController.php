@@ -41,7 +41,7 @@ final class ShippingController
       {
         throw new HttpException(422, 'VALIDATION_FAILED', 'Pilih tindakan rates atau track.');
       }
-      $courier = TaxonomyInput::text($request->query, 'courier', 1, 20);
+      $courier = TaxonomyInput::text($request->query, 'courier', 1, $action === 'track' ? 50 : 20);
       if (!$this->config[$action === 'rates' ? 'ratesEnabled' : 'trackingEnabled'])
       {
         throw new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Layanan kurir ini belum diaktifkan.');
@@ -57,7 +57,13 @@ final class ShippingController
       {
         $weight = TaxonomyInput::id($request->query['weight_gram'] ?? null);
         $postalCode = TaxonomyInput::text($request->query, 'postal_code', 5, 5);
-        $data = (new ShippingRateService($this->connection, $this->config))->getRates($postalCode, $weight, $courier);
+        $destinationId = isset($request->query['destination_id']) ? TaxonomyInput::id($request->query['destination_id']) : null;
+        $data = (new ShippingRateService($this->connection, $this->config))->getRates($postalCode, $weight, $courier, $destinationId);
+        if ($data['need_area_selection'] ?? false)
+        {
+          return Response::json(['status' => true, 'source' => $data['source'], 'need_area_selection' => true,
+            'message' => 'Pilih kelurahan atau area tujuan.', 'areas' => $data['areas'], 'data' => null]);
+        }
       }
       else
       {

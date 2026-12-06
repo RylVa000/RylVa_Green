@@ -104,7 +104,8 @@ async function verifyOrderDetail()
     await page.click('.detail-action-rail [data-order-action="track"]');
     assert.match(await page.$eval("#dialog-content", (element) => element.textContent), /Dalam Pengiriman/);
     assert.match(await page.$eval("#dialog-content", (element) => element.textContent), /RESI-CONTOH-261113/);
-    assert.match(await page.$eval("#dialog-content", (element) => element.textContent), /Riwayat Pesanan/);
+    assert.equal(await page.$eval("#tracking-history-heading", (heading) => heading.textContent), "Riwayat Status Pesanan Internal");
+    assert.match(await page.$eval("#tracking-carrier-heading", (heading) => heading.textContent), /BinderByte/);
     await capture("tracking-dialog", false);
     await page.keyboard.press("Escape");
     assert.equal(await page.evaluate(() => document.activeElement.dataset.orderAction), "track");
@@ -321,6 +322,7 @@ async function verifyOrderDetail()
     await page.click('.detail-action-rail [data-order-action="track"]');
     assert.match(await page.$eval("#dialog-content", (element) => element.textContent), /Belum Diserahkan/);
     assert.match(await page.$eval("#dialog-content", (element) => element.textContent), /Resi muncul setelah paket/);
+    assert.match(await page.$eval("#tracker-provider-note", (note) => note.textContent), /setelah paket diserahkan/);
     assert.equal(await page.$("#dialog-content a[target='_blank']"), null);
     await page.keyboard.press("Escape");
     checks.push("Lacak sebelum serah menampilkan resi belum tersedia tanpa tautan fiktif");

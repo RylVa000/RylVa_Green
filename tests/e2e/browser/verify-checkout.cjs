@@ -119,6 +119,15 @@ async function verifyCheckout()
     assert.match(await page.$eval("#address-results", (element) => element.textContent), /Tidak ada alamat/);
     await page.click('[data-address-action="reset"]');
     await page.click('[data-address-action="edit"]');
+    assert.equal(await page.$eval("#address-recipientPhone-country", (prefix) => prefix.textContent), "+62");
+    assert.equal(await page.$eval("#address-recipientPhone", (input) =>
+      Number.parseFloat(getComputedStyle(input).paddingInlineStart) > input.previousElementSibling.offsetWidth), true);
+    await page.$eval("#address-recipientPhone", (input) =>
+    {
+      input.value = "+62 812-3456-7890";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await page.$eval("#address-recipientPhone", (input) => input.value), "81234567890");
     assert.equal(await page.$eval("#address-administrative", (element) => element.hidden), true);
     await capture("address-form");
     await page.click('[data-address-action="details"]');

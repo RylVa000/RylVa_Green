@@ -50,11 +50,11 @@ window.RylvaTurnstile = (() =>
     let removed = false;
     let token = "";
     let generatedAt = 0;
-    const update = (message, failed = false) =>
+    const update = (message, failed = false, errorCode = "") =>
     {
       if (!removed)
       {
-        onChange({ message, failed, verified: Boolean(token) });
+        onChange({ message, failed, verified: Boolean(token), errorCode });
       }
     };
     update("Menyiapkan pemeriksaan keamanan…");
@@ -89,10 +89,11 @@ window.RylvaTurnstile = (() =>
             token = "";
             update("Pemeriksaan kedaluwarsa. Selesaikan pemeriksaan kembali.");
           },
-          "error-callback": () =>
+          "error-callback": (providerCode) =>
           {
             token = "";
-            update("Pemeriksaan belum berhasil. Coba muat ulang pemeriksaan.", true);
+            const code = String(providerCode ?? "");
+            update("Pemeriksaan belum berhasil. Coba muat ulang pemeriksaan.", true, /^\d{6}$/.test(code) ? code : "");
           }
         });
       }).catch((error) => update(error.message, true));

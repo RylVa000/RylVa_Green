@@ -186,6 +186,11 @@
     {
       input.maxLength = 128;
     }
+    if (id === "new-password")
+    {
+      input.dataset.passwordMinimum = "12";
+      input.autocomplete = "new-password";
+    }
     input.setAttribute("aria-describedby", `${id}-help ${id}-error`);
     if (id === "code")
     {
@@ -338,7 +343,7 @@
     }
     const activation = form("activation", "Lanjutkan ke MFA");
     activation.element.append(
-      field("new-password", "Kata sandi baru", "password", "Minimal 12 karakter. Gunakan data contoh.", "off"),
+      field("new-password", "Kata sandi baru", "password", "Gunakan kata sandi contoh.", "off"),
       field("confirm-password", "Konfirmasi kata sandi", "password", "Masukkan kembali kata sandi contoh.", "off"),
       activation.submit
     );
@@ -423,7 +428,7 @@
     notice("Tampilan contoh. Tautan dan perubahan kata sandi belum terhubung ke layanan.");
     const reset = form("reset-password", "Simpan kata sandi");
     reset.element.append(
-      field("new-password", "Kata sandi baru", "password", "Minimal 12 karakter. Gunakan data contoh.", "off"),
+      field("new-password", "Kata sandi baru", "password", "Gunakan kata sandi contoh.", "off"),
       field("confirm-password", "Konfirmasi kata sandi", "password", "Masukkan kembali kata sandi contoh.", "off"),
       reset.submit
     );

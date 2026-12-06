@@ -149,28 +149,28 @@
         phone.maxLength = 18;
         phone.autocomplete = "tel";
         form.append(field("Nama", "name", name, "2–100 karakter.", true),
-          field("Nomor telepon", "phone", phone, "Opsional. Gunakan +62 diikuti 9–15 digit."),
+          field("Nomor telepon", "phone", phone, "Opsional."),
           banner("Perubahan lokal", "Email dan peran tetap. Perubahan ini tidak memperbarui akun pada server."));
       },
       validate(form)
       {
         const errors = [];
         const name = value(form, "name");
-        const phone = value(form, "phone");
+        const phone = window.RylvaFormGuidance.normalizePhone(value(form, "phone"));
         if (name.length < 2 || name.length > 100)
         {
           errors.push("Nama harus terdiri dari 2–100 karakter.");
         }
-        if (phone && !/^\+62\d{9,15}$/.test(phone))
+        if (phone && !/^\+62[1-9]\d{6,12}$/.test(phone))
         {
-          errors.push("Nomor telepon harus memakai +62 diikuti 9–15 digit.");
+          errors.push("Masukkan nomor telepon Indonesia yang valid, misalnya 81234567890.");
         }
         return errors;
       },
       commit(form)
       {
         hub.account().name = value(form, "name");
-        hub.account().phone = value(form, "phone");
+        hub.account().phone = window.RylvaFormGuidance.normalizePhone(value(form, "phone"));
         addActivity("Profil contoh diperbarui", "Nama atau nomor telepon diubah dalam sesi pratinjau.");
         return "Profil contoh diperbarui di halaman ini. Akun server belum berubah.";
       }
@@ -212,7 +212,7 @@
       {
         form.append(banner("Gunakan kredensial contoh", "Form ini memeriksa format saja. Tidak memverifikasi atau mengganti kata sandi server.", "warning"));
         reauthenticationFields(form);
-        form.append(hub.passwordField("Kata sandi baru", "new-password", "12–128 karakter. Spasi pada kata sandi dipertahankan."),
+        form.append(hub.passwordField("Kata sandi baru", "new-password", "Spasi pada kata sandi dipertahankan."),
           hub.passwordField("Konfirmasi kata sandi baru", "confirm-password", "Masukkan kembali kata sandi contoh yang sama."),
           banner("Dampak pada sesi", "Pada aplikasi nyata, perubahan kata sandi mencabut sesi lain. Di sini hanya daftar sesi contoh yang berubah."));
       },

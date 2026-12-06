@@ -28,6 +28,7 @@ window.RylvaCheckoutAdapter = (() =>
     return {
       revision: context.revision, items: context.items.map(({ lineId, quantity, note }) => ({ lineId, quantity, note: note || "" })),
       addressId: context.addressId, date: context.date, slot: context.slot, serviceId: context.serviceId, method: context.method,
+      ...(context.destinationId ? { destination_id: context.destinationId } : {}),
       gift: context.gift.enabled ? { message: context.gift.message, from: context.gift.from, anonymous: context.gift.anonymous } : {}
     };
   }
