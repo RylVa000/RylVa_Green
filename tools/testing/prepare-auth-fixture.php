@@ -38,7 +38,7 @@ $assertRuntimeColumns = static function (int $available) use ($root, $name, $con
 {
   $sql = file_get_contents($root . '/docs/runbook/hosting-security-runtime-readonly.sql');
   $sql = str_replace('berryl_rylva_green', $name, $sql);
-  $sql = preg_replace('/^\s*--[^\r\n]*$/m', '', $sql);
+  $sql = preg_replace('/^[ \t]*--[^\r\n]*\r?$/m', '', $sql);
   $results = [];
   foreach (explode(';', $sql) as $statement)
   {
@@ -59,7 +59,7 @@ $assertRuntimeColumns = static function (int $available) use ($root, $name, $con
   }
 };
 $assertRuntimeColumns(0);
-$migration = preg_replace('/^\s*--[^\r\n]*$/m', '',
+$migration = preg_replace('/^[ \t]*--[^\r\n]*\r?$/m', '',
   file_get_contents($root . '/database/migrations/0002_security_runtime.sql'));
 foreach (explode(';', $migration) as $sql)
 {

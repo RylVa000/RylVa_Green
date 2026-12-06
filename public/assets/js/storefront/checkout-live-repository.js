@@ -79,13 +79,16 @@ window.RylvaCheckoutAdapter = (() =>
           note: ""
         };
       });
+      const paymentMode = data.paymentMode || (data.sandboxPayment ? "sandbox" : null);
       return {
         items, addresses: data.addresses, addressId: data.addresses[0]?.id ?? null,
         date: "", slot: "", serviceId: "", method: "", paymentProviderId: null, revision: data.cart.revision,
         gift: { enabled: false, message: "", from: "", to: "", anonymous: false },
         services: [], methods: [
-          { id: "cod", name: "Bayar di tempat", detail: "Simulasi COD untuk pengujian lokal", image: "cod.png" },
-          ...(data.sandboxPayment ? [{ id: "qris", name: "QRIS", detail: "Midtrans Sandbox · pembayaran uji", image: "qris.svg" }] : [])
+          ...(data.codAvailable !== false ? [{ id: "cod", name: "Bayar di tempat", detail: "Simulasi COD untuk pengujian lokal", image: "cod.png" }] : []),
+          ...(paymentMode ? [{ id: "qris", name: "QRIS",
+            detail: paymentMode === "production" ? "Pindai kode QRIS untuk membayar" : "Midtrans Sandbox · pembayaran uji",
+            image: "qris.svg" }] : [])
         ],
         limits: { perProduct: data.cart.limits.perProduct, total: data.cart.limits.perOrder, addresses: data.addressLimit,
           gift: data.giftLimit, itemNote: 200 },

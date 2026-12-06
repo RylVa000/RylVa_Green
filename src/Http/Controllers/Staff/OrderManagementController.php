@@ -46,8 +46,8 @@ final class OrderManagementController
       $session->close();
     }
     $available = CheckoutController::available();
-    $gateway = $this->settings['paymentGateway'] ?? CheckoutController::sandboxGateway();
-    $orders = new OrderReader($this->connection, $available, $available && $gateway !== null);
+    $gateway = $this->settings['paymentGateway'] ?? CheckoutController::paymentGateway();
+    $orders = new OrderReader($this->connection, $available, $gateway?->mode());
     if (in_array($detail, ['action', 'aftercare'], true))
     {
       if (!$available)

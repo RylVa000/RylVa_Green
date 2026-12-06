@@ -36,9 +36,45 @@ final class CheckoutController
 
   public static function available(): bool
   {
+    if (AppConfig::get('APP_ENV') === 'production')
+    {
+      return self::productionGateway() !== null;
+    }
     $host = parse_url(AppConfig::get('APP_BASE_URL', ''), PHP_URL_HOST);
     return self::stagingSandboxAvailable() || (in_array(AppConfig::get('APP_ENV'), ['development', 'testing'], true)
       && in_array($host, ['localhost', '127.0.0.1', '[::1]'], true));
+  }
+
+  public static function paymentGateway(): ?VendorPaymentGatewayAdapter
+  {
+    return AppConfig::get('APP_ENV') === 'production' ? self::productionGateway() : self::sandboxGateway();
+  }
+
+  private static function productionGateway(): ?VendorPaymentGatewayAdapter
+  {
+    $url = parse_url(AppConfig::get('APP_BASE_URL', ''));
+    if (!AppConfig::boolean('BACKEND_ENABLED') || !AppConfig::boolean('PAYMENT_ENABLED')
+      || AppConfig::get('PAYMENT_MODE') !== 'production' || !function_exists('curl_init')
+      || !is_array($url) || ($url['scheme'] ?? '') !== 'https' || empty($url['host'])
+      || isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment'])
+      || in_array($url['host'], ['localhost', '127.0.0.1', '[::1]'], true))
+    {
+      return null;
+    }
+    return self::configuredGateway();
+  }
+
+  private static function configuredGateway(): ?VendorPaymentGatewayAdapter
+  {
+    try
+    {
+      $settings = require dirname(__DIR__, 4) . '/config/integrations.php';
+      return new VendorPaymentGatewayAdapter($settings['payment']);
+    }
+    catch (\InvalidArgumentException | IntegrationFailure)
+    {
+      return null;
+    }
   }
 
   public static function stagingSandboxAvailable(): bool
@@ -54,21 +90,13 @@ final class CheckoutController
 
   public static function sandboxGateway(): ?VendorPaymentGatewayAdapter
   {
-    if (!self::available() || !AppConfig::boolean('RYLVA_MIDTRANS_SANDBOX'))
+    if (AppConfig::get('APP_ENV') === 'production' || !self::available() || !AppConfig::boolean('RYLVA_MIDTRANS_SANDBOX'))
     {
       return null;
     }
     if (self::stagingSandboxAvailable())
     {
-      try
-      {
-        $settings = require dirname(__DIR__, 4) . '/config/integrations.php';
-        return new VendorPaymentGatewayAdapter($settings['payment']);
-      }
-      catch (\InvalidArgumentException | IntegrationFailure)
-      {
-        return null;
-      }
+      return self::configuredGateway();
     }
     $path = dirname(__DIR__, 4) . '/config/integrations.local.json';
     if (!is_readable($path))
@@ -83,7 +111,7 @@ final class CheckoutController
     }
     try
     {
-      return new VendorPaymentGatewayAdapter([...$settings, 'enabled' => true]);
+      return ($settings['mode'] ?? null) === 'sandbox' ? new VendorPaymentGatewayAdapter([...$settings, 'enabled' => true]) : null;
     }
     catch (IntegrationFailure)
     {
@@ -95,7 +123,7 @@ final class CheckoutController
   {
     if (!self::available())
     {
-      throw new HttpException(503, 'CHECKOUT_UNAVAILABLE', 'Layanan ongkir checkout belum diaktifkan.');
+      throw new HttpException(503, 'CHECKOUT_UNAVAILABLE', 'Layanan checkout belum tersedia.');
     }
     $session = new SessionService($this->connection, 'PELANGGAN');
     try
@@ -124,15 +152,15 @@ final class CheckoutController
             [], ['Retry-After' => (string) $rate['retryAfter']]);
         }
       }
-      $gateway = $this->settings['paymentGateway'] ?? self::sandboxGateway();
+      $gateway = $this->settings['paymentGateway'] ?? self::paymentGateway();
       $payments = $gateway === null ? null : new PaymentConfirmationAlgorithm($this->connection, $gateway);
       $service = new CheckoutService($this->connection, $this->settings['sessionSecret'], $this->settings['policyVersion'] ?? '',
-        self::stagingSandboxAvailable() ? 'testing' : AppConfig::get('APP_ENV'), $payments !== null);
+        self::stagingSandboxAvailable() ? 'testing' : AppConfig::get('APP_ENV'), $gateway?->mode());
       if ($action === 'payment')
       {
         if ($payments === null)
         {
-          throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Midtrans Sandbox belum diaktifkan.');
+          throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Layanan pembayaran Midtrans belum tersedia.');
         }
         TaxonomyInput::fields($input, ['orderId', 'operation']);
         $orderId = TaxonomyInput::id($input['orderId'] ?? null);
@@ -158,7 +186,7 @@ final class CheckoutController
         {
           TaxonomyInput::fail('Tindakan pembayaran tidak tersedia.');
         }
-        $detail = (new OrderReader($this->connection, true, true))->detail($owner, (string) $orderId);
+        $detail = (new OrderReader($this->connection, true, $gateway->mode()))->detail($owner, (string) $orderId);
         if ($operation === 'open')
         {
           $detail = [...$detail, ...$payments->presentation($owner, $orderId)];
@@ -169,7 +197,7 @@ final class CheckoutController
       {
         TaxonomyInput::fields($request->query, ['key']);
         $order = $service->inspect($owner, TaxonomyInput::text($request->query, 'key', 36, 36));
-        if (!$order['isCod'] && $payments !== null)
+        if ($payments !== null && $order['paymentMode'] === $gateway->mode())
         {
           $order = [...$order, ...$payments->presentation($owner, (int) $order['orderId'])];
         }
@@ -180,7 +208,7 @@ final class CheckoutController
         $order = $service->place($owner, $input, $request->headers['idempotency-key'] ?? '');
         try
         {
-          if (!$order['isCod'] && $payments !== null)
+          if ($payments !== null && $order['paymentMode'] === $gateway->mode())
           {
             $orderId = (int) $order['orderId'];
             $payments->initialize($owner, $orderId);
@@ -198,7 +226,7 @@ final class CheckoutController
     }
     catch (IntegrationFailure)
     {
-      throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Status Midtrans Sandbox belum dapat dikonfirmasi. Coba periksa kembali dari Detail Pesanan.');
+      throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Status Midtrans belum dapat dikonfirmasi. Coba periksa kembali dari Detail Pesanan.');
     }
     catch (PDOException)
     {

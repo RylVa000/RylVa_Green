@@ -1315,6 +1315,9 @@ async function verify()
       const manual = JSON.parse(runPhp("tests/integration/manual-payment-evidence.php", [manualOrder.orderNo], environment));
       check(manual.passed && (await getPaymentOrder(manualOrder.orderId)).paymentStatus === "Berhasil",
         "A fresh second SuperAdmin confirmation applies manual evidence and the maker cannot self-approve");
+      const production = JSON.parse(runPhp("tests/integration/checkout-production.php", [], environment));
+      check(production.passed && production.count >= 12 && production.networkRequestsMade === 0,
+        `Production-mode Checkout, QRIS, stock, invoice, cancellation and refund passed ${production.count} fixture checks`);
     }
     check(errors.length === 0, "No JavaScript exceptions occur during catalog, checkout and order flows");
     const screenshots = realSandbox ? 9 : 11;

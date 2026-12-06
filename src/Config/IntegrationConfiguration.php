@@ -7,7 +7,7 @@ use InvalidArgumentException;
 
 final class IntegrationConfiguration
 {
-  public static function normalize(array $input, string $baseUrl): array
+  public static function normalize(array $input, string $baseUrl, bool $production = false): array
   {
     $google = self::section($input, 'google');
     $payment = self::section($input, 'payment');
@@ -37,9 +37,10 @@ final class IntegrationConfiguration
         'allowBillableRequests' => self::flag($courier, 'allowBillableRequests'),
       ],
     ];
-    if ($settings['payment']['provider'] !== 'midtrans' || $settings['payment']['mode'] !== 'sandbox')
+    if ($settings['payment']['provider'] !== 'midtrans'
+      || !in_array($settings['payment']['mode'], $production ? ['sandbox', 'production'] : ['sandbox'], true))
     {
-      throw new InvalidArgumentException('Only the approved Midtrans sandbox configuration is supported.');
+      throw new InvalidArgumentException('Midtrans payment mode is invalid for this environment.');
     }
     if ($settings['courier']['enabled'] || $settings['courier']['allowBillableRequests']
       || $settings['courier']['mode'] !== 'mock' || $settings['courier']['provider'] !== 'unconfigured')
@@ -119,7 +120,7 @@ final class IntegrationConfiguration
         'webhookSecret' => AppConfig::get('COURIER_WEBHOOK_SECRET', ''),
         'allowBillableRequests' => AppConfig::boolean('COURIER_ALLOW_BILLABLE_REQUESTS'),
       ],
-    ], AppConfig::get('APP_BASE_URL', '') ?? '');
+    ], AppConfig::get('APP_BASE_URL', '') ?? '', AppConfig::get('APP_ENV') === 'production');
   }
 
   public static function privateSecrets(array $input): array

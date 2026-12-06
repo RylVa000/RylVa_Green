@@ -1,8 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Persistent staging entry point: review access, existing public files, and the normal application kernel.
-// No installer, server-information endpoint, SQL execution, or temporary diagnostic endpoint is provided.
+// Serve private release pages through the query router and the normal application kernel.
 use RylvaGreen\Http\ErrorResponder;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
@@ -11,50 +10,69 @@ use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Http\Controllers\Customer\CheckoutController;
 
 ini_set('display_errors', '0');
-$releaseRoot = dirname(__DIR__) . '/_rylva_green_private/releases/__RYLVA_RELEASE_ID__';
+$releaseRoot ??= dirname(__DIR__) . '/_rylva_green_private/releases/__RYLVA_RELEASE_ID__';
+$webAssets ??= __DIR__;
+$productionFrontController ??= false;
 ini_set('error_log', $releaseRoot . '/storage/logs/application.log');
 header_remove('X-Powered-By');
-header('X-Robots-Tag: noindex, nofollow, noarchive');
+if (!$productionFrontController)
+{
+  header('X-Robots-Tag: noindex, nofollow, noarchive');
+}
 header('Cache-Control: no-store');
 $request = null;
 
 try
 {
-  $webhook = false;
-  if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
-    && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/index.php'
-    && ($_GET['route'] ?? null) === '/webhooks/midtrans')
+  if (!$productionFrontController)
   {
-    require_once $releaseRoot . '/vendor/autoload.php';
-    AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
-    $webhook = AppConfig::boolean('BACKEND_ENABLED') && CheckoutController::stagingSandboxAvailable()
-      && CheckoutController::sandboxGateway() !== null;
-  }
-  $access = require $releaseRoot . '/config/staging-access.php';
-  $username = $_SERVER['PHP_AUTH_USER'] ?? '';
-  $password = $_SERVER['PHP_AUTH_PW'] ?? '';
-  $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-  if ($username === '' && preg_match('/^Basic\s+(.+)$/i', $authorization, $matches))
-  {
-    $decoded = base64_decode($matches[1], true);
-    if (is_string($decoded) && str_contains($decoded, ':'))
+    $webhook = false;
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+      && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/index.php'
+      && ($_GET['route'] ?? null) === '/webhooks/midtrans')
     {
-      [$username, $password] = explode(':', $decoded, 2);
+      require_once $releaseRoot . '/vendor/autoload.php';
+      AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
+      $webhook = AppConfig::boolean('BACKEND_ENABLED') && CheckoutController::stagingSandboxAvailable()
+        && CheckoutController::sandboxGateway() !== null;
     }
-  }
-  if (!$webhook && (!hash_equals($access['username'], $username) || !password_verify($password, $access['passwordHash'])))
-  {
-    http_response_code(401);
-    header('WWW-Authenticate: Basic realm="RylVa staging", charset="UTF-8"');
-    header('Content-Type: text/plain; charset=utf-8');
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD')
+    $access = require $releaseRoot . '/config/staging-access.php';
+    $username = $_SERVER['PHP_AUTH_USER'] ?? '';
+    $password = $_SERVER['PHP_AUTH_PW'] ?? '';
+    $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if ($username === '' && preg_match('/^Basic\s+(.+)$/i', $authorization, $matches))
     {
-      echo 'Masuk dengan akun peninjau staging.';
+      $decoded = base64_decode($matches[1], true);
+      if (is_string($decoded) && str_contains($decoded, ':'))
+      {
+        [$username, $password] = explode(':', $decoded, 2);
+      }
     }
-    return;
+    if (!$webhook && (!hash_equals($access['username'], $username) || !password_verify($password, $access['passwordHash'])))
+    {
+      http_response_code(401);
+      header('WWW-Authenticate: Basic realm="RylVa staging", charset="UTF-8"');
+      header('Content-Type: text/plain; charset=utf-8');
+      if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD')
+      {
+        echo 'Masuk dengan akun peninjau staging.';
+      }
+      return;
+    }
   }
   require_once $releaseRoot . '/vendor/autoload.php';
   AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
+  if ($productionFrontController)
+  {
+    $baseUrl = parse_url(AppConfig::get('APP_BASE_URL', ''));
+    $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
+    $expectedHost = strtolower($baseUrl['host'] ?? '');
+    if (AppConfig::get('APP_ENV') !== 'production' || ($baseUrl['scheme'] ?? '') !== 'https'
+      || $expectedHost === '' || !in_array($host, [$expectedHost, $expectedHost . ':443'], true))
+    {
+      throw new HttpException(403, 'ACCESS_DENIED', 'Host produksi tidak sesuai konfigurasi.');
+    }
+  }
   date_default_timezone_set('UTC');
   require_once $releaseRoot . '/deploy/php/StagingQueryRouting.php';
   $request = StagingQueryRouting::request(Request::fromGlobals());
@@ -68,8 +86,8 @@ try
   $file = realpath($releaseRoot . '/public' . $request->path);
   if ($file === false && str_starts_with($request->path, '/assets/'))
   {
-    $publicRoot = realpath(__DIR__);
-    $file = realpath(__DIR__ . $request->path);
+    $publicRoot = realpath($webAssets);
+    $file = realpath($webAssets . $request->path);
   }
   $mimeTypes = [
     'html' => 'text/html; charset=utf-8', 'css' => 'text/css; charset=utf-8',
@@ -130,7 +148,7 @@ catch (Throwable $error)
     header('Content-Type: text/plain; charset=utf-8');
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD')
     {
-      echo 'Staging belum tersedia. Silakan coba lagi.';
+      echo 'Layanan belum tersedia. Silakan coba lagi.';
     }
   }
 }

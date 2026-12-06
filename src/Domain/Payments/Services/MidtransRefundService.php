@@ -10,7 +10,7 @@ use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Integration\IntegrationFailure;
 use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
 
-final class SandboxRefundService
+final class MidtransRefundService
 {
   public function __construct(private readonly PDO $connection, private readonly ?VendorPaymentGatewayAdapter $gateway = null)
   {
@@ -22,8 +22,9 @@ final class SandboxRefundService
     $id = (int) $order['id'];
     $total = $products + $shipping;
     $attempt = $this->rows("SELECT id, nominal_dibayar_terverifikasi_rupiah FROM percobaan_pembayaran_pesanan
-      WHERE pesanan_id = ? AND nama_penyedia_gateway = 'MIDTRANS_SANDBOX'
-        AND status_percobaan = 'BERHASIL' ORDER BY id DESC LIMIT 1 FOR UPDATE", [$id])[0] ?? null;
+      WHERE pesanan_id = ? AND nama_penyedia_gateway IN (?, ?)
+        AND status_percobaan = 'BERHASIL' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+      [$id, VendorPaymentGatewayAdapter::SANDBOX_PROVIDER, VendorPaymentGatewayAdapter::PRODUCTION_PROVIDER])[0] ?? null;
     $reserved = (int) $this->rows("SELECT COALESCE(SUM(total_nominal_refund_rupiah), 0) AS amount
       FROM pengembalian_dana WHERE pesanan_id = ? AND status_refund <> 'DITOLAK'", [$id])[0]['amount'];
     if ($attempt === null || $total <= 0 || $order['status_pembayaran'] === 'SENGKETA'
@@ -81,10 +82,11 @@ final class SandboxRefundService
     $limit = max(1, min(12, $limit));
     $filter = $orderId === null ? '' : ' AND r.pesanan_id = ?';
     $rows = $this->rows("SELECT r.id FROM pengembalian_dana r JOIN percobaan_pembayaran_pesanan p
-      ON p.id = r.percobaan_pembayaran_pesanan_id WHERE p.nama_penyedia_gateway = 'MIDTRANS_SANDBOX'
+      ON p.id = r.percobaan_pembayaran_pesanan_id WHERE p.nama_penyedia_gateway = ?
       AND r.status_refund IN ('DISETUJUI', 'DIPROSES') AND r.masuk_antrean_manual = 0
       AND (r.waktu_percobaan_berikutnya IS NULL OR r.waktu_percobaan_berikutnya <= UTC_TIMESTAMP())
-      $filter ORDER BY r.waktu_percobaan_berikutnya, r.id LIMIT $limit", $orderId === null ? [] : [$orderId]);
+      $filter ORDER BY r.waktu_percobaan_berikutnya, r.id LIMIT $limit",
+      [$this->gateway->providerName(), ...($orderId === null ? [] : [$orderId])]);
     foreach ($rows as $row)
     {
       $this->dispatch((int) $row['id']);
@@ -94,7 +96,7 @@ final class SandboxRefundService
 
   public function confirm(array $status): void
   {
-    if (empty($status['refunds']))
+    if ($this->gateway === null || empty($status['refunds']))
     {
       return;
     }
@@ -102,9 +104,9 @@ final class SandboxRefundService
     {
       $rows = $this->rows("SELECT r.*, p.nominal_dibayar_terverifikasi_rupiah, p.metode_pembayaran, p.mata_uang
         FROM pengembalian_dana r JOIN percobaan_pembayaran_pesanan p ON p.id = r.percobaan_pembayaran_pesanan_id
-        JOIN pesanan o ON o.id = r.pesanan_id WHERE p.nama_penyedia_gateway = 'MIDTRANS_SANDBOX'
+        JOIN pesanan o ON o.id = r.pesanan_id WHERE p.nama_penyedia_gateway = ?
         AND p.id_transaksi_gateway = ? AND r.status_refund IN ('DISETUJUI', 'DIPROSES', 'GAGAL')
-        ORDER BY r.pesanan_id, r.id FOR UPDATE", [$status['providerReference']]);
+        ORDER BY r.pesanan_id, r.id FOR UPDATE", [$this->gateway->providerName(), $status['providerReference']]);
       foreach ($rows as $refund)
       {
         $entry = $status['refunds'][VendorPaymentGatewayAdapter::refundKey($refund['nomor_referensi_refund'])] ?? null;
@@ -138,7 +140,7 @@ final class SandboxRefundService
           [$total, $total === $paid ? 'DIKEMBALIKAN_PENUH' : 'DIKEMBALIKAN_SEBAGIAN', $id]);
         $audit(['actorType' => 'GATEWAY_PEMBAYARAN', 'role' => 'GATEWAY', 'action' => 'ORDER_REFUND_CONFIRMED',
           'objectType' => 'pesanan', 'objectId' => (string) $id, 'after' => ['refundAmount' => $entry['amount']],
-          'reason' => 'Nominal dan pengenal refund dikonfirmasi gateway sandbox.']);
+          'reason' => 'Nominal dan pengenal refund dikonfirmasi Midtrans.']);
       }
     });
   }
@@ -154,9 +156,11 @@ final class SandboxRefundService
     {
       $refund = $this->rows("SELECT r.*, p.id_transaksi_gateway, o.status_pembayaran FROM pengembalian_dana r
         JOIN percobaan_pembayaran_pesanan p ON p.id = r.percobaan_pembayaran_pesanan_id JOIN pesanan o ON o.id = r.pesanan_id
-        WHERE r.id = ? AND r.status_refund IN ('DISETUJUI', 'DIPROSES') AND o.status_pembayaran <> 'SENGKETA'
+        WHERE r.id = ? AND p.nama_penyedia_gateway = ?
+          AND r.status_refund IN ('DISETUJUI', 'DIPROSES') AND o.status_pembayaran <> 'SENGKETA'
           AND r.masuk_antrean_manual = 0
-          AND (r.waktu_percobaan_berikutnya IS NULL OR r.waktu_percobaan_berikutnya <= UTC_TIMESTAMP())", [$id])[0] ?? null;
+          AND (r.waktu_percobaan_berikutnya IS NULL OR r.waktu_percobaan_berikutnya <= UTC_TIMESTAMP())",
+        [$id, $this->gateway->providerName()])[0] ?? null;
       if (!$refund)
       {
         return;
@@ -192,14 +196,14 @@ final class SandboxRefundService
         }
         $result = $this->gateway->requestRefund(['providerReference' => $refund['id_transaksi_gateway'],
           'idempotencyKey' => $refund['nomor_referensi_refund'], 'amountRupiah' => (int) $refund['total_nominal_refund_rupiah'],
-          'currency' => 'IDR', 'reason' => 'Pengembalian dana pesanan sandbox']);
+          'currency' => 'IDR', 'reason' => 'Pengembalian dana pesanan']);
         $this->write("UPDATE pengembalian_dana SET referensi_refund_gateway = ? WHERE id = ? AND status_refund = 'DIPROSES'",
           [$result['refundReference'], $id]);
         $this->confirm($this->gateway->getStatus($refund['id_transaksi_gateway']));
       }
       catch (IntegrationFailure $error)
       {
-        error_log('sandbox_refund_error=' . $error->errorCode . ' provider_http=' . ($error->providerHttpStatus ?? 0));
+        error_log('midtrans_refund_error=' . $error->errorCode . ' provider_http=' . ($error->providerHttpStatus ?? 0));
         if ($error->retryAfterSeconds !== null && $error->retryAfterSeconds > 300)
         {
           $this->write("UPDATE pengembalian_dana SET waktu_percobaan_berikutnya = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP())

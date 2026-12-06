@@ -5,7 +5,7 @@ use RylvaGreen\Infrastructure\Mail\AuthMailOutbox;
 use RylvaGreen\Infrastructure\Security\SecretBoxCrypto;
 use RylvaGreen\Infrastructure\Security\TotpMfaService;
 use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
-use RylvaGreen\Domain\Payments\Services\SandboxRefundService;
+use RylvaGreen\Domain\Payments\Services\MidtransRefundService;
 
 require __DIR__ . '/auth-runtime.php';
 $fixture = authFixture();
@@ -122,7 +122,7 @@ elseif ($command === 'poll-fixture-payments')
     WHERE nama_penyedia_gateway = 'MIDTRANS_SANDBOX' AND status_percobaan IN ('DIBUAT', 'MENUNGGU')");
   $gateway = checkoutFixtureGateway($fixture['directory']);
   $result = (new PaymentConfirmationAlgorithm($connection, $gateway))->reconcile(4);
-  $result['refundsChecked'] = (new SandboxRefundService($connection, $gateway))->poll(null, 4);
+  $result['refundsChecked'] = (new MidtransRefundService($connection, $gateway))->poll(null, 4);
   echo json_encode($result, JSON_THROW_ON_ERROR);
 }
 elseif ($command === 'reset-rate-fixture')

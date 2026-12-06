@@ -201,6 +201,24 @@ $check(!CheckoutController::available(), 'The staging gate rejects an unconfigur
 putenv('APP_BASE_URL=https://orders-uat.example.test');
 putenv('APP_ENV=production');
 $check(!CheckoutController::available(), 'The production environment cannot enable the test order workflow');
+foreach ([
+  'BACKEND_ENABLED' => 'true', 'PAYMENT_MODE' => 'production', 'PAYMENT_PROVIDER' => 'midtrans', 'GOOGLE_ENABLED' => 'false',
+  'PAYMENT_CLIENT_KEY' => 'Mid-client-fixture-only', 'PAYMENT_SERVER_KEY' => 'Mid-server-fixture-only',
+  'PAYMENT_MERCHANT_ID' => 'fixture-midtrans', 'PAYMENT_WEBHOOK_SECRET' => 'fixture-signature',
+] as $name => $value)
+{
+  putenv($name . '=' . $value);
+}
+if (function_exists('curl_init'))
+{
+  $check(CheckoutController::available() && CheckoutController::paymentGateway()?->mode() === 'production'
+    && CheckoutController::sandboxGateway() === null, 'The production gateway uses production credentials and excludes Sandbox');
+}
+putenv('PAYMENT_SERVER_KEY=SB-Mid-server-fixture');
+$check(!CheckoutController::available(), 'A Sandbox key cannot enable production checkout');
+putenv('PAYMENT_SERVER_KEY=Mid-server-fixture-only');
+putenv('APP_ENV=staging');
+$check(CheckoutController::paymentGateway() === null, 'Staging cannot select production endpoints');
 $report = ['passed' => true, 'count' => count($checks), 'checks' => $checks,
   'networkRequestsMade' => 0, 'providerCredentialsValidated' => false, 'productionEnabled' => false];
 file_put_contents($root . '/storage/reports/midtrans-sandbox-contract.json', json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));

@@ -29,7 +29,7 @@ if (in_array('--checkout', $argv, true))
   putenv('SHIPPING_CHECKOUT_COURIERS=JNE:JNE');
   putenv('RAJAONGKIR_API_KEY=fixture-shared-checkout');
   putenv('SHIPPING_ORIGIN_LOCATION_ID=' . $location);
-  $checkout = new CheckoutService($db, $fixture['settings']['sessionSecret'], 'fixture', 'testing', true);
+  $checkout = new CheckoutService($db, $fixture['settings']['sessionSecret'], 'fixture', 'testing', 'sandbox');
   $state = $checkout->state($owner);
   $cart = $state['cart'];
   $address = $state['addresses'][0];

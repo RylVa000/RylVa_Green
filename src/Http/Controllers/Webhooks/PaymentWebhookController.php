@@ -20,7 +20,7 @@ final class PaymentWebhookController
 
   public static function create(): self
   {
-    $gateway = CheckoutController::sandboxGateway();
+    $gateway = CheckoutController::paymentGateway();
     return new self($gateway === null ? null : new PaymentConfirmationAlgorithm(DatabaseConnection::get(), $gateway));
   }
 

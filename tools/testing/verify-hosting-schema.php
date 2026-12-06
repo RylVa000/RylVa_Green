@@ -114,7 +114,7 @@ if ($invokerViews !== 10)
 {
   throw new RuntimeException('A view retained elevated definer security.');
 }
-$inventorySql = preg_replace('/^\s*--[^\r\n]*$/m', '',
+$inventorySql = preg_replace('/^[ \t]*--[^\r\n]*\r?$/m', '',
   file_get_contents($root . '/docs/runbook/hosting-database-inventory.sql'));
 $inventoryResults = [];
 foreach (explode(';', $inventorySql) as $statement)

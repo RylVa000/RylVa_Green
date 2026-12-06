@@ -9,7 +9,7 @@ use RylvaGreen\Domain\Catalog\CatalogImageProcessor;
 use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
 use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
-use RylvaGreen\Domain\Payments\Services\SandboxRefundService;
+use RylvaGreen\Domain\Payments\Services\MidtransRefundService;
 use RylvaGreen\Domain\Stock\Services\StockLedgerService;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Integration\IntegrationFailure;
@@ -42,7 +42,7 @@ final class OrderAftercare
     $id = (int) $order['id'];
     if ($action === 'check-refund')
     {
-      (new SandboxRefundService($this->connection, $this->gateway))->poll($id);
+      (new MidtransRefundService($this->connection, $this->gateway))->poll($id);
       return (string) $reference;
     }
     $this->requireVersion($order, $version);
@@ -73,7 +73,7 @@ final class OrderAftercare
         ORDER BY nomor_urut_pengiriman DESC, id DESC LIMIT 1 FOR UPDATE', [$id])[0] ?? [];
       $request = $this->rows("SELECT * FROM permintaan_pembatalan WHERE pesanan_id = ? AND status_permintaan = 'DIAJUKAN'
         ORDER BY id DESC LIMIT 1 FOR UPDATE", [$id])[0] ?? null;
-      $refunds = new SandboxRefundService($connection);
+      $refunds = new MidtransRefundService($connection);
       match ($action)
       {
         'cancel' => $this->cancelReady($order, $shipment, $request, $refunds, $actor, $reason),
@@ -92,7 +92,7 @@ final class OrderAftercare
     return (string) $reference;
   }
 
-  private function cancelReady(array $order, array $shipment, ?array $request, SandboxRefundService $refunds,
+  private function cancelReady(array $order, array $shipment, ?array $request, MidtransRefundService $refunds,
     array $actor, string $reason): void
   {
     if ($order['status_pesanan'] !== 'SIAP_DIPROSES' || ($shipment['status_pengiriman'] ?? '') !== 'BELUM_DISERAHKAN'
@@ -127,7 +127,7 @@ final class OrderAftercare
     }
   }
 
-  private function decideCancellation(array $order, array $shipment, ?array $request, SandboxRefundService $refunds,
+  private function decideCancellation(array $order, array $shipment, ?array $request, MidtransRefundService $refunds,
     array $actor, string $action, string $reason, bool $unpacked): void
   {
     if (!$request || !in_array($order['status_pesanan'], ['SEDANG_DISIAPKAN', 'PERLU_PENANGANAN'], true)
@@ -185,7 +185,7 @@ final class OrderAftercare
     }
   }
 
-  private function inspectReturn(array $order, array $shipment, ?array $request, SandboxRefundService $refunds,
+  private function inspectReturn(array $order, array $shipment, ?array $request, MidtransRefundService $refunds,
     array $actor, string $reason, bool $saleable): void
   {
     if (!$this->shipped($order) || ($shipment['status_pengiriman'] ?? '') !== 'DIKEMBALIKAN'
@@ -222,7 +222,7 @@ final class OrderAftercare
       && $order['status_sebelum_penanganan'] === 'DIKIRIM' && in_array($order['kode_perlu_penanganan'], ['PH_04', 'PH_07'], true));
   }
 
-  private function queueRefund(SandboxRefundService $refunds, array $order, int $products, int $shipping, string $cause, ?int $maker): void
+  private function queueRefund(MidtransRefundService $refunds, array $order, int $products, int $shipping, string $cause, ?int $maker): void
   {
     if ($order['status_pembayaran'] !== 'BERHASIL')
     {

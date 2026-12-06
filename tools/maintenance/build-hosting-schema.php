@@ -123,7 +123,7 @@ foreach (['tables' => 'BASE TABLE', 'views' => 'VIEW', 'triggers' => 'TRIGGER'] 
 $inventorySql = "-- Pilih database RylVa di phpMyAdmin terlebih dahulu. Hanya SELECT metadata.\n"
   . "-- Acuan: 68 tabel, 10 view, 23 trigger, 136 foreign key, 10 view INVOKER.\n"
   . "-- Kueri terakhir harus kosong; setiap baris menunjukkan objek yang belum ditemukan.\n"
-  . file_get_contents($root . '/docs/runbook/hosting-database-readonly.sql') . "\n"
+  . str_replace("\r\n", "\n", file_get_contents($root . '/docs/runbook/hosting-database-readonly.sql')) . "\n"
   . "SELECT\n"
   . "  (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()) AS foreignKeys,\n"
   . "  (SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE() AND SECURITY_TYPE = 'INVOKER') AS invokerViews;\n\n"

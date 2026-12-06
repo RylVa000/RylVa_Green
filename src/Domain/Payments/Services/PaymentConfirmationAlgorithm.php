@@ -16,8 +16,11 @@ use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
 
 final class PaymentConfirmationAlgorithm
 {
+  private readonly string $provider;
+
   public function __construct(private readonly PDO $connection, private readonly ?VendorPaymentGatewayAdapter $gateway)
   {
+    $this->provider = $gateway?->providerName() ?? VendorPaymentGatewayAdapter::SANDBOX_PROVIDER;
   }
 
   public static function key(string $orderNumber): string
@@ -40,7 +43,7 @@ final class PaymentConfirmationAlgorithm
       {
         return null;
       }
-      $saved = self::paymentUrl($row['instruksi_pembayaran_json']);
+      $saved = self::paymentUrl($row['instruksi_pembayaran_json'], $this->gateway->mode());
       if ($saved !== null)
       {
         return $saved;
@@ -58,12 +61,12 @@ final class PaymentConfirmationAlgorithm
       ]);
       if ($session['providerReference'] !== $row['id_transaksi_gateway'])
       {
-        throw new IntegrationFailure('UNAVAILABLE', 'The sandbox session reference does not match its order.');
+        throw new IntegrationFailure('UNAVAILABLE', 'The Midtrans session reference does not match its order.');
       }
       $this->write("UPDATE percobaan_pembayaran_pesanan SET instruksi_pembayaran_json = ?
         WHERE id = ? AND status_percobaan = 'MENUNGGU' AND waktu_kedaluwarsa_percobaan > UTC_TIMESTAMP()",
         [json_encode(['paymentUrl' => $session['paymentUrl'], 'snapToken' => $session['snapToken']], JSON_THROW_ON_ERROR), $row['attempt_id']]);
-      return self::paymentUrl($this->ownedAttempt($owner, $order)['instruksi_pembayaran_json']);
+      return self::paymentUrl($this->ownedAttempt($owner, $order)['instruksi_pembayaran_json'], $this->gateway->mode());
     }
     finally
     {
@@ -156,27 +159,29 @@ final class PaymentConfirmationAlgorithm
     }
   }
 
-  public static function paymentUrl(?string $instructions): ?string
+  public static function paymentUrl(?string $instructions, string $mode): ?string
   {
     $url = $instructions === null ? null : (json_decode($instructions, true)['paymentUrl'] ?? null);
-    return is_string($url) && preg_match('~\Ahttps://app\.sandbox\.midtrans\.com/snap/[^\s]+\z~', $url) ? $url : null;
+    return is_string($url) && VendorPaymentGatewayAdapter::validPaymentUrl($url, $mode) ? $url : null;
   }
 
   public function presentation(int $owner, int $order): array
   {
     $row = $this->ownedAttempt($owner, $order);
+    $mode = $this->gateway->mode();
     if ($row['status_pesanan'] !== 'MENUNGGU_PEMBAYARAN' || $row['status_pembayaran'] !== 'MENUNGGU'
       || strtotime($row['waktu_batas_pembayaran'] . ' UTC') <= time())
     {
-      return ['paymentUrl' => null, 'snap' => null];
+      return ['paymentMode' => $mode, 'paymentUrl' => null, 'snap' => null];
     }
     $instructions = $row['instruksi_pembayaran_json'];
-    $url = self::paymentUrl($instructions);
+    $url = self::paymentUrl($instructions, $mode);
     $token = json_decode($instructions ?? '{}', true)['snapToken'] ?? null;
     $clientKey = $this->gateway->clientKey();
     $snap = $url !== null && is_string($token) && $token !== '' && $clientKey !== null
       && $row['metode_pembayaran_utama'] === 'QRIS';
-    return ['paymentUrl' => $url, 'snap' => $snap ? ['token' => $token, 'clientKey' => $clientKey] : null];
+    return ['paymentMode' => $mode, 'paymentUrl' => $url,
+      'snap' => $snap ? ['token' => $token, 'clientKey' => $clientKey] : null];
   }
 
   public function refresh(int $owner, int $order): void
@@ -232,7 +237,7 @@ final class PaymentConfirmationAlgorithm
 
   public function review(int $attempt, string $reference, int $actor, string $reason): array
   {
-    $row = $this->rows($this->attemptSql() . ' WHERE p.id = ?', [$attempt])[0] ?? null;
+    $row = $this->rows($this->attemptSql() . ' WHERE p.id = ?', [$this->provider, $attempt])[0] ?? null;
     if ($row === null || !hash_equals($row['id_transaksi_gateway'], $reference))
     {
       throw new HttpException(422, 'PAYMENT_REFERENCE_MISMATCH', 'Referensi harus sama dengan transaksi gateway pesanan ini.');
@@ -268,7 +273,7 @@ final class PaymentConfirmationAlgorithm
     {
       (new AuditLogService($this->connection))->recordStandalone($entry);
     }
-    $current = $this->rows($this->attemptSql() . ' WHERE p.id = ?', [$attempt])[0];
+    $current = $this->rows($this->attemptSql() . ' WHERE p.id = ?', [$this->provider, $attempt])[0];
     return ['gatewayStatus' => $status['status'], 'amount' => $status['amountRupiah'], 'matched' => $matched,
       'paymentStatus' => $current['status_pembayaran'], 'orderStatus' => $current['status_pesanan']];
   }
@@ -277,7 +282,7 @@ final class PaymentConfirmationAlgorithm
   {
     (new AuditLogService($this->connection))->run(function (PDO $connection, callable $audit) use ($attempt, $actor, $entry, $status): void
     {
-      $current = $this->rows($this->attemptSql() . ' WHERE p.id = ? FOR UPDATE', [$attempt])[0];
+      $current = $this->rows($this->attemptSql() . ' WHERE p.id = ? FOR UPDATE', [$this->provider, $attempt])[0];
       $id = (int) $current['id'];
       if ($current['status_pesanan'] === 'PERLU_PENANGANAN' && $current['kode_perlu_penanganan'] === 'PH_03'
         && $current['status_percobaan'] === 'PERLU_DITINJAU'
@@ -301,7 +306,7 @@ final class PaymentConfirmationAlgorithm
     {
       throw new \LogicException('Manual payment approval requires an atomic transaction.');
     }
-    $row = $this->rows($this->attemptSql() . ' WHERE p.id = ? FOR UPDATE', [$attempt])[0] ?? null;
+    $row = $this->rows($this->attemptSql() . ' WHERE p.id = ? FOR UPDATE', [$this->provider, $attempt])[0] ?? null;
     $before = $row['status_pesanan'] ?? null;
     $mismatch = $before === 'PERLU_PENANGANAN' && $row['kode_perlu_penanganan'] === 'PH_03'
       && $row['status_percobaan'] === 'PERLU_DITINJAU';
@@ -325,10 +330,10 @@ final class PaymentConfirmationAlgorithm
     $limit = max(1, min($limit, 50));
     $rows = $this->rows("SELECT o.id, o.akun_pengguna_id FROM pesanan o
       JOIN percobaan_pembayaran_pesanan p ON p.pesanan_id = o.id
-      WHERE p.nama_penyedia_gateway = 'MIDTRANS_SANDBOX' AND o.status_pesanan = 'MENUNGGU_PEMBAYARAN'
+      WHERE p.nama_penyedia_gateway = ? AND o.status_pesanan = 'MENUNGGU_PEMBAYARAN'
         AND p.status_percobaan IN ('DIBUAT', 'MENUNGGU')
         AND p.diperbarui_pada <= TIMESTAMPADD(MINUTE, -1, UTC_TIMESTAMP())
-      ORDER BY p.diperbarui_pada, p.id LIMIT $limit", []);
+      ORDER BY p.diperbarui_pada, p.id LIMIT $limit", [$this->provider]);
     $errors = 0;
     foreach ($rows as $row)
     {
@@ -341,8 +346,8 @@ final class PaymentConfirmationAlgorithm
         $errors++;
       }
       $this->write("UPDATE percobaan_pembayaran_pesanan SET diperbarui_pada = UTC_TIMESTAMP()
-        WHERE pesanan_id = ? AND nama_penyedia_gateway = 'MIDTRANS_SANDBOX' AND status_percobaan IN ('DIBUAT', 'MENUNGGU')",
-        [$row['id']]);
+        WHERE pesanan_id = ? AND nama_penyedia_gateway = ? AND status_percobaan IN ('DIBUAT', 'MENUNGGU')",
+        [$row['id'], $this->provider]);
     }
     return ['checked' => count($rows), 'errors' => $errors];
   }
@@ -351,7 +356,7 @@ final class PaymentConfirmationAlgorithm
   {
     if ($status['refundStatus'] !== null)
     {
-      (new SandboxRefundService($this->connection))->confirm($status);
+      (new MidtransRefundService($this->connection, $this->gateway))->confirm($status);
       return;
     }
     if ($status['status'] === 'MENUNGGU')
@@ -364,15 +369,17 @@ final class PaymentConfirmationAlgorithm
       {
         $audit($manualAudit);
       }
-      $row = $this->rows($this->attemptSql() . ' WHERE p.id_transaksi_gateway = ? FOR UPDATE', [$status['providerReference']])[0] ?? null;
+      $row = $this->rows($this->attemptSql() . ' WHERE p.id_transaksi_gateway = ? FOR UPDATE',
+        [$this->provider, $status['providerReference']])[0] ?? null;
       if ($row === null || $row['nomor_pesanan'] !== $status['orderReference'])
       {
         return;
       }
       $event = $status['providerStatus'];
       $transaction = $status['providerTransactionId'];
-      if ($this->rows('SELECT id FROM peristiwa_pembayaran WHERE id_transaksi_gateway = ? AND jenis_peristiwa = ?',
-        [$transaction, $event]) || in_array($row['status_percobaan'], ['BERHASIL', 'PERLU_DITINJAU'], true))
+      if ($this->rows('SELECT id FROM peristiwa_pembayaran WHERE percobaan_pembayaran_pesanan_id = ?
+        AND id_transaksi_gateway = ? AND jenis_peristiwa = ?', [$row['attempt_id'], $transaction, $event])
+        || in_array($row['status_percobaan'], ['BERHASIL', 'PERLU_DITINJAU'], true))
       {
         return;
       }
@@ -382,6 +389,7 @@ final class PaymentConfirmationAlgorithm
       $result = 'BERHASIL_DIPROSES';
       $case = null;
       $payment = $status['status'];
+      $settledAt = strtotime($status['paidAt'] ?? 'now') ?: time();
       $reservations = new StockReservationService($connection);
 
       if ($event === 'never_started' && $row['status_percobaan'] !== 'DIBUAT')
@@ -402,7 +410,7 @@ final class PaymentConfirmationAlgorithm
       }
       elseif ($payment === 'BERHASIL')
       {
-        if ($before === 'DIBATALKAN' || strtotime($row['waktu_batas_pembayaran'] . ' UTC') <= time())
+        if ($before === 'DIBATALKAN' || strtotime($row['waktu_batas_pembayaran'] . ' UTC') <= $settledAt)
         {
           $case = 'PH_02';
           $result = 'PEMBAYARAN_TERLAMBAT_PH02';
@@ -427,15 +435,15 @@ final class PaymentConfirmationAlgorithm
         default => $before === 'DIBATALKAN' ? 'T_18' : 'T_03',
       };
       $paid = $payment === 'BERHASIL';
-      $reason = $case !== null ? 'Pembayaran sandbox memerlukan peninjauan ' . str_replace('_', '-', $case) . '.'
-        : ($paid ? 'Pembayaran sandbox terverifikasi dan stok dikomit.' : 'Gateway mengonfirmasi pembayaran sandbox telah ditutup.');
+      $reason = $case !== null ? 'Pembayaran memerlukan peninjauan ' . str_replace('_', '-', $case) . '.'
+        : ($paid ? 'Pembayaran terverifikasi dan stok dikomit.' : 'Gateway mengonfirmasi pembayaran telah ditutup.');
       $this->write('UPDATE percobaan_pembayaran_pesanan SET status_percobaan = ?,
         nominal_dibayar_terverifikasi_rupiah = ?, waktu_berhasil_dibayar = ? WHERE id = ?',
-        [$payment, $status['status'] === 'BERHASIL' ? $amount : null, $paid ? gmdate('Y-m-d H:i:s') : null, $row['attempt_id']]);
+        [$payment, $status['status'] === 'BERHASIL' ? $amount : null, $paid ? gmdate('Y-m-d H:i:s', $settledAt) : null, $row['attempt_id']]);
       $this->updateOrder($id, $row, $after, $payment, $case);
       if ($case === 'PH_02' && in_array($row['alasan_pembatalan_kode'], ['PELANGGAN', 'ADMIN'], true))
       {
-        (new SandboxRefundService($connection))->queue($row, (int) $row['subtotal_produk_rupiah'],
+        (new MidtransRefundService($connection, $this->gateway))->queue($row, (int) $row['subtotal_produk_rupiah'],
           (int) $row['biaya_pengiriman_rupiah'], 'PEMBAYARAN_TERLAMBAT', null);
       }
       OrderHistory::append($connection, $id, $transition, $before, $after, $payment, 'GATEWAY_PEMBAYARAN', null, $reason, $case);
@@ -444,7 +452,7 @@ final class PaymentConfirmationAlgorithm
           alamat_ip_pengirim, isi_mentah_webhook, hasil_pemrosesan, waktu_selesai_diproses)
         VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
         [$row['attempt_id'], $transaction, $event, (int) $status['signed'], $ip, $body, $result]);
-      $audit(['actorType' => 'GATEWAY_PEMBAYARAN', 'role' => 'GATEWAY', 'action' => 'ORDER_SANDBOX_PAYMENT_UPDATED',
+      $audit(['actorType' => 'GATEWAY_PEMBAYARAN', 'role' => 'GATEWAY', 'action' => 'ORDER_MIDTRANS_PAYMENT_UPDATED',
         'objectType' => 'pesanan', 'objectId' => (string) $id, 'before' => ['status' => $before],
         'after' => ['status' => $after, 'payment' => $payment, 'amount' => $amount], 'reason' => $reason]);
     });
@@ -482,7 +490,7 @@ final class PaymentConfirmationAlgorithm
           'variantId' => $row['varian_produk_id'] === null ? null : (int) $row['varian_produk_id'],
           'locationId' => (int) $row['lokasi_stok_id'], 'type' => 'PENJUALAN', 'delta' => -(int) $row['kuantitas_direservasi'],
           'reservationId' => (int) $row['id'], 'referenceType' => 'PESANAN', 'referenceId' => $id,
-          'idempotencyKey' => 'sandbox-paid:' . $id . ':' . $row['id'], 'reason' => 'Pembayaran sandbox terverifikasi.']);
+          'idempotencyKey' => 'sandbox-paid:' . $id . ':' . $row['id'], 'reason' => 'Pembayaran terverifikasi.']);
       }
       return true;
     }
@@ -500,12 +508,12 @@ final class PaymentConfirmationAlgorithm
   private function attemptSql(): string
   {
     return "SELECT o.*, p.id AS attempt_id, p.id_transaksi_gateway, p.instruksi_pembayaran_json, p.status_percobaan
-      FROM pesanan o JOIN percobaan_pembayaran_pesanan p ON p.pesanan_id = o.id AND p.nama_penyedia_gateway = 'MIDTRANS_SANDBOX'";
+      FROM pesanan o JOIN percobaan_pembayaran_pesanan p ON p.pesanan_id = o.id AND p.nama_penyedia_gateway = ?";
   }
 
   private function ownedAttempt(int $owner, int $id): array
   {
-    $row = $this->rows($this->attemptSql() . ' WHERE o.id = ? AND o.akun_pengguna_id = ?', [$id, $owner])[0] ?? null;
+    $row = $this->rows($this->attemptSql() . ' WHERE o.id = ? AND o.akun_pengguna_id = ?', [$this->provider, $id, $owner])[0] ?? null;
     if ($row === null)
     {
       throw new HttpException(404, 'ORDER_NOT_FOUND', 'Pembayaran pesanan tidak ditemukan.');

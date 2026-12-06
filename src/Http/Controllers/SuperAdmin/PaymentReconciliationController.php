@@ -30,7 +30,7 @@ final class PaymentReconciliationController
   public static function create(): self
   {
     $settings = require dirname(__DIR__, 4) . '/config/security.php';
-    return new self(DatabaseConnection::get(), AppConfig::get('APP_BASE_URL'), $settings['sessionSecret'], CheckoutController::sandboxGateway());
+    return new self(DatabaseConnection::get(), AppConfig::get('APP_BASE_URL'), $settings['sessionSecret'], CheckoutController::paymentGateway());
   }
 
   public function handle(Request $request, string $action): Response
@@ -65,7 +65,7 @@ final class PaymentReconciliationController
       if (isset($request->query['id']))
       {
         $item = $queue->detail(TaxonomyInput::id($request->query['id']));
-        return Response::json(['item' => $item, 'gatewayAvailable' => $this->gateway !== null && $item['provider'] === 'MIDTRANS_SANDBOX',
+        return Response::json(['item' => $item, 'gatewayAvailable' => $this->gateway?->providerName() === $item['provider'],
           'manualProposal' => $evidence->pending((int) $item['id'], (int) $actor['id'])]);
       }
       $search = TaxonomyInput::text($request->query, 'q', 0, 128);
@@ -95,7 +95,7 @@ final class PaymentReconciliationController
       return Response::json($evidence->propose((int) $actor['id'], $item, $input, $this->gateway !== null));
     }
     TaxonomyInput::fields($input, ['id', 'reference', 'reason']);
-    if ($this->gateway === null || $item['provider'] !== 'MIDTRANS_SANDBOX')
+    if ($this->gateway === null || $item['provider'] !== $this->gateway->providerName())
     {
       throw new HttpException(503, 'PAYMENT_GATEWAY_UNAVAILABLE', 'Gateway untuk transaksi ini belum terhubung.');
     }

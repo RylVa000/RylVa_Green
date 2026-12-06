@@ -26,7 +26,7 @@ final class CustomerOrderController
 
   public static function create(): self
   {
-    return new self(DatabaseConnection::get(), AppConfig::get('APP_BASE_URL'), CheckoutController::sandboxGateway());
+    return new self(DatabaseConnection::get(), AppConfig::get('APP_BASE_URL'), CheckoutController::paymentGateway());
   }
 
   public function handle(Request $request, bool|string $detail): Response
@@ -45,7 +45,7 @@ final class CustomerOrderController
       $session->close();
     }
     $available = CheckoutController::available();
-    $orders = new OrderReader($this->connection, $available, $available && $this->gateway !== null);
+    $orders = new OrderReader($this->connection, $available, $this->gateway?->mode());
     if ($detail === 'handoff-photo')
     {
       $key = $orders->handoffPhotoKey($owner, $request->query['orderId'] ?? null);

@@ -9,24 +9,65 @@ use DateTimeZone;
 use RylvaGreen\Infrastructure\Integration\ContractPayload;
 use RylvaGreen\Infrastructure\Integration\IntegrationFailure;
 
-/** Midtrans Sandbox only. This adapter never commits orders, stock or payment records. */
 final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
 {
+  public const SANDBOX_PROVIDER = 'MIDTRANS_SANDBOX';
+  public const PRODUCTION_PROVIDER = 'MIDTRANS_PRODUCTION';
+
   private readonly ?Closure $transport;
   private array $intents = [];
 
   public function __construct(private readonly array $settings, ?callable $transport = null)
   {
     if (($settings['enabled'] ?? false) !== true || ($settings['provider'] ?? '') !== 'midtrans'
-      || ($settings['mode'] ?? '') !== 'sandbox')
+      || !in_array($settings['mode'] ?? '', ['sandbox', 'production'], true))
     {
-      throw new IntegrationFailure('UNAVAILABLE', 'Only explicitly enabled Midtrans Sandbox is supported.');
+      throw new IntegrationFailure('UNAVAILABLE', 'Midtrans is not enabled for this environment.');
     }
     foreach (['serverKey', 'signatureSecretKey', 'merchantId'] as $field)
     {
       ContractPayload::text($settings, $field);
     }
+    if ($this->mode() === 'production' && (!str_starts_with($settings['serverKey'], 'Mid-server-')
+      || !str_starts_with($settings['clientKey'] ?? '', 'Mid-client-')
+      || str_starts_with($settings['signatureSecretKey'], 'SB-Mid-')))
+    {
+      throw new IntegrationFailure('UNAVAILABLE', 'Midtrans production credentials do not match the environment.');
+    }
     $this->transport = $transport === null ? null : Closure::fromCallable($transport);
+  }
+
+  public function mode(): string
+  {
+    return $this->settings['mode'];
+  }
+
+  public function providerName(): string
+  {
+    return self::providerForMode($this->mode());
+  }
+
+  public static function providerForMode(string $mode): string
+  {
+    return $mode === 'production' ? self::PRODUCTION_PROVIDER : self::SANDBOX_PROVIDER;
+  }
+
+  private static function host(string $mode, string $subdomain): string
+  {
+    return $subdomain . ($mode === 'production' ? '.midtrans.com' : '.sandbox.midtrans.com');
+  }
+
+  public static function validPaymentUrl(string $url, string $mode): bool
+  {
+    $parts = parse_url($url);
+    return is_array($parts) && !preg_match('/[\s\\\\]/', $url) && ($parts['scheme'] ?? '') === 'https'
+      && ($parts['host'] ?? '') === self::host($mode, 'app') && str_starts_with($parts['path'] ?? '', '/snap/')
+      && !isset($parts['user']) && !isset($parts['pass']) && !isset($parts['port']) && !isset($parts['fragment']);
+  }
+
+  private function context(): array
+  {
+    return ['provider' => 'midtrans', 'environment' => $this->mode(), 'isSimulation' => $this->mode() === 'sandbox'];
   }
 
   public function createPayment(array $request): array
@@ -44,7 +85,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
     $remaining = $expires->getTimestamp() - time();
     if ($remaining < 300 || $remaining > 7 * 86400)
     {
-      throw new IntegrationFailure('INVALID_REQUEST', 'Sandbox payment expiry must be between five minutes and seven days.');
+      throw new IntegrationFailure('INVALID_REQUEST', 'Midtrans payment expiry must be between five minutes and seven days.');
     }
     $minutes = (int) ceil($remaining / 60);
     $start = $expires->modify('-' . $minutes . ' minutes')->setTimezone(new DateTimeZone('Asia/Jakarta'));
@@ -69,15 +110,11 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       ]);
       $token = ContractPayload::text($result, 'token');
       $url = ContractPayload::text($result, 'redirect_url');
-      $parts = parse_url($url);
-      if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https'
-        || ($parts['host'] ?? '') !== 'app.sandbox.midtrans.com'
-        || !str_starts_with($parts['path'] ?? '', '/snap/') || isset($parts['user']) || isset($parts['pass'])
-        || isset($parts['port']) || isset($parts['fragment']))
+      if (!self::validPaymentUrl($url, $this->mode()))
       {
-        throw new IntegrationFailure('UNAVAILABLE', 'The sandbox payment page response is not valid.');
+        throw new IntegrationFailure('UNAVAILABLE', 'The Midtrans payment page response is not valid.');
       }
-      return ['provider' => 'midtrans', 'environment' => 'sandbox', 'isSimulation' => true,
+      return [...$this->context(),
         'providerReference' => $reference, 'orderReference' => $order, 'amountRupiah' => $amount,
         'currency' => 'IDR', 'method' => $method, 'status' => 'MENUNGGU', 'expiresAt' => $request['expiresAt'],
         'paymentUrl' => $url, 'snapToken' => $token];
@@ -141,7 +178,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       $refundKey = self::refundKey($key);
       if (isset($current['refunds'][$refundKey]) && $current['refunds'][$refundKey]['amount'] === $amount)
       {
-        return ['provider' => 'midtrans', 'environment' => 'sandbox', 'isSimulation' => true,
+        return [...$this->context(),
           'refundReference' => $refundKey, 'providerReference' => $reference,
           'amountRupiah' => $amount, 'currency' => 'IDR', 'status' => 'DIPROSES'];
       }
@@ -158,7 +195,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       {
         throw new IntegrationFailure('UNAVAILABLE', 'The refund response needs reconciliation before retrying.');
       }
-      return ['provider' => 'midtrans', 'environment' => 'sandbox', 'isSimulation' => true,
+      return [...$this->context(),
         'refundReference' => (string) $refundReference, 'providerReference' => $reference,
         'amountRupiah' => $amount, 'currency' => 'IDR', 'status' => 'DIPROSES'];
     });
@@ -261,7 +298,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
         'confirmedAt' => $confirmedAt === null || $confirmedAt === '' ? null : $this->timestamp($confirmedAt)];
     }
     ksort($refunds);
-    return ['provider' => 'midtrans', 'environment' => 'sandbox', 'isSimulation' => true,
+    return [...$this->context(),
       'providerReference' => $reference, 'providerTransactionId' => ContractPayload::text($result, 'transaction_id'),
       'orderReference' => substr($reference, 0, -17), 'amountRupiah' => $amount,
       'currency' => 'IDR', 'method' => $method, 'status' => $status,
@@ -270,13 +307,14 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       'refunds' => $refunds,
       'providerStatus' => $result['transaction_status'],
       'expiresAt' => isset($result['expiry_time']) ? $this->timestamp($result['expiry_time']) : null,
+      'paidAt' => $status === 'BERHASIL' && isset($result['settlement_time']) ? $this->timestamp($result['settlement_time']) : null,
       'providerUpdatedAt' => $this->timestamp($result['settlement_time'] ?? $result['transaction_time'] ?? '')];
   }
 
   private function request(string $method, string $api, string $path, ?array $body = null,
     array $acceptedCodes = ['200', '201', '202']): array
   {
-    $origin = $api === 'snap' ? 'https://app.sandbox.midtrans.com' : 'https://api.sandbox.midtrans.com';
+    $origin = 'https://' . self::host($this->mode(), $api === 'snap' ? 'app' : 'api');
     if ($this->transport !== null)
     {
       $response = ($this->transport)($method, $origin . $path, $body);
@@ -351,7 +389,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       if ($method === 'POST' && str_ends_with($path, '/refund') && $providerCode === '414'
         && preg_match('/\b(?:insufficient|payable)\b/i', $message))
       {
-        throw new IntegrationFailure('REFUND_INSUFFICIENT_FUNDS', 'The sandbox merchant has insufficient funds for a refund.',
+        throw new IntegrationFailure('REFUND_INSUFFICIENT_FUNDS', 'The Midtrans merchant has insufficient funds for a refund.',
           true, 3600, $status);
       }
       $code = match (true)
@@ -364,7 +402,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
         default => 'INVALID_REQUEST',
       };
       $retryAfter = $response['retryAfterSeconds'] ?? null;
-      throw new IntegrationFailure($code, 'The sandbox provider did not accept the request.', $status === 429 || $status >= 500,
+      throw new IntegrationFailure($code, 'Midtrans did not accept the request.', $status === 429 || $status >= 500,
         is_int($retryAfter) && $retryAfter > 0 && $retryAfter <= 3600 ? $retryAfter : null, $status);
     }
     return $result;
@@ -420,7 +458,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
   {
     if (!preg_match('/^[A-Za-z0-9_-]{1,32}-[a-f0-9]{16}$/D', $reference))
     {
-      throw new IntegrationFailure('INVALID_REQUEST', 'The sandbox payment reference is invalid.');
+      throw new IntegrationFailure('INVALID_REQUEST', 'The Midtrans payment reference is invalid.');
     }
   }
 

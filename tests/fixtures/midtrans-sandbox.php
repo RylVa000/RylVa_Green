@@ -3,14 +3,21 @@ declare(strict_types=1);
 
 use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
 
-function checkoutFixtureGateway(string $directory): VendorPaymentGatewayAdapter
+function checkoutFixtureGateway(string $directory, string $mode = 'sandbox'): VendorPaymentGatewayAdapter
 {
+  $production = $mode === 'production';
+  $domain = $production ? 'midtrans.com' : 'sandbox.midtrans.com';
   return new VendorPaymentGatewayAdapter([
-    'provider' => 'midtrans', 'mode' => 'sandbox', 'enabled' => true,
-    'serverKey' => 'fixture-checkout-server', 'signatureSecretKey' => 'fixture-checkout-signature',
-    'merchantId' => 'fixture-checkout', 'clientKey' => 'fixture-checkout-client',
-  ], static function (string $method, string $url, ?array $payload) use ($directory): array
+    'provider' => 'midtrans', 'mode' => $mode, 'enabled' => true,
+    'serverKey' => $production ? 'Mid-server-fixture-only' : 'fixture-checkout-server',
+    'signatureSecretKey' => 'fixture-checkout-signature',
+    'merchantId' => 'fixture-checkout', 'clientKey' => $production ? 'Mid-client-fixture-only' : 'fixture-checkout-client',
+  ], static function (string $method, string $url, ?array $payload) use ($directory, $domain): array
   {
+    if (!in_array(parse_url($url, PHP_URL_HOST), ['app.' . $domain, 'api.' . $domain], true))
+    {
+      throw new RuntimeException('Midtrans fixture reached the wrong environment.');
+    }
     if ($method === 'POST' && str_ends_with($url, '/snap/v1/transactions'))
     {
       $reference = $payload['transaction_details']['order_id'];
@@ -27,7 +34,7 @@ function checkoutFixtureGateway(string $directory): VendorPaymentGatewayAdapter
         'transaction_time' => gmdate('Y-m-d H:i:s', time() + 7 * 3600),
       ], JSON_THROW_ON_ERROR));
       return ['status' => 201, 'body' => [
-        'token' => 'fixture-' . $reference, 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/' . urlencode($reference)
+        'token' => 'fixture-' . $reference, 'redirect_url' => 'https://app.' . $domain . '/snap/v4/redirection/' . urlencode($reference)
       ]];
     }
     if ($method === 'GET' && preg_match('~/v2/([A-Za-z0-9-]+)/status$~D', $url, $parts))

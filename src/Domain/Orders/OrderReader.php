@@ -10,6 +10,7 @@ use RylvaGreen\Domain\Catalog\PublicCatalogRepository;
 use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Database\TransactionManager;
+use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
 
 final class OrderReader
 {
@@ -38,7 +39,7 @@ final class OrderReader
   private const SHIPPING_COLUMNS = 's.status_pengiriman, s.kode_kurir, s.nama_layanan_kurir';
 
   public function __construct(private readonly PDO $connection, private readonly bool $workflowAvailable = false,
-    private readonly bool $sandboxPaymentAvailable = false)
+    private readonly ?string $paymentMode = null)
   {
   }
 
@@ -237,8 +238,11 @@ final class OrderReader
         'approvedAt' => $this->timestamp($refund['waktu_disetujui'])],
         $this->read('SELECT status_refund, total_nominal_refund_rupiah, dasar_atau_alasan_keputusan, waktu_disetujui
           FROM pengembalian_dana WHERE pesanan_id = ? ORDER BY id DESC', [$row['id']]));
+      $midtrans = $this->paymentMode === null ? null : $this->read('SELECT instruksi_pembayaran_json
+        FROM percobaan_pembayaran_pesanan WHERE pesanan_id = ? AND nama_penyedia_gateway = ? LIMIT 1',
+        [$row['id'], VendorPaymentGatewayAdapter::providerForMode($this->paymentMode)])[0] ?? null;
       $canCancel = !$pendingCancellation && ($row['status_pesanan'] === 'SIAP_DIPROSES'
-        || ($this->sandboxPaymentAvailable && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'));
+        || ($midtrans !== null && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'));
       if ($staff)
       {
         $shipped = $row['status_pesanan'] === 'DIKIRIM' || ($row['status_pesanan'] === 'PERLU_PENANGANAN'
@@ -259,7 +263,7 @@ final class OrderReader
             'return-damaged' => $shipped && $row['hasil_inspeksi_paket_kembali'] === 'BELUM_DIPERIKSA',
             'approve-refund' => in_array('Diajukan', array_column($refunds, 'status'), true),
             'decline-refund' => in_array('Diajukan', array_column($refunds, 'status'), true),
-            'check-refund' => $this->sandboxPaymentAvailable && array_intersect(['Disetujui', 'Diproses'], array_column($refunds, 'status')) !== [],
+            'check-refund' => $midtrans !== null && array_intersect(['Disetujui', 'Diproses'], array_column($refunds, 'status')) !== [],
           ] : [],
           'previousStatus' => $row['status_sebelum_penanganan'] === null ? null : $this->label($row['status_sebelum_penanganan']),
           'serverNow' => gmdate(DATE_ATOM),
@@ -267,10 +271,7 @@ final class OrderReader
       }
       $amount = $this->read("SELECT SUM(nominal_dibayar_terverifikasi_rupiah) AS amount
         FROM percobaan_pembayaran_pesanan WHERE pesanan_id = ? AND status_percobaan = 'BERHASIL'", [$row['id']])[0]['amount'];
-      $sandbox = $this->sandboxPaymentAvailable ? $this->read("SELECT instruksi_pembayaran_json
-        FROM percobaan_pembayaran_pesanan WHERE pesanan_id = ? AND nama_penyedia_gateway = 'MIDTRANS_SANDBOX' LIMIT 1",
-        [$row['id']])[0] ?? null : null;
-      $canOpen = $sandbox !== null && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'
+      $canOpen = $midtrans !== null && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'
         && strtotime($row['waktu_batas_pembayaran'] . ' UTC') > time();
       $paid = $row['status_pembayaran'] === 'BERHASIL' && $amount !== null
         && (int) $amount >= (int) $row['total_tagihan_rupiah'];
@@ -288,9 +289,10 @@ final class OrderReader
         'greeting' => $row['pesan_kartu_ucapan'], 'history' => $history,
         'cancellationRequest' => $cancellation, 'refunds' => $refunds,
         'version' => (int) $row['versi_kunci_optimis'],
-        'sandboxPayment' => $sandbox !== null,
+        'sandboxPayment' => $midtrans !== null && $this->paymentMode === 'sandbox',
+        'paymentMode' => $midtrans === null ? null : $this->paymentMode,
         'canOpenPayment' => $canOpen,
-        'paymentUrl' => $canOpen ? PaymentConfirmationAlgorithm::paymentUrl($sandbox['instruksi_pembayaran_json']) : null,
+        'paymentUrl' => $canOpen ? PaymentConfirmationAlgorithm::paymentUrl($midtrans['instruksi_pembayaran_json'], $this->paymentMode) : null,
         'allowedActions' => ['confirmReceipt' => $this->workflowAvailable && $row['status_pesanan'] === 'TERKIRIM'
           && !$this->read("SELECT id FROM komplain WHERE pesanan_id = ? AND status_komplain <> 'SELESAI' LIMIT 1", [$row['id']]),
           'cancel' => $this->workflowAvailable && $canCancel,
