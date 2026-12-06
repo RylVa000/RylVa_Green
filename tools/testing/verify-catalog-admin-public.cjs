@@ -630,6 +630,19 @@ async function verify()
     await shopper.reload({ waitUntil: "domcontentloaded" });
     await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
     const courierChoice = 'input[name="shippingService"][value="REGULER-UJI"]';
+    const selectCheckoutOption = (selector) => shopper.waitForFunction((selector) =>
+    {
+      const option = document.querySelector(selector);
+      if (!option || option.disabled || option.getClientRects().length === 0)
+      {
+        return false;
+      }
+      if (!option.checked)
+      {
+        option.click();
+      }
+      return document.querySelector(selector)?.checked === true;
+    }, {}, selector);
     await shopper.waitForSelector(courierChoice, { visible: true });
     check(await shopper.$eval(".checkout-courier-options", (panel) => panel.textContent.includes("Rp")
       && panel.querySelector('input[type="radio"]') && !document.getElementById("checkout-dialog").open),
@@ -642,9 +655,9 @@ async function verify()
     check(await shopper.$eval(".checkout-courier-options .checkout-primary-tag", (tag) =>
       getComputedStyle(tag).backgroundColor === "rgb(55, 85, 52)" && getComputedStyle(tag).color === "rgb(255, 255, 255)"),
     "The COD tag uses readable white text on the storefront green");
-    await shopper.locator(courierChoice + ":not(:disabled)").click();
-    await shopper.locator("#payment-cod:not(:disabled)").click();
-    await shopper.locator("#checkout-consent:not(:disabled)").click();
+    await selectCheckoutOption(courierChoice);
+    await selectCheckoutOption("#payment-cod");
+    await selectCheckoutOption("#checkout-consent");
     const placementRequest = shopper.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/checkout/place"));
     await shopper.locator("#checkout-submit:not(:disabled)").click();
     const placement = await placementRequest;
@@ -953,9 +966,9 @@ async function verify()
         "Signing in again and buying the same SKU opens a new checkout instead of its completed result");
       }
       await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
-      await shopper.locator(courierChoice + ":not(:disabled)").click();
-      await shopper.locator("#payment-" + method + ":not(:disabled)").click();
-      await shopper.locator("#checkout-consent:not(:disabled)").click();
+      await selectCheckoutOption(courierChoice);
+      await selectCheckoutOption("#payment-" + method);
+      await selectCheckoutOption("#checkout-consent");
       const [response] = await Promise.all([
         shopper.waitForResponse((result) => result.url().endsWith("/api/checkout/place")),
         shopper.locator("#checkout-submit:not(:disabled)").click()
