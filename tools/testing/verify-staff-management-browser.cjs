@@ -315,6 +315,7 @@ async function verify()
     await customer.evaluateOnNewDocument(installCaptchaFixture);
     customer.on("pageerror", (error) => errors.push(error.message));
     await customer.goto(route("/pages/customer/account.html"));
+    await customer.waitForSelector("#account-root [data-account-action='accessHelp']");
     check((await api(customer, "/auth/login", { email: "customer@auth.example.test", password: fixture.password })).data.outcome === "authenticated",
       "The customer uses a separate real customer session");
     await customer.goto(route("/pages/customer/account.html?section=privacy"));

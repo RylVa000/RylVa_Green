@@ -233,8 +233,12 @@ async function verify()
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "No page overflow at " + width + "px");
       if (width < 1024)
       {
-        check(await page.$eval("#sidebar", (element) => getComputedStyle(element).visibility === "hidden" && element.inert),
-          "The mobile menu starts collapsed at " + width + "px");
+        await page.waitForFunction(() =>
+        {
+          const sidebar = document.getElementById("sidebar");
+          return sidebar?.inert && getComputedStyle(sidebar).visibility === "hidden";
+        });
+        check(true, "The mobile menu starts collapsed at " + width + "px");
       }
       await page.screenshot({ path: path.join(output, "parameters-" + width + ".png"), fullPage: true });
     }
