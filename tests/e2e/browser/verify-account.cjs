@@ -349,9 +349,18 @@ async function verifyAccount()
       }
       if (scenario === "session")
       {
-        await action("refresh");
-        await ready();
+        assert.ok(await page.$(".account-person"));
+        await page.setOfflineMode(true);
+        await page.waitForFunction(() => navigator.onLine === false);
+        await page.setOfflineMode(false);
+        await page.waitForSelector('#account-root [data-account-action="accessHelp"]');
         assert.equal(await page.$(".account-person"), null);
+        await action("accessHelp");
+        await page.waitForFunction(() => location.pathname.endsWith("/customer-login.html"));
+        const loginUrl = new URL(page.url());
+        const returnUrl = new URL(loginUrl.searchParams.get("returnTo"), BASE_URL);
+        assert.equal(returnUrl.pathname, new URL(BASE_URL).pathname);
+        assert.equal(returnUrl.searchParams.get("state"), "session");
       }
     }
     checks.push("Seluruh skenario pembacaan dan pemulihan diperiksa");
