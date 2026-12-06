@@ -118,6 +118,7 @@ final class PageMetadata
     $tags[] = $tag('name', 'twitter:image:alt', $page['imageAlt']);
     $body = preg_replace_callback('~(<head\b[^>]*>)(.*?)(</head>)~is', static function (array $matches) use ($tags): string
     {
+      $lineEnding = str_contains($matches[2], "\r\n") ? "\r\n" : "\n";
       $head = preg_replace('~<title\b[^>]*>.*?</title>\s*~is', '', $matches[2]);
       $head = preg_replace_callback('~<meta\b[^>]*>\s*~i', static function (array $tag): string
       {
@@ -128,11 +129,10 @@ final class PageMetadata
       {
         return preg_match('~\brel\s*=\s*["\x27]canonical["\x27]~i', $tag[0]) ? '' : $tag[0];
       }, $head);
-      $head = preg_replace('~\n[ \t]*\n~', "\n", $head);
       preg_match('~\n([ \t]+)<~', $matches[2], $indentMatch);
       $indent = $indentMatch[1] ?? '  ';
       $indentedTags = array_map(static fn (string $tag): string => $indent . ltrim($tag), $tags);
-      return $matches[1] . rtrim($head) . "\n" . implode("\n", $indentedTags) . "\n" . $matches[3];
+      return $matches[1] . rtrim($head) . $lineEnding . implode($lineEnding, $indentedTags) . $lineEnding . $matches[3];
     }, $response->body, 1);
     return new Response($body ?? $response->body, $response->status, $response->headers);
   }
