@@ -539,7 +539,7 @@ async function verify()
     });
     await Promise.all([shopper.waitForNavigation({ waitUntil: "domcontentloaded" }), shopper.click("#cart-checkout")]);
     await shopper.waitForSelector(".checkout-product");
-    await shopper.click('[data-checkout-action="address"]');
+    await shopper.locator('[data-checkout-action="address"]').click();
     await shopper.click('[data-address-action="new"]');
     const addressFields = {
       recipient: "Penerima Fixture", recipientPhone: "081234567890", street: "Jalan Taman Pengujian\nnomor 12",
@@ -550,8 +550,7 @@ async function verify()
       await shopper.type("#address-" + field, value);
     }
     await shopper.click(".checkout-save-address");
-    await shopper.waitForSelector("#use-address:not(:disabled)");
-    await shopper.click("#use-address");
+    await shopper.locator("#use-address:not(:disabled)").click();
     check(await shopper.evaluate(async () =>
     {
       const { account } = await window.RylvaBackend.request("/me");
@@ -643,14 +642,11 @@ async function verify()
     check(await shopper.$eval(".checkout-courier-options .checkout-primary-tag", (tag) =>
       getComputedStyle(tag).backgroundColor === "rgb(55, 85, 52)" && getComputedStyle(tag).color === "rgb(255, 255, 255)"),
     "The COD tag uses readable white text on the storefront green");
-    await shopper.click(courierChoice);
-    await shopper.waitForSelector("#payment-cod:not(:disabled)");
-    await shopper.click("#payment-cod");
-    await shopper.waitForSelector("#checkout-consent:not(:disabled)");
-    await shopper.click("#checkout-consent");
-    await shopper.waitForSelector("#checkout-submit:not(:disabled)");
+    await shopper.locator(courierChoice + ":not(:disabled)").click();
+    await shopper.locator("#payment-cod:not(:disabled)").click();
+    await shopper.locator("#checkout-consent:not(:disabled)").click();
     const placementRequest = shopper.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/checkout/place"));
-    await shopper.click("#checkout-submit");
+    await shopper.locator("#checkout-submit:not(:disabled)").click();
     const placement = await placementRequest;
     await shopper.waitForSelector("#checkout-result-title");
     const orderNumber = await shopper.$eval(".checkout-result-details dd", (element) => element.textContent);
@@ -957,15 +953,12 @@ async function verify()
         "Signing in again and buying the same SKU opens a new checkout instead of its completed result");
       }
       await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
-      await shopper.waitForSelector(courierChoice, { visible: true });
-      await shopper.click(courierChoice);
+      await shopper.locator(courierChoice + ":not(:disabled)").click();
       await shopper.locator("#payment-" + method + ":not(:disabled)").click();
-      await shopper.waitForSelector("#checkout-consent:not(:disabled)");
-      await shopper.click("#checkout-consent");
-      await shopper.waitForSelector("#checkout-submit:not(:disabled)");
+      await shopper.locator("#checkout-consent:not(:disabled)").click();
       const [response] = await Promise.all([
         shopper.waitForResponse((result) => result.url().endsWith("/api/checkout/place")),
-        shopper.click("#checkout-submit")
+        shopper.locator("#checkout-submit:not(:disabled)").click()
       ]);
       if (!response.ok())
       {

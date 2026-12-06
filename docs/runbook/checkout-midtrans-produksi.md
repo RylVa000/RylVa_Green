@@ -29,6 +29,8 @@ RAJAONGKIR_API_KEY=
 
 Isi Client Key dan Server Key dari dashboard Midtrans **Production**. Isi `PAYMENT_WEBHOOK_SECRET` dengan **Signature Secret Key**. Pastikan gudang asal aktif dan memiliki stok yang dapat dijual. Rilis ini membuka pembayaran QRIS dengan tarif RajaOngkir. COD memerlukan integrasi kurir yang mendukung COD. Produk yang membutuhkan pengiriman khusus atau alokasi batch mengikuti pembatasan checkout yang berlaku.
 
+Pastikan QRIS tersedia pada akun Production. Jika menggunakan Server Key dengan izin yang dapat diatur, beri akses **Write** untuk Snap Checkout, akses **Read** untuk Core API, dan akses **Write** untuk kedaluwarsa, pembatalan, serta refund transaksi. [Aturan izin Server Key](https://docs.midtrans.com/docs/access-keys)
+
 ## Aktivasi dan webhook
 
 Untuk hosting tanpa rewrite, siapkan aset dan halaman dengan mode query yang sama seperti UAT. Gunakan [entry point produksi](../../deploy/php/ftp-production-front-controller.php) sebagai `index.php` dalam folder domain, lalu ganti `__RYLVA_RELEASE_ID__` dengan ID direktori rilis privat. Entry point melayani host HTTPS yang ditetapkan di `APP_BASE_URL`. Otorisasi pelanggan dan staf tetap ditangani aplikasi.
