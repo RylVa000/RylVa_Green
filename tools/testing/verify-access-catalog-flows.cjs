@@ -305,14 +305,19 @@ async function verify()
     }
     await page.click("#product-reload-latest");
     await page.waitForSelector("#product-confirm[open]");
-    await page.click('#product-confirm [value="cancel"]');
+    await page.$eval('#product-confirm [value="cancel"]', (cancelButton) => new Promise((resolve) =>
+    {
+      cancelButton.closest("dialog").addEventListener("close", () => resolve(), { once: true });
+      cancelButton.click();
+    }));
     check(await page.$eval("#product-name", (input) => input.value === "Ficus Draf Pratinjau"),
       "Cancelling reload retains the unsaved catalog draft");
     await page.click("#product-reload-latest");
+    await page.waitForSelector("#product-confirm[open]");
     await page.click("#product-confirm-submit");
-    check(await page.$eval("#product-name", (input) => input.value.endsWith(" — diperbarui"))
-      && await page.evaluate(() => !productDirty),
-      "Explicitly confirming reload starts from the latest catalog version");
+    await page.waitForFunction(() => document.getElementById("product-name")?.value.endsWith(" — diperbarui")
+      && !productDirty);
+    check(true, "Explicitly confirming reload starts from the latest catalog version");
     await page.evaluate(() =>
     {
       const reason = document.getElementById("product-editReason");
@@ -326,7 +331,10 @@ async function verify()
     check(await page.evaluate(() => !productSaving && findCatalogProduct("ficus").name.endsWith(" — revisi berikutnya")),
       "A catalog change during the save request is also protected against overwrite");
     await page.click("#product-reload-latest");
+    await page.waitForSelector("#product-confirm[open]");
     await page.click("#product-confirm-submit");
+    await page.waitForFunction(() => document.getElementById("product-name")?.value.endsWith(" — revisi berikutnya")
+      && !productDirty);
     await page.evaluate(() =>
     {
       const reason = document.getElementById("product-editReason");
