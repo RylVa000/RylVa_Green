@@ -39,16 +39,19 @@ async function verify()
     }
     checks.push(label);
   };
-  const checkPreview = (preview) => preview.evaluate(() =>
+  const checkPreview = (preview, showPurchaseBar = true) => preview.evaluate((showPurchaseBar) =>
   {
     const controls = [...document.querySelectorAll(
       "#product-postcode, #product-shipping button, #product-add, #product-buy, #product-quantity, [data-product-step]"
     )];
     return controls.length === 7 && controls.every((control) =>
-      control.disabled && control.getBoundingClientRect().width > 0
-        && control.getBoundingClientRect().height > 0)
+    {
+      const visible = control.getClientRects().length > 0;
+      const shouldBeVisible = showPurchaseBar || !control.closest(".product-actions");
+      return control.disabled && visible === shouldBeVisible;
+    })
       && !document.getElementById("product-variant").disabled;
-  });
+  }, showPurchaseBar);
   const stopServer = async () =>
   {
     server.kill();
@@ -210,8 +213,11 @@ async function verify()
     await savedPreview.setViewport({ width: 390, height: 850 });
     await savedPreview.goto(savedPreviewUrl);
     await savedPreview.waitForSelector("#product-title");
-    check(new URL(savedPreviewUrl).searchParams.get("preview") === "staff-published" && await checkPreview(savedPreview),
-      "The saved product preview keeps shipping and purchase controls visible on mobile");
+    check(new URL(savedPreviewUrl).searchParams.get("preview") === "staff-published"
+      && await checkPreview(savedPreview, false)
+      && await savedPreview.$eval(".product-actions", (bar) => getComputedStyle(bar).display === "none"
+        && getComputedStyle(document.body).paddingBottom === "0px"),
+    "The saved staff preview hides the mobile purchase bar and keeps the remaining controls read-only");
     await savedPreview.screenshot({ path: path.join(output, "staff-preview-390.png"), fullPage: true });
     await savedPreview.close();
     await page.bringToFront();

@@ -250,11 +250,11 @@ async function verify()
     {
       await preview.setViewport({ width, height: 1000 });
       check(await preview.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Publishing preview fits " + width + "px");
+      check(await preview.$eval(".product-actions", (bar, mobile) => (getComputedStyle(bar).display === "none") === mobile,
+        width < 768), "The publishing preview shows the purchase actions only at desktop width at " + width + "px");
       await preview.screenshot({ path: path.join(OUTPUT, "catalog-public-" + width + ".png"), fullPage: true });
       screenshots.push("catalog-public-" + width + ".png");
     }
-    check(await preview.$eval(".product-actions", (element) => getComputedStyle(element).display === "none"),
-      "The read-only mobile publishing preview has no floating purchase bar covering product information");
     await preview.close();
     await open("/pages/staff/products.html?product=ficus&mode=edit", "#product-name");
     await page.$eval("#product-name", (input) =>

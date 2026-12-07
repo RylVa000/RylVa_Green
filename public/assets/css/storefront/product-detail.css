@@ -1092,7 +1092,7 @@ body.product-detail-page
 
 @media (max-width: 767px)
 {
-  .product-detail-page:has(.product-actions)
+  .product-detail-page:not(.product-publishing-preview):has(.product-actions)
   {
     padding-bottom: var(--product-action-bar-height, 112px);
   }
@@ -1284,6 +1284,11 @@ body.product-detail-page
     padding: var(--space-sm) var(--space-md) max(var(--space-sm), env(safe-area-inset-bottom));
     border-top: 1px solid var(--neutral-soft);
     background: var(--background);
+  }
+
+  .product-publishing-preview .product-actions
+  {
+    display: none;
   }
 
   #product-subtotal
