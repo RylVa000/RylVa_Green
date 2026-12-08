@@ -65,6 +65,10 @@
       if (action === "handoff")
       {
         showField("tracking");
+        if (order.biteshipBookingAvailable && form.elements.bookWithBiteship)
+        {
+          showField("bookWithBiteship", false);
+        }
         showField("evidence", order.perishable);
       }
       if (action === "delivered")
@@ -97,6 +101,16 @@
   }
 
   cancel.addEventListener("click", () => dialog.close());
+  form.elements.bookWithBiteship?.addEventListener("change", (event) =>
+  {
+    for (const [field, visible] of [["tracking", !event.target.checked], ["biteshipOriginPhone", event.target.checked]])
+    {
+      const control = form.elements.namedItem(field);
+      control.disabled = !visible;
+      control.required = visible;
+      control.closest("[data-fulfillment-field]").hidden = !visible;
+    }
+  });
   dialog.addEventListener("cancel", (event) =>
   {
     if (submit.disabled)
@@ -133,6 +147,11 @@
       {
         payload.unpacked = true;
       }
+      if (values.has("bookWithBiteship"))
+      {
+        payload.bookWithBiteship = true;
+        payload.biteshipOriginPhone = values.get("biteshipOriginPhone");
+      }
       const photo = values.get("evidence");
       if (photo?.size)
       {
@@ -151,7 +170,8 @@
         const result = document.getElementById("detail-action-result");
         result.hidden = false;
         result.textContent = action === "cod-paid" ? "Setoran COD dikonfirmasi."
-          : action === "check-refund" ? "Status refund sudah diperiksa." : "Status pesanan diperbarui.";
+          : action === "check-refund" ? "Status refund sudah diperiksa."
+          : payload.bookWithBiteship ? "Booking Biteship Sandbox sudah tercatat." : "Status pesanan diperbarui.";
         result.focus();
       }
     }

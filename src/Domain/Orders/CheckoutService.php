@@ -24,6 +24,14 @@ use RylvaGreen\Shipping\ShippingRateService;
 
 final class CheckoutService
 {
+  private const ONLINE_METHODS = [
+    'qris' => ['QRIS', 'qris'],
+    'wallet' => ['E_WALLET', 'wallet'],
+    'va' => ['VIRTUAL_ACCOUNT', 'virtualAccount'],
+    'transfer' => ['TRANSFER_BANK', 'transfer'],
+    'card' => ['KARTU_KREDIT_DEBIT', 'card'],
+  ];
+
   private readonly CartService $cart;
   private readonly SystemParameterStore $parameters;
 
@@ -46,7 +54,18 @@ final class CheckoutService
           $slots), 'label', 'code')],
       'simulatedShipping' => $this->environment !== 'production' && !AppConfig::boolean('SHIPPING_RATES_ENABLED'),
       'paymentMode' => $this->paymentMode, 'sandboxPayment' => $this->paymentMode === 'sandbox',
+      'paymentMethods' => array_keys($this->onlineMethods()),
       'codAvailable' => $this->environment !== 'production'];
+  }
+
+  private function onlineMethods(): array
+  {
+    return match ($this->paymentMode)
+    {
+      'sandbox' => self::ONLINE_METHODS,
+      'production' => ['qris' => self::ONLINE_METHODS['qris']],
+      default => [],
+    };
   }
 
   public function quote(int $owner, array $input): array
@@ -89,8 +108,9 @@ final class CheckoutService
       }
       $method = $checkout['method'] ?? null;
       $cod = $method === 'cod';
+      $onlineMethod = is_string($method) ? ($this->onlineMethods()[$method] ?? null) : null;
       if ($input['expires'] <= time() || $this->policyVersion === ''
-        || ($cod && $this->environment === 'production') || (!$cod && ($this->paymentMode === null || $method !== 'qris')))
+        || ($cod && $this->environment === 'production') || (!$cod && $onlineMethod === null))
       {
         throw new HttpException(409, 'CHECKOUT_CHANGED', 'Perbarui kuotasi dan pilih metode pembayaran yang tersedia.');
       }
@@ -107,14 +127,14 @@ final class CheckoutService
       $this->schedule($data['date'], $data['slot'], $data['perishable'], true);
       $number = $this->number();
       $now = gmdate('Y-m-d H:i:s');
-      $minutes = $cod ? 0 : $this->parameters->value('P-40')['qris'];
+      $minutes = $cod ? 0 : $this->parameters->value('P-40')[$onlineMethod[1]];
       if (!$cod && ($minutes < 6 || $minutes > 10080))
       {
-        throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Durasi QRIS belum sesuai dengan Midtrans.');
+        throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Durasi metode pembayaran belum sesuai dengan Midtrans.');
       }
       $deadline = $cod ? null : gmdate('Y-m-d H:i:s', time() + $minutes * 60);
       $orderStatus = $cod ? 'SIAP_DIPROSES' : 'MENUNGGU_PEMBAYARAN';
-      $paymentMethod = $cod ? 'COD' : 'QRIS';
+      $paymentMethod = $cod ? 'COD' : $onlineMethod[0];
       $orderId = $this->insert('pesanan', [
         'nomor_pesanan' => $number, 'kunci_idempotensi_checkout' => $prefix . ':' . $digest,
         'akun_pengguna_id' => $owner, 'status_pesanan' => $orderStatus,
@@ -166,7 +186,7 @@ final class CheckoutService
       $this->insert('pengiriman', ['pesanan_id' => $orderId, 'kode_kurir' => $data['service']['courierCode'] ?? 'SIMULASI',
         'nama_layanan_kurir' => isset($data['service']['courierCode']) ? $data['service']['name'] : $data['service']['id']]);
       $this->cart->consume($owner, $data['items']);
-      $reason = $cod ? 'Pelanggan menyetujui checkout COD lokal.' : 'Pelanggan menyetujui checkout QRIS.';
+      $reason = $cod ? 'Pelanggan menyetujui checkout COD lokal.' : 'Pelanggan menyetujui checkout Midtrans.';
       OrderHistory::append($connection, $orderId, $cod ? 'T_20' : 'T_01', null, $orderStatus, 'MENUNGGU', 'PELANGGAN', $owner, $reason);
       $audit(['actorId' => $owner, 'role' => 'CUSTOMER', 'action' => 'ORDER_PLACED', 'objectType' => 'pesanan',
         'objectId' => (string) $orderId, 'after' => ['orderNo' => $number, 'total' => $data['total'], 'policyVersion' => $this->policyVersion],
@@ -473,7 +493,7 @@ final class CheckoutService
   private function order(int $owner, string $prefix): ?array
   {
     return $this->rows('SELECT o.id, o.nomor_pesanan, o.kunci_idempotensi_checkout, o.total_tagihan_rupiah, o.status_pesanan,
-      o.status_adalah_cod, o.status_pembayaran, o.kode_kurir_pilihan,
+      o.status_adalah_cod, o.status_pembayaran, o.metode_pembayaran_utama, o.kode_kurir_pilihan,
       (SELECT p.nama_penyedia_gateway FROM percobaan_pembayaran_pesanan p WHERE p.pesanan_id = o.id
         ORDER BY p.id DESC LIMIT 1) AS provider
       FROM pesanan o WHERE o.akun_pengguna_id = ? AND o.kunci_idempotensi_checkout LIKE ?', [$owner, $prefix . ':%'])[0] ?? null;
@@ -484,6 +504,7 @@ final class CheckoutService
     return ['orderId' => (string) $row['id'], 'orderNo' => $row['nomor_pesanan'], 'isCod' => (bool) $row['status_adalah_cod'],
       'orderStatus' => ucwords(str_replace('_', ' ', strtolower($row['status_pesanan']))),
       'paymentStatus' => ucwords(str_replace('_', ' ', strtolower($row['status_pembayaran']))),
+      'paymentMethod' => $row['metode_pembayaran_utama'],
       'totalAmount' => (int) $row['total_tagihan_rupiah'], 'liveRates' => $row['kode_kurir_pilihan'] !== 'SIMULASI',
       'paymentMode' => match ($row['provider'])
       {

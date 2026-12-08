@@ -100,6 +100,25 @@ $expiry = (new DateTimeImmutable($sent['expiry']['start_time']))->modify('+' . $
 $check($expiry->getTimestamp() === strtotime($request['expiresAt']), 'The configured expiry never extends the caller deadline');
 $check($sent['page_expiry']['duration'] === $sent['expiry']['duration'], 'The Snap page has a bounded lifetime as well as the payment channel');
 $check($sent['enabled_payments'] === ['other_qris'], 'QRIS uses the documented Snap channel instead of an e-wallet alias');
+$paymentTypes = [
+  'E_WALLET' => ['gopay', 'gopay'],
+  'TRANSFER_BANK' => ['echannel', 'echannel'],
+  'VIRTUAL_ACCOUNT' => ['bca_va', 'bank_transfer'],
+  'KARTU_KREDIT_DEBIT' => ['credit_card', 'credit_card'],
+];
+foreach ($paymentTypes as $method => [$channel, $type])
+{
+  $other = $adapter->createPayment([...$request, 'idempotencyKey' => 'sandbox-' . $method, 'method' => $method]);
+  $payload = end($calls)['body'];
+  $check(in_array($channel, $payload['enabled_payments'], true), 'Snap forwards the selected payment group ' . $method);
+  $previous = $provider;
+  $provider['order_id'] = $other['providerReference'];
+  $provider['payment_type'] = $type;
+  $check($adapter->getStatus($other['providerReference'])['method'] === $method,
+    'Provider status is normalized to the same selected payment group ' . $method);
+  $provider = $previous;
+}
+$check(($payload['credit_card']['secure'] ?? false) === true, 'Card checkout requires 3-D Secure');
 $check($adapter->getStatus($reference)['status'] === 'MENUNGGU', 'Pending API state remains unpaid');
 $provider['transaction_status'] = 'capture';
 $provider['fraud_status'] = 'challenge';

@@ -16,6 +16,14 @@ window.RylvaCheckoutAdapter = (() =>
   let account = null;
   let latestQuote = null;
   let storageAvailable = true;
+  const onlineMethods =
+  {
+    qris: { name: "QRIS", detail: "Pindai kode QRIS untuk membayar", image: "qris.svg" },
+    wallet: { name: "E-Wallet", detail: "Pilih dompet digital di Midtrans", image: "gopay.png" },
+    va: { name: "Virtual Account", detail: "Pilih bank di Midtrans", image: "bca.png" },
+    transfer: { name: "Transfer Bank", detail: "Mandiri Bill Payment", image: "mandiri.png" },
+    card: { name: "Kartu Kredit / Debit", detail: "Bayar di halaman Midtrans" }
+  };
 
   function mapped(error)
   {
@@ -80,15 +88,20 @@ window.RylvaCheckoutAdapter = (() =>
         };
       });
       const paymentMode = data.paymentMode || (data.sandboxPayment ? "sandbox" : null);
+      const availableMethods = (data.paymentMethods ?? (paymentMode ? ["qris"] : []))
+        .filter((id) => Object.hasOwn(onlineMethods, id));
       return {
         items, addresses: data.addresses, addressId: data.addresses[0]?.id ?? null,
         date: "", slot: "", serviceId: "", method: "", paymentProviderId: null, revision: data.cart.revision,
         gift: { enabled: false, message: "", from: "", to: "", anonymous: false },
         services: [], methods: [
           ...(data.codAvailable !== false ? [{ id: "cod", name: "Bayar di tempat", detail: "Simulasi COD untuk pengujian lokal", image: "cod.png" }] : []),
-          ...(paymentMode ? [{ id: "qris", name: "QRIS",
-            detail: paymentMode === "production" ? "Pindai kode QRIS untuk membayar" : "Midtrans Sandbox · pembayaran uji",
-            image: "qris.svg" }] : [])
+          ...availableMethods.map((id) =>
+          ({
+            id,
+            ...onlineMethods[id],
+            detail: paymentMode === "sandbox" ? onlineMethods[id].detail + " · Sandbox" : onlineMethods[id].detail
+          }))
         ],
         limits: { perProduct: data.cart.limits.perProduct, total: data.cart.limits.perOrder, addresses: data.addressLimit,
           gift: data.giftLimit, itemNote: 200 },

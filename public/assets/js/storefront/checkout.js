@@ -154,8 +154,9 @@
 
   function paymentLogo(provider)
   {
-    return `<img class="checkout-payment-logo ${provider.inverseLogo ? "is-inverse" : ""}"
-      src="../../assets/images/checkout/${escapeHtml(provider.image)}" alt="" width="64" height="24">`;
+    return provider.image ? `<img class="checkout-payment-logo ${provider.inverseLogo ? "is-inverse" : ""}"
+      src="../../assets/images/checkout/${escapeHtml(provider.image)}" alt="" width="64" height="24">`
+      : '<span aria-hidden="true"></span>';
   }
 
   function paymentOption(method, provider, disabled)
@@ -189,7 +190,9 @@
       va: "Transfer ke Virtual Account",
       cod: "Bayar di Tempat",
       qris: "Bayar dengan QRIS",
-      wallet: "Uang Elektronik"
+      wallet: "Uang Elektronik",
+      transfer: "Transfer Bank",
+      card: "Kartu Kredit / Debit"
     };
     const categoryOrder = Object.keys(categories);
     const methods = [...context.methods].sort((first, second) =>
@@ -1043,6 +1046,7 @@
     const paymentUrl = "/pages/customer/payment.html?orderId=" + encodeURIComponent(order.orderId);
     const detailUrl = "/pages/customer/order-detail.html?orderId=" + encodeURIComponent(order.orderId);
     const production = order.paymentMode === "production";
+    const isQris = (order.paymentMethod || "QRIS") === "QRIS";
     const paymentPattern = production ? /^https:\/\/app\.midtrans\.com\/snap\/[^\s\\]+$/ : /^https:\/\/app\.sandbox\.midtrans\.com\/snap\/[^\s\\]+$/;
     const snapUrl = paymentPattern.test(order.paymentUrl || "") ? order.paymentUrl : null;
     const paymentStatus = repository.live ? order.paymentStatus || "Menunggu" : "Menunggu";
@@ -1090,7 +1094,7 @@
           ? "Pesanan dan komit stok tercatat di database uji. Kurir dan COD memakai skenario lokal."
           : `Pembayaran menggunakan ${production ? "QRIS Midtrans" : "Midtrans Sandbox"}. Ongkir ${order.liveRates ? "mengikuti tarif RajaOngkir" : "memakai tarif simulasi"}.${awaitingPayment ? " Stok dicadangkan sampai pembayaran terkonfirmasi." : ""}`
           : "Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata."}</p>`}
-        ${repository.live && awaitingPayment && !snapUrl ? '<p class="checkout-helper">Instruksi QRIS dapat disiapkan dari Detail Pesanan.</p>' : ""}
+        ${repository.live && awaitingPayment && !snapUrl ? '<p class="checkout-helper">Instruksi pembayaran dapat disiapkan dari Detail Pesanan.</p>' : ""}
         <dl class="checkout-result-details">
           <div><dt>${repository.live ? "Nomor pesanan" : "Nomor pesanan contoh"}</dt><dd>${escapeHtml(order.orderNo)}</dd></div>
           <div><dt>Status pesanan</dt><dd><span class="badge" data-status="${escapeHtml(order.orderStatus)}">${escapeHtml(order.orderStatus)}</span></dd></div>
@@ -1101,7 +1105,7 @@
         <div class="checkout-dialog-actions${repository.live ? " checkout-result-actions" : ""}">
           ${!order.isCod && !repository.live ? `<a class="button button-primary" href="${paymentUrl}">Lanjut ke Pembayaran</a>` : ""}
           ${awaitingPayment && snapUrl ? `<a class="button ${canEmbed ? "button-secondary" : "button-primary"} checkout-payment-fallback"
-            href="${escapeHtml(snapUrl)}" target="_blank" rel="noopener noreferrer">Buka Halaman QRIS</a>` : ""}
+            href="${escapeHtml(snapUrl)}" target="_blank" rel="noopener noreferrer">${isQris ? "Buka Halaman QRIS" : "Lanjut ke Midtrans"}</a>` : ""}
           <a class="button ${order.isCod || (repository.live && !snapUrl) ? "button-primary" : "button-secondary"}" href="${detailUrl}">Detail Pesanan</a>
           <a class="button button-secondary" href="/pages/customer/my-orders.html">Pesanan Saya</a>
         </div>

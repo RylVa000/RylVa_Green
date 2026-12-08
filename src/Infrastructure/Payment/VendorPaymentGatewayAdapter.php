@@ -75,7 +75,8 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
     $key = ContractPayload::text($request, 'idempotencyKey');
     $order = ContractPayload::text($request, 'orderReference');
     $amount = ContractPayload::positiveInteger($request, 'amountRupiah');
-    $method = ContractPayload::choice($request, 'method', ['QRIS', 'E_WALLET', 'TRANSFER_BANK', 'VIRTUAL_ACCOUNT']);
+    $method = ContractPayload::choice($request, 'method',
+      ['QRIS', 'E_WALLET', 'TRANSFER_BANK', 'VIRTUAL_ACCOUNT', 'KARTU_KREDIT_DEBIT']);
     $this->requireRupiah($request);
     if (!preg_match('/^[A-Za-z0-9_-]{1,32}$/D', $order))
     {
@@ -95,7 +96,8 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       'QRIS' => ['other_qris'],
       'E_WALLET' => ['gopay', 'shopeepay', 'ovo', 'dana'],
       'TRANSFER_BANK' => ['echannel'],
-      'VIRTUAL_ACCOUNT' => ['bca_va', 'bni_va', 'bri_va', 'permata_va'],
+      'VIRTUAL_ACCOUNT' => ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'cimb_va', 'danamon_va', 'bsi_va'],
+      'KARTU_KREDIT_DEBIT' => ['credit_card'],
     };
     $fingerprint = hash('sha256', json_encode([$order, $amount, $method, $request['expiresAt'], 'IDR'], JSON_THROW_ON_ERROR));
     return $this->idempotent('payment', $key, $fingerprint, function () use ($reference, $amount, $channels, $start, $minutes, $order, $method, $request): array
@@ -103,6 +105,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       $result = $this->request('POST', 'snap', '/snap/v1/transactions', [
         'transaction_details' => ['order_id' => $reference, 'gross_amount' => $amount],
         'enabled_payments' => $channels,
+        ...($method === 'KARTU_KREDIT_DEBIT' ? ['credit_card' => ['secure' => true]] : []),
         'expiry' => ['start_time' => $start->format('Y-m-d H:i:s O'), 'duration' => $minutes, 'unit' => 'minute'],
         'page_expiry' => ['duration' => $minutes, 'unit' => 'minute'],
         'custom_field1' => $order,
@@ -272,6 +275,7 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
       'gopay', 'shopeepay', 'ovo', 'dana' => 'E_WALLET',
       'bank_transfer' => 'VIRTUAL_ACCOUNT',
       'echannel' => 'TRANSFER_BANK',
+      'credit_card' => 'KARTU_KREDIT_DEBIT',
       default => throw new IntegrationFailure('INVALID_WEBHOOK', 'Unsupported provider payment method.'),
     };
     $refunded = in_array($result['transaction_status'], ['refund', 'partial_refund'], true);

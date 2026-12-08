@@ -973,6 +973,13 @@ async function verify()
       }
       await shopper.waitForFunction(() => document.querySelector(".checkout-quote-status")?.textContent.includes("simulasi"));
       await selectCheckoutOption(courierChoice);
+      if (direct)
+      {
+        const methods = await shopper.$$eval('input[name="paymentMethod"]', (controls) =>
+          controls.map((control) => control.value));
+        check(["qris", "wallet", "va", "transfer", "card"].every((methodId) => methods.includes(methodId)),
+          "The sandbox checkout shows all five online payment groups in the live interface");
+      }
       await selectCheckoutOption("#payment-" + method);
       await selectCheckoutOption("#checkout-consent");
       const [response] = await Promise.all([

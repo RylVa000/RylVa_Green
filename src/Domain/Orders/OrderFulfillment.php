@@ -24,7 +24,8 @@ final class OrderFulfillment
 
   public function staff(array $actor, array $input): string
   {
-    TaxonomyInput::fields($input, ['order', 'action', 'version', 'tracking', 'recipient', 'amount', 'evidence']);
+    TaxonomyInput::fields($input, ['order', 'action', 'version', 'tracking', 'recipient', 'amount', 'evidence',
+      'bookWithBiteship', 'biteshipOriginPhone']);
     $reference = TaxonomyInput::text($input, 'order', 1, 20);
     $action = TaxonomyInput::text($input, 'action', 1, 16);
     $version = TaxonomyInput::id($input['version'] ?? null);
@@ -56,6 +57,7 @@ final class OrderFulfillment
       }
 
       [$required, $target, $transition, $reason] = self::STAFF_TRANSITIONS[$action];
+      $booking = null;
       if ($before !== $required || !$shipment)
       {
         $this->conflict();
@@ -70,15 +72,24 @@ final class OrderFulfillment
       }
       elseif ($action === 'handoff')
       {
-        $tracking = TaxonomyInput::text($input, 'tracking', 3, 150);
+        $bookWithBiteship = ($input['bookWithBiteship'] ?? false) === true;
+        $tracking = $bookWithBiteship ? null : TaxonomyInput::text($input, 'tracking', 3, 150);
         if ($shipment['status_pengiriman'] !== 'BELUM_DISERAHKAN' || !$shipment['nama_layanan_kurir'])
         {
           $this->conflict();
         }
         $photo = $this->photo($input, $actorId, (bool) $order['mengandung_produk_mudah_layu']);
+        $courier = $shipment['kode_kurir'];
+        if ($bookWithBiteship)
+        {
+          $booking = BiteshipSandboxBooking::create($connection, $order, $input['biteshipOriginPhone'] ?? null);
+          $tracking = $booking['reference'];
+          $courier = 'BITESHIP_TEST';
+          $reason = 'Paket dicatat untuk booking Biteship Sandbox.';
+        }
         $this->write("UPDATE pengiriman SET status_pengiriman = 'DALAM_PENGIRIMAN', nomor_resi_atau_referensi = ?,
-          diserahkan_oleh_akun_id = ?, waktu_diserahkan_ke_kurir = UTC_TIMESTAMP(), kunci_foto_serah_utama = ? WHERE id = ?",
-          [$tracking, $actorId, $photo, $shipment['id']]);
+          kode_kurir = ?, diserahkan_oleh_akun_id = ?, waktu_diserahkan_ke_kurir = UTC_TIMESTAMP(),
+          kunci_foto_serah_utama = ? WHERE id = ?", [$tracking, $courier, $actorId, $photo, $shipment['id']]);
         $this->write('UPDATE pesanan SET waktu_dikirim = UTC_TIMESTAMP() WHERE id = ?', [$id]);
         $this->shippingPhoto((int) $shipment['id'], $photo, 'BUKTI_SERAH_KE_KURIR', $actorId);
       }
@@ -101,7 +112,8 @@ final class OrderFulfillment
       OrderHistory::append($connection, $id, $transition, $before, $target, $payment, $actor['peran'], $actorId, $reason);
       $audit(['actorId' => $actorId, 'role' => $actor['peran'], 'action' => 'ORDER_FULFILLMENT_UPDATED',
         'objectType' => 'pesanan', 'objectId' => (string) $id, 'before' => ['status' => $before],
-        'after' => ['status' => $target, 'payment' => $payment], 'reason' => $reason]);
+        'after' => $booking === null ? ['status' => $target, 'payment' => $payment]
+          : ['status' => $target, 'payment' => $payment, 'biteshipOrderId' => $booking['orderId']], 'reason' => $reason]);
     });
     return $reference;
   }

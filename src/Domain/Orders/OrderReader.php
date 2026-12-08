@@ -215,6 +215,7 @@ final class OrderReader
       $row = $this->read('SELECT ' . self::LIST_COLUMNS . ', ' . self::SHIPPING_COLUMNS . ',
         o.snapshot_alamat_pengiriman, o.tanggal_pengiriman, o.slot_pengiriman_kode, o.waktu_dikirim,
         o.metode_pembayaran_utama, o.pesan_kartu_ucapan, o.subtotal_produk_rupiah, o.biaya_pengiriman_rupiah,
+        o.kode_kurir_pilihan, o.layanan_kurir_pilihan,
         o.status_sebelum_penanganan, o.versi_kunci_optimis, o.mengandung_produk_mudah_layu,
         a.nama_lengkap, s.id AS shipping_id,
         s.nomor_resi_atau_referensi, s.tautan_pelacakan_langsung, s.hasil_inspeksi_paket_kembali, s.kunci_foto_serah_utama,
@@ -252,6 +253,7 @@ final class OrderReader
           'greeting' => $row['pesan_kartu_ucapan'], 'history' => $history,
           'version' => (int) $row['versi_kunci_optimis'], 'perishable' => (bool) $row['mengandung_produk_mudah_layu'],
           'workflowAvailable' => $this->workflowAvailable,
+          'biteshipBookingAvailable' => $this->workflowAvailable && BiteshipSandboxBooking::available($row),
           'cancellationRequest' => $cancellation, 'refunds' => $refunds,
           'returnInspection' => $row['hasil_inspeksi_paket_kembali'] === null ? null : $this->label($row['hasil_inspeksi_paket_kembali']),
           'aftercare' => $this->workflowAvailable ? [
@@ -457,7 +459,12 @@ final class OrderReader
 
   private function courier(array $row): ?string
   {
-    return $row['kode_kurir'] === 'SIMULASI' ? 'Kurir simulasi · ' . $row['nama_layanan_kurir'] : $row['nama_layanan_kurir'];
+    return match ($row['kode_kurir'])
+    {
+      'SIMULASI' => 'Kurir simulasi · ' . $row['nama_layanan_kurir'],
+      'BITESHIP_TEST' => $row['nama_layanan_kurir'] . ' · Biteship Sandbox',
+      default => $row['nama_layanan_kurir'],
+    };
   }
 
   private function label(string $code): string

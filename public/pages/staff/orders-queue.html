@@ -728,6 +728,14 @@
     <form>
       <h2 id="order-fulfillment-title"></h2>
       <p id="order-fulfillment-copy"></p>
+      <label data-fulfillment-field="bookWithBiteship" hidden>
+        <input name="bookWithBiteship" type="checkbox">
+        Booking pengiriman melalui Biteship Sandbox
+      </label>
+      <label data-fulfillment-field="biteshipOriginPhone" hidden>
+        Nomor HP gudang
+        <input name="biteshipOriginPhone" type="tel" placeholder="081234567890" maxlength="18">
+      </label>
       <label data-fulfillment-field="tracking" hidden>
         Nomor resi
         <input name="tracking" maxlength="150">

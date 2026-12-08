@@ -25,7 +25,8 @@ final class MockPaymentGatewayAdapter implements PaymentGatewayInterface
     $key = ContractPayload::text($request, 'idempotencyKey');
     $orderReference = ContractPayload::text($request, 'orderReference');
     $amount = ContractPayload::positiveInteger($request, 'amountRupiah');
-    $method = ContractPayload::choice($request, 'method', ['QRIS', 'E_WALLET', 'TRANSFER_BANK', 'VIRTUAL_ACCOUNT']);
+    $method = ContractPayload::choice($request, 'method',
+      ['QRIS', 'E_WALLET', 'TRANSFER_BANK', 'VIRTUAL_ACCOUNT', 'KARTU_KREDIT_DEBIT']);
     ContractPayload::utcTimestamp($request, 'expiresAt');
     if (($request['currency'] ?? 'IDR') !== 'IDR')
     {
