@@ -52,6 +52,12 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
     return $mode === 'production' ? self::PRODUCTION_PROVIDER : self::SANDBOX_PROVIDER;
   }
 
+  public static function matchesPaymentMethod(string $expected, string $reported): bool
+  {
+    // Snap can report an e-wallet payment made by scanning as QRIS on the same transaction reference.
+    return $expected === $reported || ($expected === 'E_WALLET' && $reported === 'QRIS');
+  }
+
   private static function host(string $mode, string $subdomain): string
   {
     return $subdomain . ($mode === 'production' ? '.midtrans.com' : '.sandbox.midtrans.com');

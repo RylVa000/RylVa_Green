@@ -452,8 +452,8 @@
           ${(snapshot.paymentMode || snapshot.sandboxPayment) && snapshot.orderStatus === "Menunggu Pembayaran" ? `
             <div class="detail-action-buttons">
               ${snapshot.paymentUrl && safeUrl(snapshot.paymentUrl)
-                ? `<a class="button" href="${safeUrl(snapshot.paymentUrl)}" target="_blank" rel="noopener noreferrer">${snapshot.paymentMode === "production" ? "Buka Halaman QRIS" : "Buka Midtrans Sandbox"}</a>`
-                : snapshot.canOpenPayment ? button(snapshot.paymentMode === "production" ? "Siapkan Pembayaran QRIS" : "Siapkan Pembayaran Sandbox", "sandbox-open", false, disabled) : ""}
+                ? `<a class="button" href="${safeUrl(snapshot.paymentUrl)}" target="_blank" rel="noopener noreferrer">Lanjutkan Pembayaran</a>`
+                : snapshot.canOpenPayment ? button("Siapkan Pembayaran", "sandbox-open", false, disabled) : ""}
               ${button("Periksa Status Pembayaran", "sandbox-refresh", true, disabled)}
             </div>` : ""}
         </section>

@@ -26,10 +26,17 @@ function checkoutFixtureGateway(string $directory, string $mode = 'sandbox'): Ve
       {
         return ['status' => 406, 'body' => ['status_code' => '406']];
       }
+      $type = match ($payload['enabled_payments'][0] ?? '')
+      {
+        'credit_card' => 'credit_card',
+        'echannel' => 'echannel',
+        'bca_va' => 'bank_transfer',
+        default => 'qris',
+      };
       file_put_contents($file, json_encode([
         'order_id' => $reference, 'transaction_id' => 'fixture-' . $reference,
         'gross_amount' => $payload['transaction_details']['gross_amount'] . '.00',
-        'currency' => 'IDR', 'payment_type' => 'qris', 'merchant_id' => 'fixture-checkout',
+        'currency' => 'IDR', 'payment_type' => $type, 'merchant_id' => 'fixture-checkout',
         'status_code' => '201', 'transaction_status' => 'pending',
         'transaction_time' => gmdate('Y-m-d H:i:s', time() + 7 * 3600),
       ], JSON_THROW_ON_ERROR));

@@ -35,6 +35,7 @@
   let snapScript;
   let paymentCheckTimer;
   let checkingPayment = false;
+  let paymentRefreshQueued = false;
   let lastGatewayCheckAt = 0;
 
   function escapeHtml(value)
@@ -907,12 +908,12 @@
       && order.orderStatus === "Menunggu Pembayaran";
   }
 
-  function schedulePaymentCheck(delay = 5000)
+  function schedulePaymentCheck(delay = 5000, priority = false)
   {
     clearTimeout(paymentCheckTimer);
     if (awaitingOnlinePayment() && !document.hidden && navigator.onLine)
     {
-      paymentCheckTimer = setTimeout(checkPaymentStatus, delay);
+      paymentCheckTimer = setTimeout(() => checkPaymentStatus(priority), delay);
     }
   }
 
@@ -925,11 +926,11 @@
     }
     status.textContent = message;
     status.hidden = !message;
-    root.querySelector(".checkout-qr")?.toggleAttribute("hidden", Boolean(message));
+    root.querySelector(".checkout-payment-panel")?.toggleAttribute("hidden", Boolean(message));
     root.querySelector(".checkout-payment-fallback")?.toggleAttribute("hidden", Boolean(message));
   }
 
-  async function checkPaymentStatus(fromSnap = false, revalidate = false)
+  async function checkPaymentStatus(priority = false, revalidate = false)
   {
     if (!repository.live || !order || !intent || (!revalidate && !awaitingOnlinePayment()) || document.hidden)
     {
@@ -940,23 +941,39 @@
       showPaymentRevalidation(navigator.onLine ? "Memeriksa status pesanan…"
         : "Sambungkan kembali untuk memeriksa status pesanan.");
     }
-    if (checkingPayment || !navigator.onLine)
+    if (checkingPayment)
+    {
+      paymentRefreshQueued ||= priority || revalidate;
+      return;
+    }
+    if (!navigator.onLine)
     {
       return;
     }
     clearTimeout(paymentCheckTimer);
     checkingPayment = true;
     let delay = 5000;
+    let prioritizeNext = false;
     try
     {
       // Read the database first so a verified webhook updates the UI without a gateway call.
       let updated = await repository.inspectIntent(intent);
-      if (!revalidate && awaitingOnlinePayment()
+      if (awaitingOnlinePayment()
         && updated.orderStatus === order.orderStatus && updated.paymentStatus === order.paymentStatus
-        && order.paymentUrl && Date.now() - lastGatewayCheckAt >= (fromSnap ? 10000 : 30000))
+        && order.paymentUrl)
       {
-        lastGatewayCheckAt = Date.now();
-        updated = await repository.payment(order.orderId, "refresh");
+        const immediate = priority || revalidate;
+        const remaining = (immediate ? 5000 : 30000) - (Date.now() - lastGatewayCheckAt);
+        if (remaining <= 0)
+        {
+          lastGatewayCheckAt = Date.now();
+          updated = await repository.payment(order.orderId, "refresh");
+        }
+        else if (immediate)
+        {
+          delay = remaining;
+          prioritizeNext = true;
+        }
       }
       if (updated.orderStatus !== order.orderStatus || updated.paymentStatus !== order.paymentStatus)
       {
@@ -984,20 +1001,25 @@
     {
       checkingPayment = false;
     }
-    schedulePaymentCheck(delay);
+    const priorityCheck = prioritizeNext || paymentRefreshQueued;
+    paymentRefreshQueued = false;
+    schedulePaymentCheck(delay, priorityCheck);
   }
 
-  async function showQrPayment(session, production)
+  async function showEmbeddedPayment(session, production, isQris)
   {
     const target = document.getElementById("checkout-snap");
     const status = document.getElementById("checkout-snap-status");
     const fallback = document.querySelector(".checkout-payment-fallback");
-    const verify = () => checkPaymentStatus(true);
     const unavailable = () =>
     {
+      if (!target.isConnected)
+      {
+        return;
+      }
       target.hidden = true;
-      status.textContent = "Kode QR belum dapat ditampilkan di sini. Buka halaman QRIS untuk melanjutkan pesanan yang sama.";
-      fallback.classList.replace("button-secondary", "button-primary");
+      status.textContent = "Instruksi pembayaran belum dapat dimuat. Buka pembayaran di tab baru untuk pesanan ini.";
+      fallback?.classList.replace("button-secondary", "button-primary");
     };
     try
     {
@@ -1007,20 +1029,20 @@
         return;
       }
       target.hidden = false;
-      status.textContent = "Pindai kode QRIS untuk menyelesaikan pembayaran.";
+      status.textContent = isQris ? "Pindai kode QRIS untuk menyelesaikan pembayaran." : "";
       snap.embed(session.token,
       {
         embedId: target.id,
         language: "id",
-        uiMode: "qr",
-        onSuccess: verify,
-        onPending: verify,
+        uiMode: isQris ? "qr" : "auto",
+        onSuccess: () => checkPaymentStatus(true),
+        onPending: () => checkPaymentStatus(),
         onError: unavailable,
         onClose: unavailable
       });
-      const revealQr = () =>
+      const revealPayment = () =>
       {
-        const heading = document.getElementById("checkout-qr-title");
+        const heading = document.getElementById("checkout-payment-title");
         if (heading && !target.hidden && target.getBoundingClientRect().top > innerHeight / 2)
         {
           const headerBottom = document.querySelector(".storefront-header")?.getBoundingClientRect().bottom ?? 0;
@@ -1028,8 +1050,8 @@
           window.scrollTo({ top, behavior: "instant" });
         }
       };
-      target.querySelector("iframe")?.addEventListener("load", () => requestAnimationFrame(revealQr), { once: true });
-      requestAnimationFrame(revealQr);
+      target.querySelector("iframe")?.addEventListener("load", () => requestAnimationFrame(revealPayment), { once: true });
+      requestAnimationFrame(revealPayment);
     }
     catch
     {
@@ -1047,15 +1069,25 @@
     const detailUrl = "/pages/customer/order-detail.html?orderId=" + encodeURIComponent(order.orderId);
     const production = order.paymentMode === "production";
     const isQris = (order.paymentMethod || "QRIS") === "QRIS";
+    const paymentLabel = {
+      E_WALLET: "E-Wallet", VIRTUAL_ACCOUNT: "Virtual Account", TRANSFER_BANK: "Transfer Bank",
+      KARTU_KREDIT_DEBIT: "Kartu Kredit / Debit"
+    }[order.paymentMethod] || "QRIS";
     const paymentPattern = production ? /^https:\/\/app\.midtrans\.com\/snap\/[^\s\\]+$/ : /^https:\/\/app\.sandbox\.midtrans\.com\/snap\/[^\s\\]+$/;
     const snapUrl = paymentPattern.test(order.paymentUrl || "") ? order.paymentUrl : null;
     const paymentStatus = repository.live ? order.paymentStatus || "Menunggu" : "Menunggu";
     const awaitingPayment = !order.isCod && paymentStatus === "Menunggu" && order.orderStatus === "Menunggu Pembayaran";
     const canEmbed = awaitingPayment && snapUrl && order.snap?.token && order.snap?.clientKey;
-    let title = repository.live ? "Pesanan berhasil dibuat" : "Pesanan contoh berhasil dibuat";
-    let resultIcon = "check";
+    let title = repository.live ? (awaitingPayment ? "Selesaikan pembayaran" : "Pesanan berhasil dibuat") : "Pesanan contoh berhasil dibuat";
+    let resultIcon = awaitingPayment ? "clock" : "check";
     let finalMessage = "";
-    if (paymentStatus === "Kedaluwarsa")
+    if (paymentStatus === "Perlu Ditinjau")
+    {
+      title = "Pembayaran sedang diperiksa";
+      resultIcon = "clock";
+      finalMessage = "Lihat perkembangan pemeriksaan di Detail Pesanan.";
+    }
+    else if (paymentStatus === "Kedaluwarsa")
     {
       title = "Waktu pembayaran berakhir";
       resultIcon = "clock";
@@ -1078,22 +1110,20 @@
       title = "Pembayaran berhasil";
     }
     root.innerHTML = `
-      <section class="checkout-result${canEmbed ? " checkout-result--qr" : ""}">
+      <section class="checkout-result${canEmbed ? " checkout-result--payment" : ""}">
         ${canEmbed ? "" : `<div class="checkout-result-icon">${icon(resultIcon)}</div>`}
         <h2 tabindex="-1" id="checkout-result-title">${title}</h2>
         ${finalMessage ? `<p>${finalMessage}</p>` : ""}
         ${order.isCod && !finalMessage ? "<p>Pesanan siap diproses. Pembayaran dilakukan saat pesanan diterima.</p>" : ""}
         ${!repository.live && !order.isCod ? "<p>Lanjutkan ke instruksi pembayaran untuk menyelesaikan pesanan.</p>" : ""}
-        ${canEmbed ? `<section class="checkout-qr" aria-labelledby="checkout-qr-title">
-          <h3 id="checkout-qr-title" tabindex="-1">Bayar dengan QRIS</h3>
-          <p class="checkout-helper" id="checkout-snap-status" role="status">Memuat kode QRIS…</p>
+        ${canEmbed ? `<section class="checkout-payment-panel" aria-labelledby="checkout-payment-title">
+          <h3 id="checkout-payment-title" tabindex="-1">${paymentLabel}</h3>
+          <p class="checkout-helper" id="checkout-snap-status" role="status">${isQris ? "Memuat kode QRIS…" : "Memuat instruksi pembayaran…"}</p>
           <div id="checkout-snap" hidden></div>
         </section>` : ""}
         ${repository.live && awaitingPayment ? '<p id="checkout-payment-revalidation" class="checkout-helper" role="status" hidden></p>' : ""}
-        ${finalMessage ? "" : `<p class="checkout-helper">${repository.live ? order.isCod
-          ? "Pesanan dan komit stok tercatat di database uji. Kurir dan COD memakai skenario lokal."
-          : `Pembayaran menggunakan ${production ? "QRIS Midtrans" : "Midtrans Sandbox"}. Ongkir ${order.liveRates ? "mengikuti tarif RajaOngkir" : "memakai tarif simulasi"}.${awaitingPayment ? " Stok dicadangkan sampai pembayaran terkonfirmasi." : ""}`
-          : "Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata."}</p>`}
+        ${repository.live && awaitingPayment ? '<p class="checkout-helper">Stok dicadangkan sampai pembayaran terkonfirmasi.</p>' : ""}
+        ${!repository.live ? '<p class="checkout-helper">Ini simulasi pratinjau. Tidak ada transaksi, pengiriman atau pengurangan stok nyata.</p>' : ""}
         ${repository.live && awaitingPayment && !snapUrl ? '<p class="checkout-helper">Instruksi pembayaran dapat disiapkan dari Detail Pesanan.</p>' : ""}
         <dl class="checkout-result-details">
           <div><dt>${repository.live ? "Nomor pesanan" : "Nomor pesanan contoh"}</dt><dd>${escapeHtml(order.orderNo)}</dd></div>
@@ -1105,7 +1135,7 @@
         <div class="checkout-dialog-actions${repository.live ? " checkout-result-actions" : ""}">
           ${!order.isCod && !repository.live ? `<a class="button button-primary" href="${paymentUrl}">Lanjut ke Pembayaran</a>` : ""}
           ${awaitingPayment && snapUrl ? `<a class="button ${canEmbed ? "button-secondary" : "button-primary"} checkout-payment-fallback"
-            href="${escapeHtml(snapUrl)}" target="_blank" rel="noopener noreferrer">${isQris ? "Buka Halaman QRIS" : "Lanjut ke Midtrans"}</a>` : ""}
+            href="${escapeHtml(snapUrl)}" target="_blank" rel="noopener noreferrer">Buka pembayaran di tab baru</a>` : ""}
           <a class="button ${order.isCod || (repository.live && !snapUrl) ? "button-primary" : "button-secondary"}" href="${detailUrl}">Detail Pesanan</a>
           <a class="button button-secondary" href="/pages/customer/my-orders.html">Pesanan Saya</a>
         </div>
@@ -1115,9 +1145,8 @@
     schedulePaymentCheck();
     if (canEmbed)
     {
-      const qrTitle = document.getElementById("checkout-qr-title");
-      qrTitle.focus({ preventScroll: true });
-      showQrPayment(order.snap, production);
+      document.getElementById("checkout-payment-title").focus({ preventScroll: true });
+      showEmbeddedPayment(order.snap, production, isQris);
       return;
     }
     window.scrollTo(0, 0);
@@ -1168,7 +1197,7 @@
     intent ||= crypto.randomUUID();
     root.querySelectorAll("button, input, select, textarea").forEach((element) => element.disabled = true);
     renderSummary();
-    feedback(repository.live ? "Sedang menyimpan pesanan lokal." : "Sedang membuat pesanan contoh. Tunggu hasil sebelum mencoba lagi.");
+    feedback(repository.live ? "Sedang membuat pesanan…" : "Sedang membuat pesanan contoh. Tunggu hasil sebelum mencoba lagi.");
     try
     {
       order = await repository.createOrder(structuredClone(context), intent, approvedPurchaseFingerprint);

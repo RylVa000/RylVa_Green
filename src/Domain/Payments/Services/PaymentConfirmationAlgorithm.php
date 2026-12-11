@@ -153,7 +153,8 @@ final class PaymentConfirmationAlgorithm
       $status = $this->gateway->getStatus($reference);
     }
     if (!in_array($status['status'], ['DIBATALKAN', 'KEDALUWARSA', 'GAGAL'], true)
-      || $status['method'] !== $order['metode_pembayaran_utama'] || $status['amountRupiah'] !== (int) $order['total_tagihan_rupiah'])
+      || !VendorPaymentGatewayAdapter::matchesPaymentMethod($order['metode_pembayaran_utama'], $status['method'])
+      || $status['amountRupiah'] !== (int) $order['total_tagihan_rupiah'])
     {
       throw new HttpException(409, 'ORDER_CONFLICT', 'Gateway belum mengonfirmasi penutupan pembayaran. Periksa status pesanan.');
     }
@@ -178,8 +179,7 @@ final class PaymentConfirmationAlgorithm
     $url = self::paymentUrl($instructions, $mode);
     $token = json_decode($instructions ?? '{}', true)['snapToken'] ?? null;
     $clientKey = $this->gateway->clientKey();
-    $snap = $url !== null && is_string($token) && $token !== '' && $clientKey !== null
-      && $row['metode_pembayaran_utama'] === 'QRIS';
+    $snap = $url !== null && is_string($token) && $token !== '' && $clientKey !== null;
     return ['paymentMode' => $mode, 'paymentUrl' => $url,
       'snap' => $snap ? ['token' => $token, 'clientKey' => $clientKey] : null];
   }
@@ -257,7 +257,8 @@ final class PaymentConfirmationAlgorithm
     }
     $matched = $status['status'] === 'BERHASIL' && $status['refundStatus'] === null
       && $status['orderReference'] === $row['nomor_pesanan']
-      && $status['currency'] === 'IDR' && $status['method'] === $row['metode_pembayaran_utama']
+      && $status['currency'] === 'IDR'
+      && VendorPaymentGatewayAdapter::matchesPaymentMethod($row['metode_pembayaran_utama'], $status['method'])
       && $status['amountRupiah'] === (int) $row['total_tagihan_rupiah'];
     $entry['after'] = ['gatewayStatus' => $status['status'],
       'verifiedAmount' => $status['amountRupiah'], 'matched' => $matched];
@@ -402,7 +403,7 @@ final class PaymentConfirmationAlgorithm
         return;
       }
       if ($amount !== (int) $row['total_tagihan_rupiah'] || $status['currency'] !== 'IDR'
-        || $status['method'] !== $row['metode_pembayaran_utama'])
+        || !VendorPaymentGatewayAdapter::matchesPaymentMethod($row['metode_pembayaran_utama'], $status['method']))
       {
         $case = 'PH_03';
         $result = 'PERLU_DITINJAU_PH03';

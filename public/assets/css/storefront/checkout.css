@@ -711,12 +711,12 @@ body.checkout-page .checkout-quantity input[type="text"]
   text-align: center;
 }
 
-.checkout-result--qr
+.checkout-result--payment
 {
   margin-block-start: var(--space-lg);
 }
 
-.checkout-qr[hidden],
+.checkout-payment-panel[hidden],
 .checkout-payment-fallback[hidden]
 {
   display: none;
@@ -759,7 +759,7 @@ body.checkout-page .checkout-quantity input[type="text"]
   overflow-wrap: anywhere;
 }
 
-.checkout-qr
+.checkout-payment-panel
 {
   max-width: 30rem;
   margin: var(--space-lg) auto;

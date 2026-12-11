@@ -119,6 +119,10 @@ foreach ($paymentTypes as $method => [$channel, $type])
   $provider = $previous;
 }
 $check(($payload['credit_card']['secure'] ?? false) === true, 'Card checkout requires 3-D Secure');
+$check(VendorPaymentGatewayAdapter::matchesPaymentMethod('E_WALLET', 'QRIS')
+  && !VendorPaymentGatewayAdapter::matchesPaymentMethod('QRIS', 'E_WALLET')
+  && !VendorPaymentGatewayAdapter::matchesPaymentMethod('VIRTUAL_ACCOUNT', 'QRIS'),
+  'Only wallet checkout accepts a QRIS scan as its alternative reported payment method');
 $check($adapter->getStatus($reference)['status'] === 'MENUNGGU', 'Pending API state remains unpaid');
 $provider['transaction_status'] = 'capture';
 $provider['fraud_status'] = 'challenge';

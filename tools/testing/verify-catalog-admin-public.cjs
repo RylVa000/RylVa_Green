@@ -1049,7 +1049,7 @@ async function verify()
       await shopper.waitForSelector('#checkout-snap[data-fixture-snap="qr"]:not([hidden])');
       check(await shopper.$eval("#checkout-snap", (element) => element.dataset.fixtureClient === "fixture-checkout-client"),
         "A new QRIS order mounts the Sandbox SDK in the results without requiring another click");
-      check(await shopper.evaluate(() => document.activeElement?.id === "checkout-qr-title"),
+      check(await shopper.evaluate(() => document.activeElement?.id === "checkout-payment-title"),
         "Checkout brings focus directly to the inline QRIS payment section");
       await shopper.setViewport({ width: 390, height: 844 });
       check(await shopper.$eval(".checkout-result-actions", (actions) => Array.from(actions.querySelectorAll(".button")).every((button) =>
@@ -1176,7 +1176,7 @@ async function verify()
       await shopper.waitForFunction(() => document.getElementById("checkout-result-title")?.textContent === "Pesanan dibatalkan");
       check(await shopper.$eval(".checkout-result", (result) =>
         result.querySelectorAll('[data-status="Dibatalkan"]').length === 2
-        && !result.querySelector(".checkout-qr, .checkout-payment-fallback")),
+        && !result.querySelector(".checkout-payment-panel, .checkout-payment-fallback")),
       "Back navigation shows cancellation and removes the old QRIS payment instructions");
 
       const codToCancel = await openCheckout("cod");
@@ -1229,8 +1229,26 @@ async function verify()
       check(damagedResult.status === 200 && damagedResult.detail.shipping === "returned" && await availableLarge() === 2,
         "A damaged returned item produces no stock credit");
 
-      const onlineReturn = await openCheckout();
-      check((await notify(onlineReturn, "settlement")).ok, "Payment for a return scenario is verified before shipment");
+      const onlineReturn = await openCheckout("wallet");
+      await shopper.waitForSelector('#checkout-snap[data-fixture-snap="auto"]:not([hidden])');
+      check(onlineReturn.paymentMethod === "E_WALLET" && await shopper.$eval("#checkout-result-title", (title) =>
+        title.textContent === "Selesaikan pembayaran") && await shopper.$eval("#checkout-payment-title", (title) =>
+        title.textContent === "E-Wallet") && await shopper.$eval(".checkout-result", (result) =>
+        !/sandbox|midtrans|simulasi/i.test(result.textContent)),
+      "A wallet order embeds payment instructions in the checkout with customer-facing labels");
+      const { file: walletFile } = providerPath(onlineReturn);
+      const walletProvider = JSON.parse(fs.readFileSync(walletFile, "utf8"));
+      check(walletProvider.payment_type === "qris", "The provider reports a wallet paid by scanning as QRIS");
+      fs.writeFileSync(walletFile, JSON.stringify({ ...walletProvider, transaction_status: "settlement", status_code: "200" }));
+      await shopper.bringToFront();
+      const walletPage = await shopper.evaluate(() => performance.timeOrigin);
+      await shopper.evaluate(() => window.reportFixturePayment());
+      await shopper.waitForFunction(() => document.getElementById("checkout-result-title")?.textContent === "Pembayaran berhasil");
+      check((await getPaymentOrder(onlineReturn.orderId)).paymentStatus === "Berhasil" && await shopper.evaluate((origin) =>
+        performance.timeOrigin === origin && !document.getElementById("checkout-snap"), walletPage),
+      "A wallet success callback verifies the QRIS settlement on the server and updates the same page without a webhook");
+      check((await notify(onlineReturn, "settlement")).ok && await availableLarge() === 1,
+        "Replaying the wallet settlement preserves the single stock deduction before shipment");
       const onlineShipped = await ship(onlineReturn);
       const onlineReceived = await staffAftercare(onlineReturn, "return-received", onlineShipped, { evidence: photo });
       const onlineInspected = await staffAftercare(onlineReturn, "return-saleable", onlineReceived.detail.version);
@@ -1238,7 +1256,7 @@ async function verify()
       const refundAmount = onlineStatus.subtotalAmount;
       check(onlineInspected.status === 200 && onlineStatus.refunds[0]?.status === "Diajukan"
         && onlineStatus.refunds[0]?.amount === refundAmount && refundAmount < onlineReturn.totalAmount
-        && await availableLarge() === 2, "A saleable QRIS return restores stock and proposes only the product subtotal for refund");
+        && await availableLarge() === 2, "A saleable wallet return restores stock and proposes only the product subtotal for refund");
       check((await staffAftercare(onlineReturn, "approve-refund", onlineInspected.detail.version)).status === 403,
         "The staff member who inspected the return cannot approve their refund request");
 

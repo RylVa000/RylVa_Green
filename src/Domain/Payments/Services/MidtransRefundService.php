@@ -113,7 +113,7 @@ final class MidtransRefundService
         $paid = (int) $refund['nominal_dibayar_terverifikasi_rupiah'];
         if ($entry === null || $entry['amount'] !== (int) $refund['total_nominal_refund_rupiah']
           || $status['amountRupiah'] !== $paid || $status['currency'] !== $refund['mata_uang']
-          || $status['method'] !== $refund['metode_pembayaran'])
+          || !VendorPaymentGatewayAdapter::matchesPaymentMethod($refund['metode_pembayaran'], $status['method']))
         {
           continue;
         }

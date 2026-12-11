@@ -160,7 +160,7 @@ final class CheckoutController
       {
         if ($payments === null)
         {
-          throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Layanan pembayaran Midtrans belum tersedia.');
+          throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Layanan pembayaran belum tersedia.');
         }
         TaxonomyInput::fields($input, ['orderId', 'operation']);
         $orderId = TaxonomyInput::id($input['orderId'] ?? null);
@@ -226,7 +226,7 @@ final class CheckoutController
     }
     catch (IntegrationFailure)
     {
-      throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Status Midtrans belum dapat dikonfirmasi. Coba periksa kembali dari Detail Pesanan.');
+      throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Status pembayaran belum dapat dikonfirmasi. Coba periksa kembali dari Detail Pesanan.');
     }
     catch (PDOException)
     {

@@ -19,10 +19,10 @@ window.RylvaCheckoutAdapter = (() =>
   const onlineMethods =
   {
     qris: { name: "QRIS", detail: "Pindai kode QRIS untuk membayar", image: "qris.svg" },
-    wallet: { name: "E-Wallet", detail: "Pilih dompet digital di Midtrans", image: "gopay.png" },
-    va: { name: "Virtual Account", detail: "Pilih bank di Midtrans", image: "bca.png" },
+    wallet: { name: "E-Wallet", detail: "Pilih dompet digital saat membayar", image: "gopay.png" },
+    va: { name: "Virtual Account", detail: "Bayar dengan nomor virtual account dari bank pilihan", image: "bca.png" },
     transfer: { name: "Transfer Bank", detail: "Mandiri Bill Payment", image: "mandiri.png" },
-    card: { name: "Kartu Kredit / Debit", detail: "Bayar di halaman Midtrans" }
+    card: { name: "Kartu Kredit / Debit", detail: "Verifikasi mengikuti bank penerbit kartu" }
   };
 
   function mapped(error)
@@ -95,13 +95,8 @@ window.RylvaCheckoutAdapter = (() =>
         date: "", slot: "", serviceId: "", method: "", paymentProviderId: null, revision: data.cart.revision,
         gift: { enabled: false, message: "", from: "", to: "", anonymous: false },
         services: [], methods: [
-          ...(data.codAvailable !== false ? [{ id: "cod", name: "Bayar di tempat", detail: "Simulasi COD untuk pengujian lokal", image: "cod.png" }] : []),
-          ...availableMethods.map((id) =>
-          ({
-            id,
-            ...onlineMethods[id],
-            detail: paymentMode === "sandbox" ? onlineMethods[id].detail + " · Sandbox" : onlineMethods[id].detail
-          }))
+          ...(data.codAvailable !== false ? [{ id: "cod", name: "Bayar di tempat", detail: "Bayar saat pesanan diterima", image: "cod.png" }] : []),
+          ...availableMethods.map((id) => ({ id, ...onlineMethods[id] }))
         ],
         limits: { perProduct: data.cart.limits.perProduct, total: data.cart.limits.perOrder, addresses: data.addressLimit,
           gift: data.giftLimit, itemNote: 200 },
