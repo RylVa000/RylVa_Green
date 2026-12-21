@@ -3,7 +3,7 @@
 const materialPackagingTypes =
 {
   flowers: ["ikat"], filler: ["ikat"], wrapping: ["pak", "rol"],
-  ribbon: ["rol"], foam: ["pak", "dus"], cards: ["pak"], accessories: ["pak", "dus"]
+  ribbon: ["rol"], foam: ["pak", "dus"], cards: ["pak"], accessories: ["pak", "dus"], foliage: ["ikat"]
 };
 
 function mMarkDirty()
@@ -215,6 +215,10 @@ function renderMaterialEditor(root)
     materialDraft = materialState.mode === "new"
       ? materialFixture(`material-${++materialSequence}`, "", "", "flowers", "batang", 5)
       : structuredClone(mFind());
+    if (materialLive && materialState.mode === "new")
+    {
+      Object.assign(materialDraft, { cost: 0, durability: "SEGAR_MUDAH_LAYU", shelfLife: "", batchTracked: true, storage: "" });
+    }
     materialDraft.reason = "";
   }
   const draft = materialDraft;
@@ -246,7 +250,7 @@ function renderMaterialEditor(root)
   });
   fields.append(
     field("name", "Nama bahan", "text", { required: true, wide: true }),
-    field("code", "Kode bahan", "text", { required: true, maxLength: 64 }),
+    field("code", materialLive && materialState.mode === "new" ? "Kode bahan (otomatis jika kosong)" : "Kode bahan", "text", { required: !materialLive || materialState.mode !== "new", placeholder: materialLive && materialState.mode === "new" ? "Dibuat otomatis saat disimpan" : "", maxLength: materialLive ? 50 : 64, disabled: materialLive && locked }),
     field("category", "Jenis bahan", "select",
     {
       required: true,
@@ -283,6 +287,13 @@ function renderMaterialEditor(root)
       help: `Dalam ${draft.unit}. Jumlah tersedia pada atau di bawah ambang ditandai menipis.`
     })
   );
+  if (materialLive)
+  {
+    unitFields.append(field("cost", "Harga modal per satuan (Rp)", "number", { required: true, min: 0, step: "1" }),
+      field("durability", "Ketahanan bahan", "select", { required: true, choices: [["SEGAR_MUDAH_LAYU", "Segar / mudah layu"],
+        ["KERING_AWET", "Kering / awet"], ["BAHAN_PENDUKUNG_MATI", "Bahan pendukung"]] }),
+      field("shelfLife", "Perkiraan masa simpan (hari)", "number", { min: 1, step: "1" }));
+  }
   units.append(unitFields);
   const packs = mNode("div");
   const packChoices = materialPackagingTypes[draft.category].filter((name) => name !== draft.unit);
@@ -360,10 +371,11 @@ function mUpdateReadiness()
 
   for (const [text, complete] of
   [
-    ["Nama dan kode", Boolean(materialDraft.name.trim() && materialDraft.code.trim())],
+    ["Nama dan kode", Boolean(materialDraft.name.trim() && (materialDraft.code.trim() || (materialLive && materialState.mode === "new")))],
     ["Jenis dan satuan", Boolean(materialDraft.category && materialDraft.unit)],
     ["Ambang stok", materialDraft.minimum !== "" && Number(materialDraft.minimum) >= 0],
-    ["Penyimpanan", materialDraft.storage.trim().length >= 5]
+    ["Penyimpanan", materialDraft.storage.trim().length >= 5],
+    ...(materialLive ? [["Harga modal", materialDraft.cost !== "" && Number.isSafeInteger(Number(materialDraft.cost)) && Number(materialDraft.cost) >= 0]] : [])
   ])
   {
     const line = mNode("p", complete ? "material-ready" : "material-incomplete");
@@ -383,14 +395,15 @@ function validateMaterialEditor(draft)
     add("name", "Tuliskan nama bahan minimal 2 karakter.");
   }
 
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(draft.code.trim())
-    || productionMaterials.some((material) => material.id !== draft.id && material.code.toLowerCase() === draft.code.trim().toLowerCase()))
+  if (!(materialLive && materialState.mode === "new" && !draft.code.trim())
+    && (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(draft.code.trim()) || (materialLive && draft.code.trim().length > 50)
+    || productionMaterials.some((material) => material.id !== draft.id && material.code.toLowerCase() === draft.code.trim().toLowerCase())))
   {
-    add("code", "Kode harus unik, 2–64 karakter, memakai huruf, angka, titik, garis bawah, atau tanda hubung.");
+    add("code", `Kode harus unik, 2–${materialLive ? 50 : 64} karakter, memakai huruf, angka, titik, garis bawah, atau tanda hubung.`);
   }
   const category = materialCategories.find((entry) => entry.id === draft.category);
 
-  if (!category?.units.includes(draft.unit))
+  if (!category?.units.includes(draft.unit) && !(materialLive && mFind(draft.id)?.unit === draft.unit))
   {
     add("category", "Jenis bahan tidak sesuai dengan satuan dasar. Pilih jenis yang sesuai atau buat bahan baru.");
   }
@@ -405,6 +418,10 @@ function validateMaterialEditor(draft)
   if (draft.storage.trim().length < 5)
   {
     add("storage", "Tuliskan petunjuk penyimpanan minimal 5 karakter.");
+  }
+  if (materialLive && (draft.cost === "" || !Number.isSafeInteger(Number(draft.cost)) || Number(draft.cost) < 0))
+  {
+    add("cost", "Masukkan harga modal rupiah berupa bilangan bulat, minimal nol.");
   }
 
   if (materialState.mode === "edit" && draft.reason.trim().length < 5)
@@ -457,6 +474,17 @@ async function submitMaterialEditor(event)
   draft.name = draft.name.trim();
   draft.code = draft.code.trim().toUpperCase();
   draft.minimum = Number(draft.minimum);
+  if (materialLive)
+  {
+    const existing = mFind(draft.id);
+    const payload = { ...(existing ? { id: existing.id, version: existing.version } : {}), name: draft.name, code: draft.code, category: draft.category,
+      unit: draft.unit, minimum: draft.minimum, cost: Number(draft.cost), durability: draft.durability,
+      shelfLife: draft.shelfLife === "" ? null : Number(draft.shelfLife), active: draft.active, batchTracked: draft.batchTracked,
+      packaging: draft.packaging, storage: draft.storage, notes: draft.notes, reason: draft.reason || "Bahan baru dibuat dengan saldo awal 0." };
+    await mSave(event.currentTarget, () => mLiveMutation("save", payload), "Bahan disimpan. Saldo stok tidak diubah oleh form informasi.",
+      (result) => ({ material: result.id, workspace: "materials", tab: "info" }));
+    return;
+  }
   await mSave(event.currentTarget, () =>
   {
     const currentErrors = validateMaterialEditor(draft);
@@ -547,9 +575,9 @@ function renderMaterialMovementForm(root)
       unit: allocation ? mFind(allocation.materialId).unit : material?.unit || "",
       batchId: allocation?.batchId || "",
       expires: "",
-      destination: materialState.location === "pusat" ? "toko" : "pusat",
+      destination: materialLive ? Object.keys(materialLocations).find((id) => id !== materialState.location) || "" : materialState.location === "pusat" ? "toko" : "pusat",
       allocationId: allocation?.id || "",
-      jobId: allocation?.jobId || materialJobs[0]?.id || "",
+      jobId: allocation?.jobId || materialJobs.find((job) => !materialLive || job.active && job.locationId === materialState.location)?.id || "",
       reference: allocation?.jobId || "",
       reason: ""
     };
@@ -591,11 +619,17 @@ function renderMaterialMovementForm(root)
     fields.append(field("type", "Jenis mutasi", "select",
     {
       required: true,
-      choices: ["receipt", "adjustment", "damage", "transfer"].map((type) => [type, materialTypeLabels[type]]),
+      choices: (materialLive && materialState.location === "initial" ? ["receipt"] : ["receipt", "adjustment", "damage", "transfer"])
+        .filter((type) => !materialLive || type !== "transfer" || Object.keys(materialLocations).length > 1).map((type) => [type, materialTypeLabels[type]]),
       change: () =>
       {
         values.quantity = "";
         values.unit = material?.unit || "";
+        if (materialLive)
+        {
+          values.batchId = "";
+          values.expires = "";
+        }
         materialState.mode = values.type;
         writeMaterialUrl(true);
         refreshMaterialForm();
@@ -700,7 +734,8 @@ function renderMaterialMovementForm(root)
     fields.append(field("jobId", "Produksi buket", "select",
     {
       required: true, searchable: true,
-      choices: materialJobs.map((job) => [job.id, `${job.id}, ${job.name}, ${job.order}`])
+      choices: materialJobs.filter((job) => !materialLive || job.active && job.locationId === materialState.location)
+        .map((job) => [job.id, `${job.code || job.id}, ${job.name}, ${job.order}`])
     }));
   }
   fields.append(field("reference", "Referensi dokumen", "text",
@@ -732,7 +767,7 @@ function renderMaterialMovementForm(root)
 
   if (values.type === "adjustment")
   {
-    section.append(mNote(materialState.role === "admin"
+    section.append(mNote(materialLive ? `Penyesuaian di atas ${materialAdjustmentLimit} satuan dasar memerlukan persetujuan SuperAdmin lain. Saldo belum berubah sebelum disetujui.` : materialState.role === "admin"
       ? "Penyesuaian lebih dari 20 satuan dasar diajukan ke SuperAdmin. Saldo belum berubah sebelum disetujui."
       : "Penyesuaian dicatat bersama alasan, referensi, dan pelaku."));
   }
@@ -882,7 +917,7 @@ function mMovementPreview()
   }
   const units = mMovementUnits(values);
   const stock = mStock(material);
-  const pending = values.type === "adjustment" && materialState.role === "admin" && Math.abs(units) > 20 * mFactor(material);
+  const pending = mApprovalRequired(values, material, units);
   const subtract = ["damage", "transfer", "consume"].includes(values.type);
   const after = stock.balance + (values.type === "allocate" ? 0 : subtract ? -units : units);
 
@@ -894,6 +929,11 @@ function mMovementPreview()
     : values.type === "allocate" ? `Alokasi bertambah ${mQuantity(units, material)}. Saldo fisik tetap ${mQuantity(stock.balance, material)}; tersedia menjadi ${mQuantity(stock.available - units, material)}.`
       : `${values.type === "receipt" && bounds.conversion !== 1 ? `${quantity} ${values.unit} = ${mQuantity(units, material)}. ` : ""}Saldo ${mQuantity(stock.balance, material)} menjadi ${mQuantity(after, material)}${values.type === "transfer" ? `; ${materialLocations[values.destination]} menerima ${mQuantity(units, material)}` : ""}.`;
   root.append(mNote(text));
+}
+
+function mApprovalRequired(values, material, units)
+{
+  return values.type === "adjustment" && (materialLive || materialState.role === "admin") && Math.abs(units) > materialAdjustmentLimit * mFactor(material);
 }
 
 function validateMaterialMovement(values, locationId = materialState.location)
@@ -982,7 +1022,7 @@ function validateMaterialMovement(values, locationId = materialState.location)
     add("destination", "Pilih lokasi tujuan yang berbeda dari sumber.");
   }
 
-  if (values.type === "allocate" && !materialJobs.some((job) => job.id === values.jobId))
+  if (values.type === "allocate" && !materialJobs.some((job) => job.id === values.jobId && (!materialLive || job.active && job.locationId === locationId)))
   {
     add("jobId", "Pilih produksi buket yang tercatat.");
   }
@@ -1022,6 +1062,18 @@ async function submitMaterialMovement(event)
     `Referensi: ${values.reference}. ${values.reason}`
   ], values.type === "allocate" ? "Simpan alokasi" : values.type === "consume" ? "Catat pemakaian" : "Simpan mutasi"))
   {
+    return;
+  }
+  if (materialLive)
+  {
+    const body = { materialId: values.materialId, locationId: materialState.location, type: values.type, quantity: Number(values.quantity), unit: values.unit,
+      batchId: material.batchTracked ? values.batchId : "", expires: values.type === "receipt" && material.batchTracked ? values.expires : "",
+      destination: values.destination, jobId: values.jobId, allocationId: values.allocationId, reference: values.reference.trim(), reason: values.reason.trim() };
+    await mSave(form, () => mLiveMutation("movement", body, true), (result) => result.approvalId
+      ? "Pengajuan dicatat. Saldo belum berubah selama menunggu keputusan SuperAdmin."
+      : values.type === "allocate" ? "Alokasi tersimpan. Saldo fisik tetap." : "Pencatatan tersimpan pada riwayat bahan.",
+      (result) => result.approvalId ? { material: "", workspace: "approvals" }
+        : { material: result.id, tab: ["allocate", "consume"].includes(values.type) ? "usage" : "batches" });
     return;
   }
   await mSave(form, () =>
@@ -1115,7 +1167,7 @@ function renderMaterialReview(root)
     form.append(mNote("Peninjauan pengajuan hanya tersedia untuk SuperAdmin dengan pengajuan yang valid.", true), mButton("Kembali ke daftar", "list"));
     return;
   }
-  materialDraft ||= { decision: "approve", reason: "" };
+  materialDraft ||= { decision: "approve", reason: "", currentPassword: "" };
   const material = mFind(request.materialId);
   const section = mSection("review", "Ringkasan pengajuan", "Periksa dokumen dan saldo terbaru. Keputusan berlaku satu kali untuk pengajuan ini.");
   section.append(mFacts(
@@ -1128,9 +1180,9 @@ function renderMaterialReview(root)
   ]));
   section.append(mNote(request.reason));
 
-  if (request.status !== "pending")
+  if (request.status !== "pending" || (materialLive && !request.canDecide))
   {
-    section.append(mNote("Pengajuan ini sudah diputuskan. Saldo tidak akan diterapkan ulang."));
+    section.append(mNote(request.status === "pending" ? "Pengajuan harus ditinjau SuperAdmin lain." : "Pengajuan ini sudah diputuskan. Saldo tidak akan diterapkan ulang."));
     form.append(section);
     return;
   }
@@ -1143,6 +1195,11 @@ function renderMaterialReview(root)
   {
     required: true, wide: true, bind: (value) => materialDraft.reason = value
   }));
+  if (materialLive)
+  {
+    fields.append(mField("currentPassword", "Kata sandi SuperAdmin", "password", materialDraft.currentPassword,
+      { required: true, wide: true, bind: (value) => materialDraft.currentPassword = value }));
+  }
   section.append(fields, mNote("Pengaju tidak boleh menyetujui pengajuannya sendiri. Saldo dan reservasi diperiksa ulang ketika keputusan disimpan."));
   form.append(section);
   mFormFooter(form, "Simpan keputusan");
@@ -1165,6 +1222,22 @@ function renderMaterialReview(root)
       decision.reason
     ], "Simpan keputusan"))
     {
+      return;
+    }
+    if (materialLive)
+    {
+      await mSave(form, () => mLiveMutation("decision", { id: request.id, approve: decision.decision === "approve",
+        reason: decision.reason.trim(), currentPassword: decision.currentPassword }), "Keputusan tersimpan. Pengajuan tidak dapat diterapkan ulang.",
+        { material: "", workspace: "approvals", request: "" });
+      if (materialDraft)
+      {
+        materialDraft.currentPassword = "";
+        const password = document.getElementById("material-currentPassword");
+        if (password)
+        {
+          password.value = "";
+        }
+      }
       return;
     }
     await mSave(form, () =>
@@ -1199,7 +1272,7 @@ function mValidateDecision(request, decision)
 {
   const errors = [];
 
-  if (materialState.role !== "superadmin" || request.status !== "pending" || request.actor === mActor())
+  if (materialState.role !== "superadmin" || request.status !== "pending" || (materialLive ? !request.canDecide : request.actor === mActor()))
   {
     errors.push({ field: "decision", message: "Keputusan memerlukan SuperAdmin berbeda dan pengajuan yang masih menunggu." });
   }
@@ -1212,6 +1285,10 @@ function mValidateDecision(request, decision)
   if (decision.reason.trim().length < 5)
   {
     errors.push({ field: "reason", message: "Tuliskan alasan keputusan minimal 5 karakter." });
+  }
+  if (materialLive && !decision.currentPassword)
+  {
+    errors.push({ field: "currentPassword", message: "Masukkan kata sandi SuperAdmin." });
   }
 
   if (decision.decision === "approve")

@@ -94,13 +94,13 @@ function catalogPublishingLink(product)
 window.RylvaProductsLiveEditor = (() =>
 {
   const typeCodes = {
-    plant: "TANAMAN_HIAS", florist: "PRODUK_STANDAR", pot: "PERLENGKAPAN_BERKEBUN",
+    plant: "TANAMAN_HIAS", florist: "PRODUK_STANDAR", customBouquet: "BUKET_KUSTOM", pot: "PERLENGKAPAN_BERKEBUN",
     media: "BENIH_DAN_PUPUK", soil: "BENIH_DAN_PUPUK", fertilizer: "BENIH_DAN_PUPUK",
     tool: "PERLENGKAPAN_BERKEBUN", seed: "BENIH_DAN_PUPUK", decor: "PRODUK_STANDAR", kit: "PAKET_BERKEBUN"
   };
   const typeNames = {
     TANAMAN_HIAS: "plant", PRODUK_STANDAR: "decor", PERLENGKAPAN_BERKEBUN: "tool",
-    BENIH_DAN_PUPUK: "seed", PAKET_BERKEBUN: "kit", BUKET_KUSTOM: "florist"
+    BENIH_DAN_PUPUK: "seed", PAKET_BERKEBUN: "kit", BUKET_KUSTOM: "customBouquet"
   };
   const unitNames = { KILOGRAM: "kg", MILILITER: "ml" };
   const unitCodes = { kg: "KILOGRAM", ml: "MILILITER" };
@@ -730,6 +730,10 @@ window.RylvaProductsLiveEditor = (() =>
     }
     const hasVariants = Boolean(catalogEditorContext.current?.hasVariants || draft.variants.length > 1
       || draft.variants.some((variant) => variant.liveAttributes?.length));
+    if (draft.type === "customBouquet" && hasVariants)
+    {
+      errors.push({ field: "type", message: "Buat produk Buket Kustom baru tanpa kombinasi varian. Pilihan pelanggan dikelola dalam resep." });
+    }
     if (hasVariants)
     {
       for (const variant of draft.variants.filter((item) => !item.liveAttributes?.length))

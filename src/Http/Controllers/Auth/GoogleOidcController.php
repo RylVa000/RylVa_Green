@@ -6,6 +6,7 @@ namespace RylvaGreen\Http\Controllers\Auth;
 use Closure;
 use PDO;
 use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Config\IntegrationConfiguration;
 use RylvaGreen\Domain\Accounts\Services\AuthInput;
 use RylvaGreen\Domain\Accounts\Services\GoogleIdentityService;
 use RylvaGreen\Http\HttpException;
@@ -50,16 +51,16 @@ final class GoogleOidcController
     try
     {
       $root = dirname(__DIR__, 4);
-      $integrations = require $root . '/config/integrations.php';
+      $google = IntegrationConfiguration::googleFromEnvironment();
       $settings = require $root . '/config/security.php';
       $settings['baseUrl'] = AppConfig::get('APP_BASE_URL');
       $settings['previousAppKey'] = AppConfig::get('APP_KEY_PREVIOUS');
-      if (!$settings['backendEnabled'] || !$integrations['google']['enabled'] || strlen($settings['sessionSecret']) < 32)
+      if (!$settings['backendEnabled'] || !$google['enabled'] || strlen($settings['sessionSecret']) < 32)
       {
         throw new HttpException(503, 'GOOGLE_UNAVAILABLE', 'Masuk dengan Google belum tersedia. Gunakan email dan kata sandi.');
       }
       return new self(DatabaseConnection::get(), $settings,
-        new GoogleOidcClient($integrations['google'], $root . '/storage/cache/google-signing-keys.json'),
+        new GoogleOidcClient($google, $root . '/storage/cache/google-signing-keys.json'),
         new TurnstileVerifier($settings['captchaSecretKey'], parse_url($settings['baseUrl'], PHP_URL_HOST)),
         SmtpConfiguration::transport());
     }
@@ -111,8 +112,9 @@ final class GoogleOidcController
           return Response::json(['outcome' => 'authenticated', 'isPreview' => false]);
         }
         unset($_SESSION['googleLinkChallenge']);
-        return Response::json(['authorizationUrl' => $this->provider->begin($_SESSION,
-          AuthInput::text($input, 'returnTo', 2048)), 'isPreview' => false]);
+        $authorizationUrl = $this->provider->begin($_SESSION, AuthInput::text($input, 'returnTo', 2048));
+        $_SESSION['googleAuthorization']['remember'] = ($input['remember'] ?? false) === true;
+        return Response::json(['authorizationUrl' => $authorizationUrl, 'isPreview' => false]);
       }
       if ($action === 'cancel')
       {
@@ -125,7 +127,7 @@ final class GoogleOidcController
         $this->rate('RL-03', 'ip:' . ClientIpResolver::resolve(), 5, 3600);
         ($this->captcha)(AuthInput::text($input, 'captchaToken', 2048, false), 'register');
         $account = $this->identities->create($identity, $input, $request);
-        $session->authenticate($account);
+        $session->authenticate($account, false, ($identity['remember'] ?? false) === true);
         return Response::json(['outcome' => 'authenticated', 'returnTo' => $identity['returnTo'], 'isPreview' => false]);
       }
       if ($action === 'request-code')
@@ -158,6 +160,7 @@ final class GoogleOidcController
   {
     try
     {
+      $remember = ($_SESSION['googleAuthorization']['remember'] ?? false) === true;
       $result = $this->provider->finish($_SESSION, $request->query);
       $identity = $result['identity'];
       $resolved = $this->identities->resolve($identity);
@@ -171,7 +174,7 @@ final class GoogleOidcController
         $update->execute([$resolved['account']['id']]);
         (new SecurityEventLogger($this->connection))->record('GOOGLE_SIGNIN_SUCCEEDED', $request,
           (int) $resolved['account']['id'], [], 'INFO');
-        $session->authenticate($resolved['account']);
+        $session->authenticate($resolved['account'], false, $remember);
         return Response::redirect($result['returnTo']);
       }
       if (!session_regenerate_id(true))
@@ -179,7 +182,7 @@ final class GoogleOidcController
         throw new HttpException(503, 'SESSION_UNAVAILABLE', 'Sesi belum dapat diperbarui. Mulai kembali.');
       }
       $_SESSION['googleIdentity'] = [...$identity, 'flowId' => bin2hex(random_bytes(32)),
-        'expiresAt' => time() + 600, 'returnTo' => $result['returnTo']];
+        'expiresAt' => time() + 600, 'returnTo' => $result['returnTo'], 'remember' => $remember];
       unset($_SESSION['googleLinkChallenge']);
       return Response::redirect('/pages/auth/customer-login.html?google=continue');
     }
@@ -239,7 +242,7 @@ final class GoogleOidcController
       throw $error;
     }
     $this->limiter->reset('RL-01', $email, 900);
-    $session->authenticate($result['account']);
+    $session->authenticate($result['account'], false, ($identity['remember'] ?? false) === true);
     (new AuthMailDispatcher($this->outbox, $this->transport, parse_url($this->settings['baseUrl'], PHP_URL_HOST)))
       ->dispatch($result['messageId']);
     return Response::json(['outcome' => 'authenticated', 'returnTo' => $identity['returnTo'], 'isPreview' => false]);

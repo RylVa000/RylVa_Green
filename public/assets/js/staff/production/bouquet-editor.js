@@ -19,6 +19,10 @@ function bRecipeErrors(recipe)
   {
     errors.push("Harga dasar harus rupiah bulat antara 0 dan 100.000.000.");
   }
+  if (bouquetLive && !recipe.productId)
+  {
+    errors.push("Pilih produk Buket Kustom tanpa varian.");
+  }
   const options = recipe.groups.flatMap((group) => group.options);
   const checkIngredients = (ingredients, context) =>
   {
@@ -137,6 +141,7 @@ function bNewRecipe()
 {
   return {
     id: `custom-${++bouquetSequence}`,
+    productId: "",
     name: "",
     productCode: "",
     variant: "Ukuran reguler",
@@ -465,6 +470,17 @@ function renderBouquetEditor(recipe, editing)
     active,
     "Nonaktif menghentikan pilihan baru; snapshot pekerjaan lama tetap utuh."
   ));
+  if (bouquetLive)
+  {
+    const product = bSelect("bouquet-product", [["", "Pilih produk buket"], ...bouquetProducts.map((item) => [item.id, `${item.sku} · ${item.name}`])], bouquetDraft.productId || "");
+    product.disabled = Boolean(recipe);
+    product.addEventListener("change", () =>
+    {
+      bouquetDraft.productId = product.value;
+      bDraftChanged();
+    });
+    fields.prepend(bField("Produk Buket Kustom (wajib)", product, "Buat produk tanpa varian di Produk & Varian, lalu kaitkan resep. Aktifkan produk setelah resep siap."));
+  }
   information.append(fields);
   const base = bPanel("Bahan dasar per buket", "Bahan yang selalu digunakan, apa pun pilihan pelanggan.");
   base.id = "bouquet-base";
@@ -514,8 +530,24 @@ function renderBouquetEditor(recipe, editing)
         summary.focus();
         return;
       }
-      const success = await bCommit(form, () =>
+      const success = await bCommit(form, async () =>
       {
+        if (bouquetLive)
+        {
+          const payload = structuredClone(bouquetDraft);
+          if (!recipe)
+          {
+            delete payload.id;
+          }
+          const result = await bouquetClient.request("/api/staff/bouquets/save", payload);
+          await bReadLive();
+          bouquetDirty = false;
+          bouquetDraft = null;
+          bouquetState.recipe = result.id;
+          bouquetState.mode = "view";
+          history.replaceState({}, "", bUrl());
+          return;
+        }
         const saved = structuredClone(bouquetDraft);
         saved.name = saved.name.trim();
         saved.productCode = saved.productCode.trim();
@@ -546,7 +578,7 @@ function renderBouquetEditor(recipe, editing)
       if (success)
       {
         renderBouquetPage();
-        bFeedback("Konfigurasi tersimpan di pratinjau. Snapshot pekerjaan lama tetap utuh.");
+        bFeedback(bouquetLive ? "Konfigurasi berhasil disimpan. Snapshot pekerjaan lama tetap utuh." : "Konfigurasi tersimpan di pratinjau. Snapshot pekerjaan lama tetap utuh.");
       }
     });
   }
@@ -602,7 +634,7 @@ function handleBouquetEditorAction(action, dataset)
   const group = bouquetDraft.groups.find((entry) => entry.id === dataset.id);
   if (action === "add-group")
   {
-    bouquetDraft.groups.push({ id: `group-${++bouquetSequence}`, name: "", minimum: 1, maximum: 1, options: [] });
+    bouquetDraft.groups.push({ id: bouquetLive ? crypto.randomUUID() : `group-${++bouquetSequence}`, name: "", minimum: 1, maximum: 1, options: [] });
   }
   else if (action === "remove-group" && group)
   {
@@ -615,7 +647,7 @@ function handleBouquetEditorAction(action, dataset)
   else if (action === "add-option" && group)
   {
     group.options.push({
-      id: `option-${++bouquetSequence}`,
+      id: bouquetLive ? crypto.randomUUID() : `option-${++bouquetSequence}`,
       name: "",
       price: 0,
       active: true,
@@ -665,4 +697,11 @@ function handleBouquetEditorAction(action, dataset)
   }
 }
 
-renderBouquetPage();
+if (bouquetLive)
+{
+  bLoadLive();
+}
+else
+{
+  renderBouquetPage();
+}

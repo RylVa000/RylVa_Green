@@ -5,6 +5,8 @@ namespace RylvaGreen\Http\Controllers\PublicStore;
 
 use PDO;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
+use RylvaGreen\Domain\Orders\OrderFulfillment;
+use RylvaGreen\Http\Controllers\Customer\CheckoutController;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
 use RylvaGreen\Http\Response;
@@ -12,6 +14,7 @@ use RylvaGreen\Infrastructure\Database\DatabaseConnection;
 use RylvaGreen\Infrastructure\Security\ClientIpResolver;
 use RylvaGreen\Infrastructure\Security\MySqlRateLimiter;
 use RylvaGreen\Infrastructure\Security\SessionService;
+use RylvaGreen\Shipping\BiteshipTrackingService;
 use RylvaGreen\Shipping\ShipmentTrackingService;
 use RylvaGreen\Shipping\ShippingRateService;
 
@@ -37,11 +40,10 @@ final class ShippingController
       {
         throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Gunakan GET untuk permintaan ini.', [], ['Allow' => 'GET']);
       }
-      if (!in_array($action, ['rates', 'track'], true))
+      if (!in_array($action, ['rates', 'track', 'track-biteship'], true))
       {
-        throw new HttpException(422, 'VALIDATION_FAILED', 'Pilih tindakan rates atau track.');
+        throw new HttpException(422, 'VALIDATION_FAILED', 'Tindakan layanan kurir tidak dikenali.');
       }
-      $courier = TaxonomyInput::text($request->query, 'courier', 1, $action === 'track' ? 50 : 20);
       if (!$this->config[$action === 'rates' ? 'ratesEnabled' : 'trackingEnabled'])
       {
         throw new HttpException(503, 'SHIPPING_UNAVAILABLE', 'Layanan kurir ini belum diaktifkan.');
@@ -55,6 +57,7 @@ final class ShippingController
       }
       if ($action === 'rates')
       {
+        $courier = TaxonomyInput::text($request->query, 'courier', 1, 20);
         $weight = TaxonomyInput::id($request->query['weight_gram'] ?? null);
         $postalCode = TaxonomyInput::text($request->query, 'postal_code', 5, 5);
         $destinationId = isset($request->query['destination_id']) ? TaxonomyInput::id($request->query['destination_id']) : null;
@@ -76,8 +79,25 @@ final class ShippingController
         {
           $session->close();
         }
-        $waybill = TaxonomyInput::text($request->query, 'waybill', 3, 100);
-        $data = (new ShipmentTrackingService($this->connection, $this->config, $owner))->trackWaybill($waybill, $courier);
+        $waybill = null;
+        if ($action === 'track-biteship')
+        {
+          require_once dirname(__DIR__, 4) . '/services/BiteshipTrackingService.php';
+          $orderId = TaxonomyInput::id($request->query['order_id'] ?? null);
+          $data = (new BiteshipTrackingService($this->connection, $owner))->trackOrder($orderId);
+        }
+        else
+        {
+          $courier = TaxonomyInput::text($request->query, 'courier', 1, 50);
+          $waybill = TaxonomyInput::text($request->query, 'waybill', 3, 100);
+          $orderId = isset($request->query['order_id']) ? TaxonomyInput::id($request->query['order_id']) : null;
+          $data = (new ShipmentTrackingService($this->connection, $this->config, $owner))->trackWaybill($waybill, $courier, $orderId);
+        }
+        if ($orderId !== null && strcasecmp((string) ($data['carrierStatus'] ?? ''), 'DELIVERED') === 0
+          && CheckoutController::available())
+        {
+          $data['deliveryState'] = (new OrderFulfillment($this->connection))->syncTrackingDelivery($owner, $orderId, $waybill);
+        }
       }
       $source = $data['source'];
       $message = $data['message'] ?? ($source === 'cache_expired' ? 'Tarif terakhir ditampilkan karena kuota habis.' : 'Data kurir tersedia.');

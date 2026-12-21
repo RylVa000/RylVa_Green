@@ -70,6 +70,17 @@ foreach (explode(';', $migration) as $sql)
 }
 $assertRuntimeColumns(4);
 $connection->exec(file_get_contents($root . '/database/migrations/0003_customer_deletion_request.sql'));
+foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(file_get_contents($root . '/database/migrations/0007_material_inventory.sql')) as $statement)
+{
+  $connection->exec($statement);
+}
+foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(file_get_contents($root . '/database/migrations/0008_bouquet_production.sql')) as $statement)
+{
+  $connection->exec($statement);
+}
+$connection->exec(file_get_contents($root . '/database/migrations/0010_customer_remember_device.sql'));
+$connection->exec(file_get_contents($root . '/database/migrations/0011_biteship_instant_rates.sql'));
+$connection->exec(file_get_contents($root . '/database/migrations/0012_delivery_slot_daily_capacity.sql'));
 if (!in_array('--legacy-audit', $argv, true))
 {
   foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(

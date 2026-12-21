@@ -226,6 +226,11 @@ async function verify()
     await page.waitForSelector("#product-editor-form");
     check(await page.$$eval(".product-editor-nav a", (links) => links.map((link) => link.textContent).join("|"))
       === "Informasi|Kategori & atribut|Varian & harga|Foto|Penanganan", "The live editor follows the approved product editor tab order");
+    await page.select("#product-type", "fertilizer");
+    check(await page.$eval('#edit-variants select[id$="-unit"]', (unit) =>
+      unit.value === "pcs" && [...unit.options].some((option) => option.value === "liter")),
+    "A fertilizer variant defaults to PCS while keeping its other applicable units");
+    await page.select("#product-type", "plant");
     await fill({ name: "Produk Browser", skuName: "Browser", skuSuffix: "RG", description: "Produk yang disimpan melalui PHP.",
       status: "active", price: 10000, weight: 100, length: 10, width: 10, height: 10 });
     await page.$eval("#product-category-" + seed.input.primaryCategory, (control) => control.click());
@@ -506,6 +511,67 @@ async function verify()
     await waitList();
     check((await api(page, "/api/staff/products?id=" + id)).status === 404,
       "SuperAdmin deletion removes an unused product through the real endpoint");
+    const stockCreated = await api(page, "/api/staff/products/save", { ...seed.input, name: "Produk Mutasi Browser", sku: "STOCK-BROWSER",
+      slug: "produk-mutasi-browser", reason: "Pengujian mutasi melalui antarmuka" });
+    check(stockCreated.status === 200, "A separate fixture product is available for the live stock workflow");
+    const stockId = stockCreated.data.id;
+    await page.goto(route("/pages/staff/products.html?workspace=movements"));
+    await page.waitForSelector('#movement-list .product-note', { visible: true });
+    await page.click('[data-product-live="new-movement"]');
+    await page.waitForSelector('[data-product-live="select-stock-product"]', { visible: true });
+    await page.click('[data-product-live="select-stock-product"]');
+    await page.waitForSelector('#product-stock-form', { visible: true });
+    async function fillStock(target, values)
+    {
+      await target.evaluate((values) =>
+      {
+        for (const [key, value] of Object.entries(values))
+        {
+          const field = document.getElementById("product-task-" + key);
+          field.value = String(value);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          if (field.tagName === "SELECT")
+          {
+            field.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      }, values);
+      await target.click('#save-movement:not(:disabled)');
+      await target.waitForSelector('#product-confirm[open]');
+      await target.click('#product-confirm-submit');
+      await waitDetail(target);
+    }
+    await fillStock(page, { quantity: 5, reference: "BROWSER-01", reason: "Penerimaan stok browser" });
+    check((await api(page, "/api/staff/products?id=" + stockId)).data.item.stock.balance === 5, "Global stock picker and actual receipt preserve the approved form and write stock");
+    await page.goto(route("/pages/staff/products.html?workspace=movements"));
+    await page.waitForSelector('#movement-list .product-movement');
+    check(await page.$eval('#movement-list', (element) => element.textContent.includes("STOCK-BROWSER") && element.textContent.includes("Barang masuk")),
+      "The movement workspace renders real receipt history");
+    const adminContext = await browser.createBrowserContext();
+    const adminPage = await adminContext.newPage();
+    await prepare(adminPage);
+    await adminPage.goto(route("/pages/auth/staff-login.html"));
+    await adminPage.waitForFunction(() => Boolean(window.RylvaBackend));
+    await api(adminPage, "/staff/auth/login", { email: "admin@auth.example.test", password: fixture.password, captchaToken: "local-fixture-staff-login" });
+    check((await api(adminPage, "/staff/auth/mfa", { code: control("totp"), method: "totp", captchaToken: "local-fixture-staff-mfa" })).data?.outcome === "authenticated", "Admin signs in separately to propose a stock adjustment");
+    await adminPage.goto(route("/pages/staff/products.html?product=" + stockId));
+    await waitDetail(adminPage);
+    await adminPage.click('[data-detail-tab="stock"]');
+    await adminPage.click('.product-panel:not([hidden]) [data-product-live="stock-receipt"]');
+    await adminPage.waitForSelector('#product-task-type', { visible: true });
+    await fillStock(adminPage, { type: "adjustment", quantity: 25, reference: "OPNAME-BROWSER", reason: "Penyesuaian fisik uji browser" });
+    check((await api(page, "/api/staff/products?id=" + stockId)).data.item.stock.balance === 5, "Admin adjustment above P-23 is pending and does not change inventory");
+    await page.goto(route("/pages/staff/products.html?workspace=approvals"));
+    await page.waitForSelector('[data-product-live="review-stock"]', { visible: true });
+    await page.click('[data-product-live="review-stock"]');
+    await page.waitForSelector('#product-confirm[open] #stock-review-password');
+    await page.type('#stock-review-reason', "Sudah diperiksa oleh SuperAdmin fixture");
+    await page.type('#stock-review-password', fixture.password);
+    await page.click('#product-confirm-submit');
+    await page.waitForFunction(() => !document.getElementById("product-confirm").open && document.querySelector('#approval-list .product-request')?.textContent.includes("Disetujui"));
+    check((await api(page, "/api/staff/products?id=" + stockId)).data.item.stock.balance === 30,
+      "SuperAdmin approves through the live dialog and the ledger applies the adjustment exactly once");
+    await adminContext.close();
     await page.goto(route("/pages/staff/categories-attributes.html"));
     await page.waitForSelector('[data-tax-live="reset"]');
     await page.waitForFunction(() => document.querySelector(".taxonomy-live-content")?.getAttribute("aria-busy") !== "true");

@@ -179,11 +179,11 @@
       "key": "shipping.min_lead_time",
       "group": "shipping",
       "name": "Waktu persiapan pengiriman",
-      "description": "Produk Mudah Layu membutuhkan waktu sebelum awal slot. Produk Tahan Lama paling cepat dikirim H+1.",
+      "description": "Waktu persiapan sejak pemesanan: produk segar 2 jam, buket standar 3 jam, dan buket kustom mengikuti nilai di bawah. Penjemputan dapat dilakukan dalam rentang slot yang tersedia. Produk Tahan Lama paling cepat dikirim H+1.",
       "fields": [
         {
           "key": "perishableHours",
-          "label": "Mudah Layu, sebelum awal slot",
+          "label": "Buket kustom, sejak pemesanan",
           "value": 4,
           "unit": "jam",
           "type": "number",
@@ -205,7 +205,7 @@
       "sensitive": false,
       "review": true,
       "readonly": false,
-      "effect": "Menentukan pilihan tanggal dan slot pada checkout baru. Perlu diselaraskan dengan lead time pada tabel slot; pesanan terjadwal tidak dipindahkan otomatis.",
+      "effect": "Menentukan waktu persiapan buket kustom dan tanggal produk Tahan Lama pada checkout baru. Pesanan terjadwal tidak dipindahkan otomatis.",
       "lockedReason": ""
     },
     {

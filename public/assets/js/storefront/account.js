@@ -27,6 +27,10 @@
   const validation = window.RylvaAccountValidation;
   const parameters = new URLSearchParams(location.search);
   const panels = { profile: "Profil", addresses: "Daftar Alamat", security: "Keamanan", privacy: "Privasi & Akun" };
+  if (backendEnabled)
+  {
+    panels.notifications = "Notifikasi";
+  }
   const messages =
   {
     loadError: "Informasi akun belum dapat dimuat. Coba lagi untuk membaca data terbaru.",
@@ -447,7 +451,8 @@
     document.getElementById("account-back").href = returnUrl();
     document.getElementById("account-back").textContent = returnUrl().includes("/payment.html")
       ? "Kembali ke Pembayaran" : (returnUrl().includes("/order-detail.html") ? "Kembali ke Detail Pesanan" : "Pesanan Saya");
-    const panelContent = { profile: profilePanel, addresses: addressesPanel, security: securityPanel, privacy: privacyPanel }[panel]();
+    const panelContent = panel === "notifications" ? '<div id="customer-notification-center"></div>'
+      : { profile: profilePanel, addresses: addressesPanel, security: securityPanel, privacy: privacyPanel }[panel]();
     root.innerHTML = `<div class="account-layout">
       <aside class="account-sidebar" aria-label="Ringkasan akun">
         <div class="account-person">
@@ -473,6 +478,11 @@
         </div>
       </section>
     </div>`;
+    if (panel === "notifications")
+    {
+      const notificationRoot = document.getElementById("customer-notification-center");
+      window.RylvaNotificationCenter?.mount(notificationRoot);
+    }
     if (focusToken)
     {
       const target = Array.from(root.querySelectorAll("[data-account-action]")).find((element) =>

@@ -29,7 +29,18 @@ final class AuthMailOutbox
       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)");
     $statement->execute([$notification, $account['id'], $account['email'], $subject,
       json_encode($payload, JSON_THROW_ON_ERROR), $idempotencyKey]);
-    return (int) $this->connection->lastInsertId();
+    $messageId = (int) $this->connection->lastInsertId();
+    if ($notification === 'N_17')
+    {
+      // Record only the generic security event; OTPs, recovery codes and links stay private.
+      $this->connection->prepare("INSERT INTO notifikasi
+        (akun_pengguna_id, antrean_keluar_id, kode_notifikasi, kanal_notifikasi, judul_notifikasi, isi_ringkasan, status_kirim)
+        SELECT ?, ?, 'N_17', 'EMAIL', 'Pemberitahuan keamanan akun',
+          'Ada pemberitahuan keamanan akun. Periksa email dan pengaturan keamanan Anda.', 'DIANTREKAN'
+        WHERE NOT EXISTS (SELECT 1 FROM notifikasi WHERE antrean_keluar_id = ?)")
+        ->execute([$account['id'], $messageId, $messageId]);
+    }
+    return $messageId;
   }
 
   public function deliverNext(MailTransportInterface $transport, string $hostname, ?int $messageId = null): bool

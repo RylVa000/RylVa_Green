@@ -255,7 +255,14 @@
       before = googleButton();
       fields = field("email", "Alamat Email", { type: "email", autocomplete: "username", maximum: 254 })
         + field("password", "Kata Sandi", { type: "password", autocomplete: "current-password", maximum: 128 });
-      after = `<a class="auth-forgot-link" href="${route("forgot")}">Lupa kata sandi?</a>`;
+      after = configuration?.isPreview === false ? `
+        <div class="auth-login-options">
+          <label class="auth-remember-option" for="auth-remember">
+            <input id="auth-remember" name="remember" type="checkbox">
+            <span>Ingat saya (14 hari)</span>
+          </label>
+          <a class="auth-forgot-link" href="${route("forgot")}">Lupa kata sandi?</a>
+        </div>` : `<a class="auth-forgot-link" href="${route("forgot")}">Lupa kata sandi?</a>`;
     }
     else if (view === "register")
     {
@@ -967,6 +974,10 @@
     values.email = values.email?.trim();
     values.name = values.name?.trim();
     values.consent = values.consent === "on";
+    if (view === "login")
+    {
+      values.remember = values.remember === "on";
+    }
     if (!showErrors(validate(values)))
     {
       retainedEmail = values.email || retainedEmail;
@@ -1028,7 +1039,7 @@
         navigate(destination.pathname + destination.search);
         return;
       }
-      submit(action);
+      submit(action, action === "google" ? { remember: !!document.getElementById("auth-remember")?.checked } : {});
     }
     else if (action === "verify-retry")
     {

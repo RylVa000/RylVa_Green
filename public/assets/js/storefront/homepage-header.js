@@ -229,9 +229,11 @@ window.RylvaHomepageHeader = (() =>
           </div>
           <div class="home-mini-cart-copy">
             <button class="home-panel-product-link" type="button"
-              data-header-detail="${escapeHtml(snapshot.live ? item.slug : item.productId.replace(/^example-/, ""))}"
-              data-header-variant="${snapshot.live ? escapeHtml(item.variantId) : ""}"
-              ${snapshot.live && !item.slug ? "disabled" : ""}>
+              ${item.configurationDraft
+                ? `data-header-bouquet-edit="${escapeHtml(item.lineId)}"`
+                : `data-header-detail="${escapeHtml(snapshot.live ? item.slug : item.productId.replace(/^example-/, ""))}"
+                  data-header-variant="${snapshot.live ? escapeHtml(item.variantId) : ""}"
+                  ${snapshot.live && !item.slug ? "disabled" : ""}`}>
               ${escapeHtml(item.name)}
             </button>
             <p class="home-panel-muted">${escapeHtml(item.variant || "Standar")}</p>
@@ -305,6 +307,7 @@ window.RylvaHomepageHeader = (() =>
         <nav class="home-account-shortcuts" aria-label="Pintasan akun pelanggan">
           <a href="/pages/customer/account.html?section=profile">Profil Saya</a>
           <a href="/pages/customer/my-orders.html">Daftar Pesanan</a>
+          ${window.RylvaBackend ? '<a data-customer-notification-link href="/pages/customer/account.html?section=notifications">Pusat Notifikasi</a>' : ''}
           <a href="/pages/customer/account.html?section=addresses">Daftar Alamat</a>
           <button type="button" data-header-saved>Wishlist</button>
           <a href="/pages/customer/account.html?section=security">Keamanan Akun</a>
@@ -332,6 +335,14 @@ window.RylvaHomepageHeader = (() =>
         if (active === "account" && account?.id)
         {
           renderAccount(false);
+          window.RylvaBackend.request("/api/customer/notifications?summary=1").then(({ counts }) =>
+          {
+            const link = body.querySelector("[data-customer-notification-link]");
+            if (active === "account" && link && counts.unread > 0)
+            {
+              link.textContent = `Pusat Notifikasi (${counts.unread})`;
+            }
+          }).catch(() => {});
         }
         else if (active === "account")
         {
@@ -518,6 +529,16 @@ window.RylvaHomepageHeader = (() =>
       else if (control.hasAttribute("data-header-confirm"))
       {
         confirmRemoval();
+      }
+      else if (control.hasAttribute("data-header-bouquet-edit"))
+      {
+        const item = snapshot?.items.find((entry) => entry.lineId === control.dataset.headerBouquetEdit && entry.configurationDraft);
+        if (item)
+        {
+          const target = "/pages/customer/bouquet-customizer.html?edit=" + encodeURIComponent(item.lineId);
+          close();
+          location.assign(window.RylvaQueryRouting?.physicalUrl(target) || target);
+        }
       }
       else if (control.hasAttribute("data-header-detail"))
       {

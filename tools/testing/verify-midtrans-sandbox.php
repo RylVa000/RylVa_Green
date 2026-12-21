@@ -119,6 +119,14 @@ foreach ($paymentTypes as $method => [$channel, $type])
   $provider = $previous;
 }
 $check(($payload['credit_card']['secure'] ?? false) === true, 'Card checkout requires 3-D Secure');
+foreach (['VIRTUAL_ACCOUNT' => 'bni_va', 'E_WALLET' => 'dana'] as $method => $channel)
+{
+  $specific = [...$request, 'idempotencyKey' => 'sandbox-specific-' . $channel, 'method' => $method, 'provider' => $channel];
+  $adapter->createPayment($specific);
+  $check(end($calls)['body']['enabled_payments'] === [$channel], 'Snap uses only the selected channel.');
+  $rejects(static fn () => $adapter->createPayment([...$specific, 'provider' => 'credit_card']),
+    'INVALID_REQUEST', 'A provider cannot bypass its payment category.');
+}
 $check(VendorPaymentGatewayAdapter::matchesPaymentMethod('E_WALLET', 'QRIS')
   && !VendorPaymentGatewayAdapter::matchesPaymentMethod('QRIS', 'E_WALLET')
   && !VendorPaymentGatewayAdapter::matchesPaymentMethod('VIRTUAL_ACCOUNT', 'QRIS'),

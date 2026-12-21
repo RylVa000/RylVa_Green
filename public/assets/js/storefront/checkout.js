@@ -3,6 +3,10 @@
 (() =>
 {
   const repository = window.RylvaCheckoutAdapter || window.RylvaCheckoutPreviewRepository;
+  if (repository.live)
+  {
+    document.getElementById("storefront-preview-note")?.setAttribute("hidden", "");
+  }
   const root = document.getElementById("checkout-root");
   const notice = document.getElementById("checkout-notice");
   const announcement = document.getElementById("checkout-announcement");
@@ -37,6 +41,7 @@
   let checkingPayment = false;
   let paymentRefreshQueued = false;
   let lastGatewayCheckAt = 0;
+  let calendarMonth = "";
 
   function escapeHtml(value)
   {
@@ -80,6 +85,7 @@
   function showDialog(title, html)
   {
     dialog.classList.toggle("checkout-payment-dialog", dialogKind === "methods");
+    dialog.classList.toggle("checkout-date-dialog", dialogKind === "date-picker");
     dialogTitle.textContent = title;
     dialogContent.innerHTML = html;
     if (!dialog.open)
@@ -97,6 +103,7 @@
     addressDialog?.reset();
     dialog.close();
     dialog.classList.remove("checkout-payment-dialog");
+    dialog.classList.remove("checkout-date-dialog");
     document.body.classList.remove("checkout-modal-open");
     dialogContent.replaceChildren();
     dialogKind = null;
@@ -155,7 +162,7 @@
 
   function paymentLogo(provider)
   {
-    return provider.image ? `<img class="checkout-payment-logo ${provider.inverseLogo ? "is-inverse" : ""}"
+    return provider.image ? `<img class="checkout-payment-logo ${provider.inverseLogo ? "is-inverse" : ""} ${provider.image === "cod.png" ? "is-cod" : ""}"
       src="../../assets/images/checkout/${escapeHtml(provider.image)}" alt="" width="64" height="24">`
       : '<span aria-hidden="true"></span>';
   }
@@ -283,22 +290,152 @@
     });
   }
 
-  function scheduleProblem()
+  function preparationHours()
   {
-    if (perishable() && (!context.date || !context.slot))
-    {
-      return "Pilih tanggal dan slot pengiriman untuk produk Mudah Layu.";
-    }
-    if (!context.date)
+    const values = context.items.filter((item) => item.handling === "perishable")
+      .map((item) => Number(context.schedule?.leadByProduct?.[item.productId] ?? context.schedule?.lead?.perishableHours ?? 4));
+    return values.length ? Math.max(...values) : 0;
+  }
+
+  function slotProblem(slot, date = context.date)
+  {
+    if (!repository.live || !date || !slot)
     {
       return "";
     }
-    const today = source.dateInWib();
-    const minimum = perishable() ? today : source.dateInWib(Date.now() + (context.schedule?.lead.durableDays ?? 1) * 86400000);
+    const detail = context.schedule?.slotDetails?.[slot];
+    if (context.schedule?.closedDates?.includes(date))
+    {
+      return "Toko tutup pada tanggal ini.";
+    }
+    if (context.schedule?.slotDetails && !detail)
+    {
+      return "Slot tidak tersedia.";
+    }
+    if ((context.schedule?.capacityByDate?.[date]?.[slot] ?? detail?.capacity) === 0)
+    {
+      return "Slot ditutup.";
+    }
+    if (context.schedule?.availability?.[date]?.[slot] === 0)
+    {
+      return "Slot penuh.";
+    }
+    const end = detail?.end || { PAGI: "12:00", SIANG: "16:00", SORE: "20:00" }[slot];
+    const ready = Math.ceil((Date.now() + preparationHours() * 3600000) / 900000) * 900000;
+    if (end && Date.parse(`${date}T${end}:00+07:00`) <= ready)
+    {
+      return "Batas waktu pemesanan slot telah lewat.";
+    }
+    return "";
+  }
+
+  function scheduleBounds()
+  {
+    const minimum = source.dateInWib(perishable() ? Date.now() : Date.now() + (context.schedule?.lead.durableDays ?? 1) * 86400000);
     const maximum = source.dateInWib(Date.now() + (context.schedule?.days ?? 30) * 86400000);
+    return { minimum, maximum };
+  }
+
+  function dateProblem(date, bounds = scheduleBounds())
+  {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < bounds.minimum || date > bounds.maximum)
+    {
+      return "Di luar jadwal pemesanan";
+    }
+    if (context.schedule?.closedDates?.includes(date))
+    {
+      return "Toko tutup";
+    }
+    if (perishable() && Object.keys(context.schedule?.slots ?? {}).every((slot) => slotProblem(slot, date)))
+    {
+      return "Slot tidak tersedia";
+    }
+    return "";
+  }
+
+  function nearestDate()
+  {
+    const bounds = scheduleBounds();
+    return Object.keys(context.schedule?.availability ?? {}).sort().find((date) => !dateProblem(date, bounds));
+  }
+
+  function openDatePicker(month = context.date.slice(0, 7) || nearestDate()?.slice(0, 7) || scheduleBounds().minimum.slice(0, 7))
+  {
+    const bounds = scheduleBounds();
+    if (month < bounds.minimum.slice(0, 7) || month > bounds.maximum.slice(0, 7))
+    {
+      month = bounds.minimum.slice(0, 7);
+    }
+    calendarMonth = month;
+    const first = new Date(month + "-01T00:00:00Z");
+    const year = first.getUTCFullYear();
+    const monthIndex = first.getUTCMonth();
+    const previous = new Date(Date.UTC(year, monthIndex - 1, 1)).toISOString().slice(0, 7);
+    const next = new Date(Date.UTC(year, monthIndex + 1, 1)).toISOString().slice(0, 7);
+    const offset = (first.getUTCDay() + 6) % 7;
+    const days = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const title = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(first);
+    const cells = Array.from({ length: offset }, () => '<span aria-hidden="true"></span>');
+    for (let day = 1; day <= days; day++)
+    {
+      const date = month + "-" + String(day).padStart(2, "0");
+      const reason = dateProblem(date, bounds);
+      const selected = context.date === date;
+      const label = date.split("-").reverse().join("/") + (reason ? " · " + reason : "");
+      cells.push(`<button type="button" class="checkout-calendar-day" data-checkout-action="select-date"
+        data-date="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${selected}" title="${escapeHtml(reason)}"
+        ${reason ? "disabled" : ""}>${day}</button>`);
+    }
+    dialogKind = "date-picker";
+    showDialog("Tanggal pengiriman", `
+      <div class="checkout-calendar-navigation">
+        ${button("calendar-previous", "‹", true, `aria-label="Bulan sebelumnya" ${previous < bounds.minimum.slice(0, 7) ? "disabled" : ""}`)}
+        <strong aria-live="polite">${escapeHtml(title)}</strong>
+        ${button("calendar-next", "›", true, `aria-label="Bulan berikutnya" ${next > bounds.maximum.slice(0, 7) ? "disabled" : ""}`)}
+      </div>
+      <div class="checkout-calendar-grid">
+        ${["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => `<span class="checkout-calendar-weekday">${day}</span>`).join("")}
+        ${cells.join("")}
+      </div>
+      <p class="checkout-helper">Tanggal abu-abu tidak tersedia atau toko tutup.</p>
+      ${perishable() ? "" : `<div class="checkout-dialog-actions">${button("clear-date", "Tanpa jadwal khusus")}</div>`}`);
+  }
+
+  function selectDeliveryDate(date)
+  {
+    context.date = date;
+    context.slot = "";
+    context.serviceId = "";
+    context.services = [];
+    quote = null;
+    closeDialog();
+    render();
+    changed();
+    root.querySelector("#checkout-date")?.focus({ preventScroll: true });
+  }
+
+  function scheduleProblem()
+  {
+    if (!context.date)
+    {
+      return perishable() ? "Pilih tanggal dan slot pengiriman untuk produk Mudah Layu." : "";
+    }
+    const { minimum, maximum } = scheduleBounds();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(context.date) || context.date < minimum || context.date > maximum)
     {
       return `Pilih tanggal yang memenuhi jadwal, paling jauh ${context.schedule?.days ?? 30} hari ke depan.`;
+    }
+    if (repository.live && context.schedule?.closedDates?.includes(context.date))
+    {
+      return "Toko tutup pada tanggal ini. Pilih tanggal pengiriman lain.";
+    }
+    if (perishable() && !context.slot)
+    {
+      return "Pilih slot pengiriman untuk produk Mudah Layu.";
+    }
+    if (perishable() && slotProblem(context.slot))
+    {
+      return slotProblem(context.slot) + " Pilih slot atau tanggal lain.";
     }
     if (["calendarClosed", "noSlots"].includes(repository.scenario) && !context.scheduleRecovered)
     {
@@ -423,33 +560,46 @@
   function renderSchedule()
   {
     const durableDays = context.schedule?.lead.durableDays ?? 1;
-    const perishableHours = context.schedule?.lead.perishableHours ?? 4;
-    const minimum = source.dateInWib(perishable() ? Date.now() : Date.now() + durableDays * 86400000);
-    const maximum = source.dateInWib(Date.now() + (context.schedule?.days ?? 30) * 86400000);
+    const perishableHours = repository.live ? preparationHours() : context.schedule?.lead.perishableHours ?? 4;
+    const { minimum, maximum } = scheduleBounds();
     const slots = context.schedule?.slots ?? { PAGI: "08.00–12.00 WIB", SIANG: "12.00–16.00 WIB", SORE: "16.00–20.00 WIB" };
+    const labels = Object.fromEntries(Object.entries(slots).map(([code, label]) =>
+      [code, context.schedule?.slotDetails?.[code]?.end
+        ? `${context.schedule.slotDetails[code].start}–${context.schedule.slotDetails[code].end} WIB` : label]));
+    const nearest = repository.live && perishable() ? nearestDate() : null;
     const scheduleError = scheduleProblem();
     return `
       <section class="checkout-panel checkout-schedule" data-figma-node="395:158">
         ${panelHeading("Jadwal Pengiriman", "calendar")}
-        <p class="checkout-helper">${perishable() ? `Produk Mudah Layu memerlukan tanggal dan slot, minimal ${perishableHours} jam sebelum slot dimulai.`
+        <p class="checkout-helper">${perishable() ? `Produk Mudah Layu memerlukan waktu persiapan ${perishableHours} jam. Penjemputan dapat dilakukan dalam slot yang masih tersedia.`
           : `Tanggal opsional untuk produk Tahan Lama. Pengiriman paling awal H+${durableDays}.`}</p>
         <div class="checkout-form-grid">
           <div class="checkout-field">
             <label for="checkout-date">Tanggal pengiriman${perishable() ? "" : " (opsional)"}</label>
-            <input id="checkout-date" type="date" value="${escapeHtml(context.date)}" min="${minimum}" max="${maximum}"
-              aria-describedby="checkout-schedule-help">
+            ${repository.live ? `<button id="checkout-date" class="checkout-date-trigger" type="button"
+              data-checkout-action="date-picker" aria-haspopup="dialog" aria-describedby="checkout-schedule-help">
+              <span>${escapeHtml(context.date ? context.date.split("-").reverse().join("/") : "Pilih tanggal pengiriman")}</span>
+              ${icon("calendar")}
+            </button>` : `<input id="checkout-date" type="date" value="${escapeHtml(context.date)}" min="${minimum}" max="${maximum}"
+              aria-describedby="checkout-schedule-help">`}
           </div>
           ${perishable() ? `
           <div class="checkout-field">
             <label for="checkout-slot">Slot pengiriman (WIB)</label>
-            <select id="checkout-slot" aria-describedby="checkout-schedule-help">
+            <select id="checkout-slot" aria-describedby="checkout-schedule-help" ${repository.live && !context.date ? "disabled" : ""}>
               <option value="">Pilih slot pengiriman</option>
-              ${Object.entries(slots).map(([value, label]) =>
-                `<option value="${escapeHtml(value)}" ${context.slot === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+              ${Object.entries(labels).map(([value, label]) =>
+              {
+                const problem = slotProblem(value);
+                return `<option value="${escapeHtml(value)}" ${context.slot === value ? "selected" : ""} ${problem ? "disabled" : ""}>${escapeHtml(label + (problem ? " · " + problem : ""))}</option>`;
+              }).join("")}
             </select>
           </div>` : '<p class="checkout-helper checkout-schedule-optional">Slot tidak diperlukan untuk produk ini.</p>'}
         </div>
         <p id="checkout-schedule-help" class="${scheduleError ? "checkout-error" : "checkout-helper"}">${escapeHtml(scheduleError || "Semua waktu menggunakan WIB. Jadwal mengikuti ketersediaan layanan.")}</p>
+        ${nearest ? `<p class="checkout-helper">Tanggal terdekat tersedia: ${nearest.split("-").reverse().join("/")}.</p>` : ""}
+        ${repository.live && quote?.pickupAt && !scheduleError ? `<p class="checkout-helper">Penjemputan paling awal: ${escapeHtml(new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(quote.pickupAt)))} WIB.</p>` : ""}
+        ${context.schedule?.closedDates?.length ? `<p class="checkout-helper">Tanggal toko tutup: ${escapeHtml(context.schedule.closedDates.map((date) => date.split("-").reverse().join("/")).join(", "))}.</p>` : ""}
       </section>`;
   }
 
@@ -573,7 +723,7 @@
             ${courierOptions(visible, "shippingService")}
           </fieldset>` : `<p id="checkout-shipping-message" class="checkout-helper" role="status">${pendingQuote
             ? "Memuat pilihan kurir…" : quote?.need_area_selection ? "Tarif akan dimuat setelah area dipilih."
-              : context.addressId ? "Belum ada layanan tersedia untuk alamat, jadwal, dan isi pesanan ini."
+              : context.addressId ? escapeHtml(quote?.shippingNotice || "Belum ada layanan tersedia untuk alamat, jadwal, dan isi pesanan ini.")
               : "Pilih alamat untuk melihat pilihan kurir."}</p>`}
         </section>`;
     }
@@ -665,7 +815,7 @@
       </dl>
       <p class="checkout-quote-status" role="status">${pendingQuote ? "Menghitung ulang rincian…"
         : quote?.need_area_selection ? "Pilih area tujuan untuk menghitung ongkir."
-          : quote ? (repository.live ? quote.liveRates ? "Tarif pengiriman RajaOngkir." : "Ongkir simulasi untuk pengujian lokal."
+          : quote ? (repository.live ? quote.liveRates ? (perishable() ? "Tarif pengiriman Biteship." : "Tarif pengiriman RajaOngkir.") : "Ongkir simulasi untuk pengujian lokal."
           : "Rincian contoh sudah diperbarui.")
           : "Perbarui rincian sebelum membuat pesanan."}</p>
       ${!quote && !pendingQuote ? button("requote", "Perbarui Rincian") : ""}
@@ -800,6 +950,19 @@
           context.destinationId = null;
           await requestQuote();
           return;
+        }
+        if (repository.live && error.code === "cutoffChanged" && repository.refreshSchedule)
+        {
+          const updated = await repository.refreshSchedule().catch(() => null);
+          if (updated && revision === quoteRevision)
+          {
+            context.schedule = updated;
+            render();
+          }
+          if (revision !== quoteRevision)
+          {
+            return;
+          }
         }
         if (shippingMessage)
         {
@@ -1247,6 +1410,10 @@
         {
           context.date = "";
           context.slot = "";
+          if (repository.refreshSchedule)
+          {
+            context.schedule = await repository.refreshSchedule().catch(() => context.schedule);
+          }
           feedback("Batas waktu jadwal sudah berubah. Pilih tanggal dan slot kembali.", "warning");
         }
         else
@@ -1451,6 +1618,24 @@
     {
       return;
     }
+    else if (name === "date-picker")
+    {
+      openDatePicker();
+    }
+    else if (dialogKind === "date-picker" && ["calendar-previous", "calendar-next"].includes(name))
+    {
+      const month = new Date(calendarMonth + "-01T00:00:00Z");
+      month.setUTCMonth(month.getUTCMonth() + (name === "calendar-next" ? 1 : -1));
+      openDatePicker(month.toISOString().slice(0, 7));
+    }
+    else if (dialogKind === "date-picker" && name === "select-date" && !dateProblem(target.dataset.date))
+    {
+      selectDeliveryDate(target.dataset.date);
+    }
+    else if (dialogKind === "date-picker" && name === "clear-date" && !perishable())
+    {
+      selectDeliveryDate("");
+    }
     else if (name === "address")
     {
       dialogKind = "address";
@@ -1639,6 +1824,7 @@
     if (target.name === "paymentMethod")
     {
       context.method = target.value;
+      context.paymentProviderId = null;
       context.paymentProviderId = selectedProvider(context.methods.find((method) => method.id === target.value))?.id || null;
     }
     else if (target.name === "shippingService" && availableServices().some((service) => service.id === target.value))
@@ -1660,6 +1846,16 @@
         context.scheduleRecovered = true;
       }
       context[key] = target.value;
+      if (repository.live && key === "date")
+      {
+        context.slot = "";
+      }
+      if (repository.live)
+      {
+        context.serviceId = "";
+        context.services = [];
+        quote = null;
+      }
     }
     else if (target.id === "gift-enabled")
     {

@@ -37,9 +37,15 @@ final class OrderReader
     o.total_tagihan_rupiah, o.dibuat_pada, o.waktu_batas_pembayaran, o.waktu_batas_jendela_komplain,
     o.kode_perlu_penanganan, o.batas_waktu_tindakan_awal_ph';
   private const SHIPPING_COLUMNS = 's.status_pengiriman, s.kode_kurir, s.nama_layanan_kurir';
+  private const CLOSED_SCHEDULE = "(o.status_pesanan IN ('MENUNGGU_PEMBAYARAN', 'SIAP_DIPROSES', 'SEDANG_DISIAPKAN', 'PERLU_PENANGANAN')
+    AND COALESCE(s.status_pengiriman, 'BELUM_DISERAHKAN') = 'BELUM_DISERAHKAN'
+    AND EXISTS (SELECT 1 FROM tanggal_tutup t WHERE t.tanggal_libur = o.tanggal_pengiriman))";
+  private const OPEN_COMPLAINT = "EXISTS (SELECT 1 FROM komplain k WHERE k.pesanan_id = o.id AND k.status_komplain <> 'SELESAI')";
+  private const OVERDUE_COMPLAINT = 'EXISTS (SELECT 1 FROM komplain k WHERE k.pesanan_id = o.id AND '
+    . OrderComplaints::DEADLINE_ESCALATED . ')';
 
   public function __construct(private readonly PDO $connection, private readonly bool $workflowAvailable = false,
-    private readonly ?string $paymentMode = null)
+    private readonly ?string $paymentMode = null, private readonly ?string $staffRole = null)
   {
   }
 
@@ -99,10 +105,16 @@ final class OrderReader
       $page = min($cursor, $pages);
       $offset = ($page - 1) * $size;
       $orders = $this->read('SELECT ' . self::LIST_COLUMNS . ', ' . self::SHIPPING_COLUMNS
-        . ' FROM pesanan o' . self::SHIPPING_SELECT . " WHERE $where
+        . ', c.status_komplain AS complaint_status, c.jumlah_pengajuan_banding AS complaint_appeals'
+        . ' FROM pesanan o' . self::SHIPPING_SELECT
+        . ' LEFT JOIN komplain c ON c.id = (SELECT id FROM komplain WHERE pesanan_id = o.id '
+        . OrderComplaints::LATEST_TICKET_ORDER . ") WHERE $where
           ORDER BY o.dibuat_pada $direction, o.id $direction LIMIT $size OFFSET $offset", $values);
       $items = $this->items(array_column($orders, 'id'), true);
-      $records = array_map(fn (array $row): array => $this->summary($row, $items[$row['id']] ?? []), $orders);
+      $records = array_map(fn (array $row): array => [
+        ...$this->summary($row, $items[$row['id']] ?? []),
+        'complaintStatus' => OrderComplaints::statusLabel($row['complaint_status'], (int) $row['complaint_appeals']),
+      ], $orders);
       $now = gmdate(DATE_ATOM);
       return ['records' => $records, 'totalCount' => $total, 'ownOrderCount' => $ownTotal, 'query' => ['q' => $search],
         'serverNow' => $now, 'snapshotAt' => $now, 'pagination' => [
@@ -114,16 +126,32 @@ final class OrderReader
     });
   }
 
-  public function staffPage(array $query): array
+  public function staffPage(array $query, bool $dashboard = false): array
   {
     $conditions = ['1 = 1'];
     $values = [];
+    if ($dashboard)
+    {
+      $conditions[] = "o.status_pesanan IN ('SIAP_DIPROSES', 'SEDANG_DISIAPKAN', 'DIKIRIM', 'PERLU_PENANGANAN')";
+    }
     $search = $this->search($query);
-    if ($search !== '')
+    $ticketSearch = preg_match('/^KP-[A-Z0-9-]*$/iD', $search) === 1;
+    if ($ticketSearch)
+    {
+      $conditions[] = 'o.id IN (SELECT k.pesanan_id FROM komplain k WHERE k.nomor_tiket_komplain LIKE ?)';
+      $values[] = $search . '%';
+    }
+    elseif ($search !== '')
     {
       $like = $this->contains($search);
       $conditions[] = "(o.nomor_pesanan LIKE ? ESCAPE '!' OR a.nama_lengkap LIKE ? ESCAPE '!')";
       array_push($values, $like, $like);
+      if ($dashboard)
+      {
+        $conditions[count($conditions) - 1] = "(o.nomor_pesanan LIKE ? ESCAPE '!' OR a.nama_lengkap LIKE ? ESCAPE '!'
+          OR EXISTS (SELECT 1 FROM item_pesanan i WHERE i.pesanan_id = o.id AND i.nama_produk_snapshot LIKE ? ESCAPE '!'))";
+        $values[] = $like;
+      }
     }
     $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Jakarta'));
     if (in_array($query['day'] ?? '', ['today', 'tomorrow'], true))
@@ -137,7 +165,11 @@ final class OrderReader
     ] as [$key, $column, $options])
     {
       $filter = $query[$key] ?? '';
-      if (is_string($filter) && isset($options[$filter]))
+      if ($key === 'stage' && $filter === 'attention')
+      {
+        $conditions[] = "(o.status_pesanan = 'PERLU_PENANGANAN' OR " . self::OPEN_COMPLAINT . ')';
+      }
+      elseif (is_string($filter) && isset($options[$filter]))
       {
         $conditions[] = "$column = ?";
         $values[] = $options[$filter];
@@ -147,11 +179,11 @@ final class OrderReader
     {
       $conditions[] = "o.status_adalah_cod = 1 AND o.status_pembayaran = 'MENUNGGU'";
     }
-    $tab = $query['tab'] ?? 'ready';
+    $tab = $query['tab'] ?? ($ticketSearch ? 'all' : 'ready');
     $page = $this->number($query['page'] ?? '1');
     $where = implode(' AND ', $conditions);
     $from = ' FROM pesanan o JOIN akun_pengguna a ON a.id = o.akun_pengguna_id' . self::SHIPPING_SELECT;
-    $size = 5;
+    $size = $dashboard ? 8 : 5;
 
     return (new TransactionManager($this->connection))->run(function () use
       ($values, $where, $tab, $from, $page, $size, $today): array
@@ -162,7 +194,13 @@ final class OrderReader
         $counts[array_search($row['status_pesanan'], self::ORDER_STAGES, true)] = (int) $row['total'];
       }
       $counts['all'] = array_sum($counts);
-      if (is_string($tab) && isset(self::ORDER_STAGES[$tab]))
+      $attention = "(o.status_pesanan = 'PERLU_PENANGANAN' OR " . self::OPEN_COMPLAINT . ' OR ' . self::CLOSED_SCHEDULE . ')';
+      $counts['attention'] = (int) $this->read("SELECT COUNT(*) AS total $from WHERE $where AND $attention", $values)[0]['total'];
+      if ($tab === 'attention')
+      {
+        $where .= ' AND ' . $attention;
+      }
+      elseif (is_string($tab) && isset(self::ORDER_STAGES[$tab]))
       {
         $where .= ' AND o.status_pesanan = ?';
         $values[] = self::ORDER_STAGES[$tab];
@@ -175,12 +213,17 @@ final class OrderReader
       $pages = max(1, (int) ceil($total / $size));
       $page = min($page, $pages);
       $offset = ($page - 1) * $size;
+      $prioritizeEscalations = $tab === 'attention' && $this->staffRole === 'SUPERADMIN' ? 'complaint_overdue DESC, ' : '';
       $orders = $this->read('SELECT ' . self::LIST_COLUMNS . ', ' . self::SHIPPING_COLUMNS . ',
-        a.nama_lengkap, o.tanggal_pengiriman, o.slot_pengiriman_kode, sp.nama_tampil_slot, sp.jam_selesai_wib'
-        . " $from WHERE $where ORDER BY o.tanggal_pengiriman IS NULL, o.tanggal_pengiriman,
+        a.nama_lengkap, o.tanggal_pengiriman, o.slot_pengiriman_kode, sp.nama_tampil_slot, sp.jam_selesai_wib, '
+        . self::OPEN_COMPLAINT . ' AS complaint_open, ' . self::OVERDUE_COMPLAINT . ' AS complaint_overdue, '
+        . self::CLOSED_SCHEDULE . ' AS schedule_closed'
+        . " $from WHERE $where ORDER BY {$prioritizeEscalations}o.tanggal_pengiriman IS NULL, o.tanggal_pengiriman,
           sp.jam_selesai_wib IS NULL, sp.jam_selesai_wib, o.dibuat_pada, o.id LIMIT $size OFFSET $offset", $values);
       $items = $this->items(array_column($orders, 'id'));
-      $records = array_map(fn (array $row): array => $this->staffRecord($row, $items[$row['id']] ?? []), $orders);
+      $production = $this->productionForOrders(array_column($orders, 'id'));
+      $records = array_map(fn (array $row): array => $this->staffRecord($row, $items[$row['id']] ?? [],
+        $production[$row['id']] ?? null), $orders);
       $morning = $this->read("SELECT COUNT(*) AS total, MIN(sp.jam_selesai_wib) AS slot_end
         $from WHERE o.tanggal_pengiriman = ? AND o.slot_pengiriman_kode = 'PAGI'
           AND o.status_pesanan IN ('SIAP_DIPROSES', 'SEDANG_DISIAPKAN')
@@ -189,6 +232,12 @@ final class OrderReader
         COUNT(*) OVER () AS total FROM pesanan o WHERE o.status_pesanan = 'PERLU_PENANGANAN'
           AND o.batas_waktu_tindakan_awal_ph < UTC_TIMESTAMP()
         ORDER BY o.batas_waktu_tindakan_awal_ph, o.id LIMIT 1")[0] ?? null;
+      $overdueComplaint = $this->staffRole === 'SUPERADMIN' ? ($this->read(
+        "SELECT o.nomor_pesanan, k.nomor_tiket_komplain, COUNT(*) OVER () AS total
+        FROM komplain k JOIN pesanan o ON o.id = k.pesanan_id
+        WHERE o.status_pesanan = 'TERKIRIM' AND " . OrderComplaints::DEADLINE_ESCALATED
+        . ' ORDER BY k.batas_waktu_respons_awal, k.id LIMIT 1'
+      )[0] ?? null) : null;
       return ['records' => $records, 'counts' => $counts, 'page' => $page, 'pages' => $pages,
         'total' => $total, 'offset' => $offset, 'serverNow' => gmdate(DATE_ATOM),
         'hasOrders' => (bool) $this->read('SELECT id FROM pesanan LIMIT 1'),
@@ -197,6 +246,10 @@ final class OrderReader
         'overdue' => $overdue === null ? null : ['id' => $overdue['nomor_pesanan'], 'count' => (int) $overdue['total'],
           'deadline' => $this->timestamp($overdue['batas_waktu_tindakan_awal_ph']),
           'code' => str_replace('_', '-', $overdue['kode_perlu_penanganan'] ?? '')],
+        'overdueComplaint' => $overdueComplaint === null ? null : [
+          'id' => $overdueComplaint['nomor_pesanan'], 'count' => (int) $overdueComplaint['total'],
+          'code' => $overdueComplaint['nomor_tiket_komplain'],
+        ],
       ];
     });
   }
@@ -219,7 +272,7 @@ final class OrderReader
         o.status_sebelum_penanganan, o.versi_kunci_optimis, o.mengandung_produk_mudah_layu,
         a.nama_lengkap, s.id AS shipping_id,
         s.nomor_resi_atau_referensi, s.tautan_pelacakan_langsung, s.hasil_inspeksi_paket_kembali, s.kunci_foto_serah_utama,
-        sp.nama_tampil_slot, sp.jam_selesai_wib
+        sp.nama_tampil_slot, sp.jam_selesai_wib, ' . self::CLOSED_SCHEDULE . ' AS schedule_closed
         FROM pesanan o JOIN akun_pengguna a ON a.id = o.akun_pengguna_id' . self::SHIPPING_SELECT . " WHERE $criteria",
         $staff ? [$reference] : [$reference, $owner])[0] ?? null;
       if ($row === null)
@@ -244,17 +297,29 @@ final class OrderReader
         [$row['id'], VendorPaymentGatewayAdapter::providerForMode($this->paymentMode)])[0] ?? null;
       $canCancel = !$pendingCancellation && ($row['status_pesanan'] === 'SIAP_DIPROSES'
         || ($midtrans !== null && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'));
+      $complaints = new OrderComplaints($this->connection);
+      $ticket = $complaints->ticket((int) $row['id']);
+      $ticketStatus = $ticket['status_komplain'] ?? null;
+      $complaint = $complaints->display($ticket);
       if ($staff)
       {
+        $canActOnComplaint = $row['status_pesanan'] === 'TERKIRIM'
+          && ($this->staffRole === 'SUPERADMIN' || !OrderComplaints::requiresSuperAdmin($ticket));
         $shipped = $row['status_pesanan'] === 'DIKIRIM' || ($row['status_pesanan'] === 'PERLU_PENANGANAN'
           && $row['status_sebelum_penanganan'] === 'DIKIRIM' && in_array($row['kode_perlu_penanganan'], ['PH_04', 'PH_07'], true));
-        return [...$this->staffRecord($row, $items), 'recipient' => $recipient['name'] ?? '',
+        $production = $this->productionForOrders([$row['id']]);
+        return [...$this->staffRecord($row, $items, $production[$row['id']] ?? null), 'recipient' => $recipient['name'] ?? '',
           'address' => $recipient['address'] ?? '', 'tracking' => $row['nomor_resi_atau_referensi'],
+          'trackingAvailable' => \RylvaGreen\Config\AppConfig::boolean('SHIPPING_TRACKING_ENABLED')
+            && ($row['kode_kurir'] === 'BITESHIP_TEST'
+              || ($row['nomor_resi_atau_referensi'] && TrackingCourier::code($row['kode_kurir'] ?? '') !== null)),
           'greeting' => $row['pesan_kartu_ucapan'], 'history' => $history,
           'version' => (int) $row['versi_kunci_optimis'], 'perishable' => (bool) $row['mengandung_produk_mudah_layu'],
           'workflowAvailable' => $this->workflowAvailable,
           'biteshipBookingAvailable' => $this->workflowAvailable && BiteshipSandboxBooking::available($row),
-          'cancellationRequest' => $cancellation, 'refunds' => $refunds,
+          'cancellationRequest' => $cancellation, 'refunds' => $refunds, 'complaint' => $complaint,
+          'canRefundComplaint' => $midtrans !== null && !$row['status_adalah_cod']
+            && in_array($row['status_pembayaran'], ['BERHASIL', 'DIKEMBALIKAN_SEBAGIAN'], true),
           'returnInspection' => $row['hasil_inspeksi_paket_kembali'] === null ? null : $this->label($row['hasil_inspeksi_paket_kembali']),
           'aftercare' => $this->workflowAvailable ? [
             'cancel' => $canCancel,
@@ -266,6 +331,11 @@ final class OrderReader
             'approve-refund' => in_array('Diajukan', array_column($refunds, 'status'), true),
             'decline-refund' => in_array('Diajukan', array_column($refunds, 'status'), true),
             'check-refund' => $midtrans !== null && array_intersect(['Disetujui', 'Diproses'], array_column($refunds, 'status')) !== [],
+            'complaint-review' => $canActOnComplaint && $ticketStatus === 'DIAJUKAN',
+            'complaint-decision' => $canActOnComplaint
+              && in_array($ticketStatus, ['DIAJUKAN', 'DALAM_TINJAUAN', 'DIESKALASI'], true),
+            'complaint-replacement' => $row['status_pesanan'] === 'TERKIRIM' && $ticketStatus === 'DISETUJUI'
+              && ($ticket['jenis_resolusi'] ?? null) === 'KIRIM_PENGGANTI_TANPA_BIAYA',
           ] : [],
           'previousStatus' => $row['status_sebelum_penanganan'] === null ? null : $this->label($row['status_sebelum_penanganan']),
           'serverNow' => gmdate(DATE_ATOM),
@@ -279,24 +349,30 @@ final class OrderReader
         && (int) $amount >= (int) $row['total_tagihan_rupiah'];
       $unpaidCod = (bool) $row['status_adalah_cod'] && $row['status_pembayaran'] === 'MENUNGGU'
         && in_array($row['status_pesanan'], ['SIAP_DIPROSES', 'SEDANG_DISIAPKAN', 'DIKIRIM', 'TERKIRIM', 'SELESAI'], true);
+      $canComplain = $this->workflowAvailable && $ticket === [] && $complaints->canSubmit($row);
       return [...$this->summary($row, $items), 'subtotalAmount' => (int) $row['subtotal_produk_rupiah'],
         'shippingAmount' => (int) $row['biaya_pengiriman_rupiah'], 'recipient' => $recipient,
         'trackingUrl' => $row['tautan_pelacakan_langsung'], 'trackingNumber' => $row['nomor_resi_atau_referensi'],
+        'trackingProvider' => $row['kode_kurir'] === 'BITESHIP_TEST' ? 'biteship' : 'binderbyte',
         'trackingCourier' => TrackingCourier::code($row['kode_kurir'] ?? ''),
         'liveTracking' => \RylvaGreen\Config\AppConfig::boolean('SHIPPING_TRACKING_ENABLED'),
         'handoffPhotoAvailable' => self::validHandoffPhotoKey($row['kunci_foto_serah_utama']),
         'deliveryDate' => $row['tanggal_pengiriman'], 'deliverySlot' => $this->slotLabel($row),
+        'scheduleClosed' => (bool) $row['schedule_closed'],
         'paymentMethod' => $row['metode_pembayaran_utama'], 'verifiedPaidAmount' => $amount === null ? null : (int) $amount,
         'invoiceStatus' => $paid ? 'Lunas' : ($unpaidCod ? 'Belum Lunas' : null),
         'greeting' => $row['pesan_kartu_ucapan'], 'history' => $history,
-        'cancellationRequest' => $cancellation, 'refunds' => $refunds,
+        'cancellationRequest' => $cancellation, 'refunds' => $refunds, 'complaint' => $complaint,
+        'complaintForm' => $canComplain ? $complaints->form($row) : null,
         'version' => (int) $row['versi_kunci_optimis'],
         'sandboxPayment' => $midtrans !== null && $this->paymentMode === 'sandbox',
         'paymentMode' => $midtrans === null ? null : $this->paymentMode,
         'canOpenPayment' => $canOpen,
         'paymentUrl' => $canOpen ? PaymentConfirmationAlgorithm::paymentUrl($midtrans['instruksi_pembayaran_json'], $this->paymentMode) : null,
         'allowedActions' => ['confirmReceipt' => $this->workflowAvailable && $row['status_pesanan'] === 'TERKIRIM'
-          && !$this->read("SELECT id FROM komplain WHERE pesanan_id = ? AND status_komplain <> 'SELESAI' LIMIT 1", [$row['id']]),
+          && ($ticketStatus === null || $ticketStatus === 'SELESAI'),
+          'complain' => $canComplain, 'appeal' => $this->workflowAvailable && $row['status_pesanan'] === 'TERKIRIM'
+            && strtotime($complaint['appealDeadline'] ?? '') > time(),
           'cancel' => $this->workflowAvailable && $canCancel,
           'requestCancel' => $this->workflowAvailable && !$pendingCancellation
             && in_array($row['status_pesanan'], ['SEDANG_DISIAPKAN', 'DIKIRIM'], true)],
@@ -347,11 +423,25 @@ final class OrderReader
     $marks = implode(', ', array_fill(0, count($ids), '?'));
     $groups = [];
     $imageSql = $includeImages ? PublicCatalogRepository::skuImageSql('item.produk_id', 'item.varian_produk_id') : 'NULL';
-    foreach ($this->read("SELECT pesanan_id, sku_snapshot, nama_produk_snapshot, nama_varian_snapshot,
-      satuan_jual_snapshot, kuantitas, harga_satuan_final_snapshot, subtotal_baris_rupiah, $imageSql AS image_key
-      FROM item_pesanan item WHERE pesanan_id IN ($marks) ORDER BY item.id", $ids) as $item)
+    foreach ($this->read("SELECT item.id, pesanan_id, sku_snapshot, nama_produk_snapshot, nama_varian_snapshot,
+      satuan_jual_snapshot, kuantitas, harga_satuan_final_snapshot, subtotal_baris_rupiah, $imageSql AS image_key,
+      c.ringkasan_konfigurasi_json
+      FROM item_pesanan item LEFT JOIN konfigurasi_buket_pesanan c ON c.item_pesanan_id = item.id
+      WHERE item.pesanan_id IN ($marks) ORDER BY item.id", $ids) as $item)
     {
-      $groups[$item['pesanan_id']][] = ['sku' => $item['sku_snapshot'], 'name' => $item['nama_produk_snapshot'],
+      $configuration = json_decode($item['ringkasan_konfigurasi_json'] ?? '{}', true);
+      $choices = is_array($configuration['choices'] ?? null) ? array_filter($configuration['choices'], 'is_string') : [];
+      $base = [];
+      foreach ($configuration['baseMaterials'] ?? [] as $material)
+      {
+        if (isset($material['name'], $material['quantity'], $material['unit']))
+        {
+          $quantity = rtrim(rtrim(number_format((float) $material['quantity'], 2, ',', ''), '0'), ',');
+          $base[] = 'Bahan dasar: ' . $material['name'] . ' ' . $quantity . ' ' . $material['unit'] . ' per buket';
+        }
+      }
+      $choices = [...$base, ...$choices];
+      $groups[$item['pesanan_id']][] = ['configuration' => $choices ? implode(' · ', $choices) : null, 'itemId' => (string) $item['id'], 'sku' => $item['sku_snapshot'], 'name' => $item['nama_produk_snapshot'],
         'variant' => $item['nama_varian_snapshot'] ?: 'Varian utama', 'unit' => strtolower($item['satuan_jual_snapshot']),
         'quantity' => (int) $item['kuantitas'], 'amount' => (int) $item['harga_satuan_final_snapshot'],
         'lineTotal' => (int) $item['subtotal_baris_rupiah'],
@@ -373,7 +463,43 @@ final class OrderReader
     ];
   }
 
-  private function staffRecord(array $row, array $items): array
+  private function productionForOrders(array $ids): array
+  {
+    if (!$ids)
+    {
+      return [];
+    }
+    $marks = implode(', ', array_fill(0, count($ids), '?'));
+    $production = [];
+    foreach ($this->read("SELECT i.pesanan_id, j.id, j.status_produksi_buket
+      FROM item_pesanan i LEFT JOIN produksi_buket_pesanan j ON j.item_pesanan_id = i.id
+      WHERE i.pesanan_id IN ($marks) AND i.jenis_produk_snapshot = 'BUKET_KUSTOM' ORDER BY i.id", $ids) as $row)
+    {
+      $id = $row['pesanan_id'];
+      $production[$id] ??= ['total' => 0, 'completed' => 0, 'attention' => 0, 'started' => 0, 'jobIds' => []];
+      $production[$id]['total']++;
+      $status = $row['status_produksi_buket'];
+      if ($status === 'SELESAI_DIRANGKAI')
+      {
+        $production[$id]['completed']++;
+      }
+      elseif ($status === null || in_array($status, ['TERKENDALA_BAHAN', 'DIBATALKAN'], true))
+      {
+        $production[$id]['attention']++;
+      }
+      elseif ($status !== 'MENUNGGU_JADWAL')
+      {
+        $production[$id]['started']++;
+      }
+      if ($row['id'] !== null && $status !== 'DIBATALKAN')
+      {
+        $production[$id]['jobIds'][] = (string) $row['id'];
+      }
+    }
+    return $production;
+  }
+
+  private function staffRecord(array $row, array $items, ?array $production = null): array
   {
     return ['id' => $row['nomor_pesanan'], 'customer' => $row['nama_lengkap'],
       'status' => array_search($row['status_pesanan'], self::ORDER_STAGES, true),
@@ -386,7 +512,9 @@ final class OrderReader
       'slotEnd' => $row['tanggal_pengiriman'] && $row['jam_selesai_wib']
         ? $row['tanggal_pengiriman'] . 'T' . $row['jam_selesai_wib'] . '+07:00' : null,
       'createdAt' => $this->timestamp($row['dibuat_pada']), 'total' => (int) $row['total_tagihan_rupiah'],
-      'caseInfo' => $this->handling($row),
+      'caseInfo' => $this->handling($row), 'production' => $production, 'scheduleClosed' => (bool) ($row['schedule_closed'] ?? false),
+      'complaintOpen' => (bool) ($row['complaint_open'] ?? false),
+      'complaintOverdue' => (bool) ($row['complaint_overdue'] ?? false),
       'shippingCost' => isset($row['biaya_pengiriman_rupiah']) ? (int) $row['biaya_pengiriman_rupiah'] : null,
       'subtotal' => isset($row['subtotal_produk_rupiah']) ? (int) $row['subtotal_produk_rupiah'] : null,
       'items' => array_map(static fn (array $item): array => [...$item, 'price' => $item['amount']], $items),
@@ -418,6 +546,16 @@ final class OrderReader
         'isCurrent' => $isCurrent,
         'actor' => $this->label($row['jenis_pelaku']), 'detail' => $staff ? $row['alasan_transisi'] : '',
       ];
+    }
+    foreach ($this->read("SELECT waktu_kejadian, nilai_sebelum_json, nilai_sesudah_json FROM vw_log_audit
+      WHERE jenis_objek = 'pesanan' AND id_objek = ? AND kode_tindakan = 'ORDER_SCHEDULE_CHANGED' AND hasil_tindakan = 'BERHASIL'
+      ORDER BY id DESC LIMIT 100", [(string) $order['id']]) as $event)
+    {
+      $before = json_decode($event['nilai_sebelum_json'] ?? '{}', true);
+      $after = json_decode($event['nilai_sesudah_json'] ?? '{}', true);
+      $history[] = ['title' => 'Jadwal pengiriman diperbarui', 'at' => $this->timestamp($event['waktu_kejadian']),
+        'isCurrent' => false, 'actor' => 'Toko', 'detail' => DeliveryCalendar::scheduleLabel($before['date'] ?? null, $before['slot'] ?? null)
+          . ' → ' . DeliveryCalendar::scheduleLabel($after['date'] ?? null, $after['slot'] ?? null)];
     }
     if ($order['waktu_dikirim'] !== null)
     {
@@ -454,7 +592,11 @@ final class OrderReader
 
   private function slotLabel(array $row): ?string
   {
-    return $row['nama_tampil_slot'] ?? ($row['slot_pengiriman_kode'] !== null ? $this->label($row['slot_pengiriman_kode']) : null);
+    $label = $row['nama_tampil_slot'] ?? ($row['slot_pengiriman_kode'] !== null ? $this->label($row['slot_pengiriman_kode']) : null);
+    $address = json_decode($row['snapshot_alamat_pengiriman'] ?? '{}', true);
+    $planned = $address['localDelivery']['pickupAt'] ?? null;
+    $pickup = is_string($planned) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $planned) : false;
+    return $pickup ? $label . ' · Jemput mulai ' . $pickup->setTimezone(new DateTimeZone('Asia/Jakarta'))->format('H:i') . ' WIB' : $label;
   }
 
   private function courier(array $row): ?string

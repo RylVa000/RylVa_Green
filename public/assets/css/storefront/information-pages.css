@@ -736,3 +736,13 @@
     scroll-behavior: auto !important;
   }
 }
+
+html:has(body.information-page)
+{
+  scroll-padding-top: 16px;
+}
+
+body.information-page > .storefront-shell
+{
+  position: relative;
+}

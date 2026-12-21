@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Http\Controllers\Webhooks;
 
 use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
+use RylvaGreen\Domain\Notifications\BusinessNotifications;
 use RylvaGreen\Http\Controllers\Customer\CheckoutController;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
@@ -42,6 +43,17 @@ final class PaymentWebhookController
     {
       if (in_array($error->errorCode, ['INVALID_SIGNATURE', 'INVALID_WEBHOOK', 'INVALID_REQUEST'], true))
       {
+        try
+        {
+          // Aggregate untrusted invalid requests to one alert per hour per recipient.
+          (new BusinessNotifications(DatabaseConnection::get()))->staff('payment-webhook-invalid:' . gmdate('YmdH'),
+            'N_18', 'Notifikasi gateway pembayaran ditolak', 'Sistem menolak notifikasi pembayaran yang tidak dapat diverifikasi.',
+            BusinessNotifications::PAYMENT_QUEUE, BusinessNotifications::SUPERVISORS);
+        }
+        catch (\Throwable)
+        {
+          error_log('PAYMENT_WEBHOOK_NOTIFICATION_FAILED');
+        }
         throw new HttpException(400, 'PAYMENT_EVENT_INVALID', 'Notifikasi pembayaran tidak valid.');
       }
       throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Notifikasi belum dapat diverifikasi.');

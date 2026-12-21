@@ -1424,6 +1424,18 @@ select:focus-visible
   align-items: start;
 }
 
+.fulfillment-dialog label[data-fulfillment-field="bookWithBiteship"]:not([hidden])
+{
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-sm);
+}
+
+.fulfillment-dialog label[data-fulfillment-field="bookWithBiteship"] input
+{
+  margin: 0;
+}
+
 .fulfillment-dialog input:not([type="checkbox"]),
 .fulfillment-dialog textarea
 {
@@ -1452,6 +1464,25 @@ select:focus-visible
 .fulfillment-dialog #order-fulfillment-error:empty
 {
   display: none;
+}
+
+.fulfillment-dialog #order-fulfillment-error:not(:empty)
+{
+  padding: var(--space-sm);
+  border-radius: var(--radius-input);
+  background: var(--queue-critical-soft);
+  color: var(--queue-critical-ink);
+  white-space: pre-line;
+}
+
+.fulfillment-dialog #order-fulfillment-copy
+{
+  white-space: pre-line;
+}
+
+.fulfillment-dialog [aria-invalid="true"]
+{
+  border-color: var(--queue-critical-ink);
 }
 
 .dialog-title-row

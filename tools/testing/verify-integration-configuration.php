@@ -4,6 +4,7 @@ declare(strict_types=1);
 use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Config\EnvironmentFile;
 use RylvaGreen\Config\IntegrationConfiguration;
+use RylvaGreen\Http\Controllers\Customer\CheckoutController;
 
 $root = dirname(__DIR__, 2);
 require $root . '/vendor/autoload.php';
@@ -112,6 +113,26 @@ $check(AppConfig::get('DB_PASSWORD') === $sensitiveText, 'Private environment pr
 $runtime = require $root . '/config/integrations.php';
 $check($runtime === IntegrationConfiguration::normalize($settings, $baseUrl),
   'Runtime settings round-trip from the same private environment used by deployment');
+$check(IntegrationConfiguration::paymentFromEnvironment() === $runtime['payment']
+  && IntegrationConfiguration::googleFromEnvironment() === $runtime['google'],
+  'Independent runtime settings agree with the full private configuration');
+putenv('APP_ENV=staging');
+putenv('PAYMENT_ENABLED=true');
+putenv('RYLVA_MIDTRANS_SANDBOX=true');
+putenv('RYLVA_ORDER_UAT_HOST=store.example.test');
+putenv('RYLVA_ORDER_UAT_DB_NAME=rylva_config_test');
+putenv('COURIER_ENABLED=true');
+putenv('GOOGLE_ENABLED=true');
+putenv('GOOGLE_REDIRECT_URI=https://wrong.example.test/callback');
+$check(CheckoutController::paymentGateway()?->mode() === 'sandbox',
+  'Incorrect optional courier and Google settings do not take Sandbox payments offline');
+$rejects(IntegrationConfiguration::googleFromEnvironment(...), 'An invalid Google callback stays blocked');
+putenv('GOOGLE_REDIRECT_URI=' . $settings['google']['redirectUri']);
+putenv('PAYMENT_WEBHOOK_SECRET=');
+$check(IntegrationConfiguration::googleFromEnvironment()['enabled'],
+  'Google remains available when Midtrans and the legacy courier settings are invalid');
+$check(CheckoutController::paymentGateway() === null,
+  'Midtrans keeps payments disabled when its own signature secret is missing');
 $check(!str_contains(EnvironmentFile::encode(['APP_KEY' => 'value']), 'PRIVATE-SENTINEL'),
   'The environment encoder writes only the explicitly supplied fields');
 $report = ['passed' => true, 'count' => count($checks), 'checks' => $checks,

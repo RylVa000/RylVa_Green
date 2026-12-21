@@ -20,10 +20,21 @@
   let status = "all";
   let category = "";
   const listState = { q: "", status: "all", category: "", availability: "all", handling: "all",
-    sort: "attention", location: "", filtersOpen: false };
+    sort: "attention", location: "", filtersOpen: false, workspace: "catalog" };
+  const initialWorkspace = new URLSearchParams(location.search).get("workspace");
+  if (["movements", "approvals"].includes(initialWorkspace))
+  {
+    listState.workspace = initialWorkspace;
+  }
+  const initialAvailability = new URLSearchParams(location.search).get("availability");
+  if (["all", "attention", "low", "empty", "available"].includes(initialAvailability))
+  {
+    listState.availability = initialAvailability;
+  }
   const template = window.RylvaProductsTemplate;
   const view = window.RylvaProductsCatalogView;
   let readVersion = 0;
+  let workspaceVersion = 0;
   let searchTimer;
   const node = (tag, text = "", className = "") =>
   {
@@ -53,6 +64,16 @@
     if (productTask?.receipt)
     {
       catalogState.location = locationControl.value;
+      const values = productTask.values;
+      if (values)
+      {
+        values.batch = "";
+        values.expires = "";
+        if (values.destination === catalogState.location)
+        {
+          values.destination = Object.keys(productTask.receipt.locations).find((key) => key !== catalogState.location) || "";
+        }
+      }
       refreshProductTask();
       return;
     }
@@ -186,6 +207,14 @@
     locationControl.value = listState.location;
     const catalog = view.list({ template, data, state: listState, imageUrl,
       onFilter: filterChanged,
+      onWorkspace: (workspace) =>
+      {
+        listState.workspace = workspace;
+        const url = new URL(location.href);
+        workspace === "catalog" ? url.searchParams.delete("workspace") : url.searchParams.set("workspace", workspace);
+        history.replaceState(history.state, "", url);
+        loadStockWorkspace(workspace);
+      },
       onSummary: (summary) =>
       {
         listState.status = "active";
@@ -201,6 +230,7 @@
       }
     });
     content.replaceChildren(catalog);
+    loadStockWorkspace(listState.workspace);
     if (data.alerts.length)
     {
       const alerts = node("div", "", "product-note product-note--warning");
@@ -218,6 +248,271 @@
   {
     const logical = "/catalog/image?" + new URLSearchParams({ key });
     return window.RylvaQueryRouting?.physicalUrl(logical) || logical;
+  }
+
+  function stockDate(value)
+  {
+    return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" })
+      .format(new Date(value.replace(" ", "T") + "Z")) + " WIB";
+  }
+
+  async function loadStockWorkspace(workspace, stockPage = 1)
+  {
+    const version = ++workspaceVersion;
+    const catalog = content.querySelector("#catalog-view");
+    if (!catalog)
+    {
+      return;
+    }
+    const container = catalog.querySelector(workspace === "movements" ? "#movement-list" : "#approval-list");
+    if (workspace !== "catalog")
+    {
+      container.replaceChildren(node("p", "Memuat data stok…", "product-help"));
+    }
+    try
+    {
+      const params = new URLSearchParams({ workspace: workspace === "catalog" ? "summary" : workspace,
+        location: listState.location, page: stockPage });
+      const data = await client.request("/api/staff/products/stock-workspace?" + params);
+      if (version !== workspaceVersion || !catalog.isConnected)
+      {
+        return;
+      }
+      const count = catalog.querySelector("#approval-count");
+      count.textContent = String(data.pending);
+      count.hidden = data.pending === 0;
+      catalog.querySelector("#approvals-view .product-section-heading p").textContent =
+        `Penyesuaian di atas ${data.adjustmentLimit} unit menunggu keputusan SuperAdmin lain.`;
+      if (workspace === "catalog")
+      {
+        return;
+      }
+      container.replaceChildren(node("p", `${data.total} catatan`, "product-help"));
+      if (!data.items.length)
+      {
+        container.append(pNote(workspace === "movements" ? "Belum ada mutasi persediaan pada lokasi ini." : "Belum ada pengajuan penyesuaian stok."));
+      }
+      for (const item of data.items)
+      {
+        const article = node("article", "", workspace === "movements" ? "product-movement" : "product-request");
+        const heading = node("div", "", "product-request-heading");
+        const identity = node("div");
+        identity.append(node("h3", item.product), node("p", `${item.sku} · ${item.location}`, "product-movement-meta"));
+        const quantity = Number(item.quantity);
+        heading.append(identity, view.badge(`${quantity > 0 ? "+" : ""}${quantity} ${item.unit.toLowerCase()}`, "neutral", quantity > 0 ? "plus" : "minus"));
+        article.append(heading);
+        if (workspace === "movements")
+        {
+          const types = { BARANG_MASUK: "Barang masuk", PENYESUAIAN: "Penyesuaian stok", BARANG_RUSAK_BUANG: "Rusak / buang",
+            TRANSFER_MASUK: "Transfer masuk", TRANSFER_KELUAR: "Transfer keluar", PENJUALAN: "Penjualan", KOMIT_COD: "Komit COD",
+            PEMBATALAN_RESTOK: "Restok pembatalan", RETUR_LAYAK: "Retur layak", KONVERSI_KE_BAHAN_PRODUKSI: "Konversi bahan" };
+          article.append(node("p", `${types[item.type] || item.type} · Saldo setelah mutasi ${item.balance}`));
+          if (item.batch)
+          {
+            article.append(node("p", `Batch ${item.batch}`, "product-movement-meta"));
+          }
+        }
+        else
+        {
+          const statuses = { MENUNGGU_PERSETUJUAN_KEDUA: ["Menunggu SuperAdmin", "warning", "clock"],
+            DISETUJUI_DAN_DIEKSEKUSI: ["Disetujui", "success", "check"], DITOLAK: ["Ditolak", "critical", "close"], KEDALUWARSA: ["Kedaluwarsa", "neutral", "clock"] };
+          article.append(view.badge(...(statuses[item.status] || [item.status])));
+          if (item.checker)
+          {
+            article.append(node("p", `${item.checker} · ${item.decisionReason || ""}`, "product-movement-meta"));
+          }
+          if (item.canDecide)
+          {
+            const review = button("Tinjau penyesuaian", "review-stock", item.id);
+            review.addEventListener("click", () => openStockReview(item));
+            article.append(review);
+          }
+          else if (item.status === "MENUNGGU_PERSETUJUAN_KEDUA")
+          {
+            article.append(node("p", "Saldo belum berubah sampai SuperAdmin lain memberi keputusan.", "product-help"));
+          }
+        }
+        article.append(node("p", item.reason || "—"), node("p", `${item.actor || "Sistem"} · ${stockDate(item.createdAt)}`, "product-movement-meta"));
+        container.append(article);
+      }
+      const controls = node("div", "", "work-form-footer");
+      const previous = button("Sebelumnya", "workspace-page", String(data.page - 1));
+      previous.disabled = data.page <= 1;
+      const next = button("Berikutnya", "workspace-page", String(data.page + 1));
+      next.disabled = data.page >= data.pages;
+      controls.append(previous, node("span", `${data.page} dari ${data.pages}`), next);
+      container.append(controls);
+    }
+    catch (error)
+    {
+      if (version === workspaceVersion && catalog.isConnected && workspace !== "catalog")
+      {
+        container.replaceChildren(node("p", error.message, "product-note product-note--warning"), button("Coba lagi", "workspace-page", String(stockPage)));
+      }
+    }
+  }
+
+  function openStockPicker()
+  {
+    const container = content.querySelector("#movement-list");
+    const form = node("form", "", "product-form-section");
+    const label = node("label", "Cari produk atau SKU");
+    const search = node("input");
+    search.type = "search";
+    search.id = "stock-product-search";
+    label.htmlFor = search.id;
+    search.placeholder = "Nama produk atau SKU";
+    const field = node("div", "", "product-field");
+    field.append(label, search);
+    const submit = node("button", "Cari", "queue-button queue-button--primary");
+    submit.type = "submit";
+    const results = node("div");
+    const actions = node("div", "", "work-form-footer");
+    actions.append(button("Kembali", "workspace-page", "1"), submit);
+    form.append(node("h3", "Pilih produk untuk mutasi"), field, actions, results);
+    container.replaceChildren(form);
+    let requestVersion = 0;
+    async function show(pageNumber = 1)
+    {
+      const version = ++requestVersion;
+      results.replaceChildren(node("p", "Memuat produk…", "product-help"));
+      try
+      {
+        const data = await client.request("/api/staff/products?" + new URLSearchParams({ q: search.value, page: pageNumber, sort: "name" }));
+        if (!form.isConnected || version !== requestVersion)
+        {
+          return;
+        }
+        results.replaceChildren();
+        for (const product of data.items)
+        {
+          const row = node("div", "", "product-request-heading product-movement");
+          row.append(node("strong", `${product.name} · ${product.sku}`), button("Pilih", "select-stock-product", product.id));
+          results.append(row);
+        }
+        if (!data.items.length)
+        {
+          results.append(pNote("Produk tidak ditemukan."));
+        }
+        const controls = node("div", "", "work-form-footer");
+        for (const [label, target, disabled] of [["Sebelumnya", data.page - 1, data.page <= 1], ["Berikutnya", data.page + 1, data.page >= data.pages]])
+        {
+          const control = node("button", label, "queue-button");
+          control.type = "button";
+          control.disabled = disabled;
+          control.addEventListener("click", () => show(target));
+          controls.append(control);
+        }
+        results.append(controls);
+      }
+      catch (error)
+      {
+        if (form.isConnected && version === requestVersion)
+        {
+          results.replaceChildren(pNote(error.message, true));
+        }
+      }
+    }
+    form.addEventListener("submit", (event) =>
+    {
+      event.preventDefault();
+      show();
+    });
+    show();
+    search.focus();
+  }
+
+  function openStockReview(item)
+  {
+    const dialog = document.getElementById("product-confirm");
+    const copy = document.getElementById("product-confirm-copy");
+    const submit = document.getElementById("product-confirm-submit");
+    document.getElementById("product-confirm-title").textContent = "Tinjau penyesuaian stok";
+    const decisionLabel = node("label", "Keputusan");
+    const decision = node("select");
+    decision.append(new Option("Setujui dan catat mutasi", "approve"), new Option("Tolak pengajuan", "reject"));
+    decisionLabel.append(decision);
+    const reasonLabel = node("label", "Alasan keputusan");
+    const reason = node("textarea");
+    reason.required = true;
+    reason.minLength = 5;
+    reason.maxLength = 500;
+    reasonLabel.append(reason);
+    const passwordLabel = node("label", "Kata sandi SuperAdmin");
+    const password = node("input");
+    password.type = "password";
+    password.required = true;
+    password.autocomplete = "current-password";
+    passwordLabel.htmlFor = "stock-review-password";
+    password.id = passwordLabel.htmlFor;
+    decisionLabel.htmlFor = "stock-review-decision";
+    decision.id = decisionLabel.htmlFor;
+    reasonLabel.htmlFor = "stock-review-reason";
+    reason.id = reasonLabel.htmlFor;
+    const fields = node("div", "", "product-fields");
+    for (const [label, control] of [[decisionLabel, decision], [reasonLabel, reason], [passwordLabel, password]])
+    {
+      const field = node("div", "", "product-field product-field--wide");
+      field.append(label, control);
+      fields.append(field);
+    }
+    const errorBox = node("p", "", "product-feedback product-feedback--error");
+    errorBox.hidden = true;
+    copy.replaceChildren(node("p", `${item.product} · ${item.sku} · ${item.location}`), node("p", `Perubahan ${item.quantity} ${item.unit}. ${item.reason}`),
+      fields, errorBox);
+    submit.textContent = "Simpan keputusan";
+    const form = dialog.querySelector("form");
+    const cancel = form.querySelector('[value="cancel"]');
+    cancel.formNoValidate = true;
+    const preventCancel = (event) =>
+    {
+      if (submit.disabled)
+      {
+        event.preventDefault();
+      }
+    };
+    dialog.addEventListener("cancel", preventCancel);
+    const handle = async (event) =>
+    {
+      if (event.submitter !== submit)
+      {
+        return;
+      }
+      event.preventDefault();
+      if (submit.disabled || !form.reportValidity())
+      {
+        return;
+      }
+      submit.disabled = true;
+      cancel.disabled = true;
+      try
+      {
+        await client.request("/api/staff/products/stock-decision", { id: item.id, approve: decision.value === "approve",
+          reason: reason.value.trim(), currentPassword: password.value });
+        dialog.close();
+        message("Keputusan penyesuaian stok tersimpan.");
+        loadStockWorkspace("approvals");
+      }
+      catch (error)
+      {
+        errorBox.hidden = false;
+        errorBox.textContent = error.message;
+      }
+      finally
+      {
+        password.value = "";
+        submit.disabled = false;
+        cancel.disabled = false;
+      }
+    };
+    form.addEventListener("submit", handle);
+    dialog.addEventListener("close", () =>
+    {
+      form.removeEventListener("submit", handle);
+      dialog.removeEventListener("cancel", preventCancel);
+      copy.replaceChildren();
+    }, { once: true });
+    dialog.showModal();
   }
   function renderDetail()
   {
@@ -277,8 +572,19 @@
     catalogState.location = locations[listState.location] ? listState.location : firstLocation;
     productDirty = false;
     productDraft = null;
+    const types = [["receipt", "Barang masuk"]];
+    if (!locations.initial)
+    {
+      types.push(["adjustment", "Penyesuaian stok"], ["damage", "Rusak / buang"]);
+      if (Object.keys(locations).length > 1)
+      {
+        types.push(["transfer", "Transfer lokasi"]);
+      }
+    }
     productTask = { kind: "movement", variant: id, receipt: {
       product: { ...current, variants }, locations, submit: submitStockReceipt,
+      adjustmentLimit: Number(metadata.stockAdjustmentLimit),
+      types,
       variants: variants.map((sku) => [sku.id, `${sku.sku}, ${current.name}, ${sku.unit}`])
     } };
     headingActions.hidden = false;
@@ -313,9 +619,18 @@
     {
       add("variant", "Pilih SKU untuk penerimaan ini.");
     }
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 2147483647)
+    const delta = movementDelta(values);
+    if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 2147483647 || (values.type !== "adjustment" && quantity < 1))
     {
-      add("quantity", "Isi jumlah diterima dengan bilangan bulat positif.");
+      add("quantity", "Isi jumlah mutasi dengan bilangan bulat bukan nol.");
+    }
+    if (variant && delta < -catalogStock(variant).available)
+    {
+      add("quantity", "Stok bebas di lokasi tidak mencukupi.");
+    }
+    if (values.type === "transfer" && (!receipt.locations[values.destination] || values.destination === catalogState.location))
+    {
+      add("destination", "Pilih lokasi tujuan yang berbeda.");
     }
     if (!values.reference.trim() || values.reference.trim().length > 100)
     {
@@ -331,9 +646,16 @@
       {
         add("batch", "Isi nomor batch maksimal 64 karakter.");
       }
-      else if (!values.expires && !variant.batches.some((item) => item.location === catalogState.location && item.id.toLowerCase() === values.batch.trim().toLowerCase()))
+      else if (!variant.batches.some((item) => item.location === catalogState.location && item.id.toLowerCase() === values.batch.trim().toLowerCase()))
       {
-        add("expires", "Isi tanggal kedaluwarsa untuk batch baru.");
+        if (delta < 0)
+        {
+          add("batch", "Pilih batch yang tercatat di lokasi sumber.");
+        }
+        else if (!values.expires)
+        {
+          add("expires", "Isi tanggal kedaluwarsa untuk batch baru.");
+        }
       }
     }
     if (errors.length)
@@ -345,6 +667,16 @@
     const body = { productId: current.id, variantId: variant.dbId,
       locationId: creatingLocation ? null : catalogState.location, quantity,
       reference: values.reference.trim(), reason: values.reason.trim(), batch: values.batch.trim(), expires: values.expires };
+    const isReceipt = values.type === "receipt";
+    const approvalRequired = values.type === "adjustment" && Math.abs(delta) > receipt.adjustmentLimit;
+    if (!isReceipt)
+    {
+      body.type = values.type;
+      if (values.type === "transfer")
+      {
+        body.destinationId = values.destination;
+      }
+    }
     const fingerprint = JSON.stringify(body);
     if (receipt.pending && receipt.pending.fingerprint !== fingerprint)
     {
@@ -352,12 +684,13 @@
       return;
     }
     const before = catalogStock(variant).balance;
-    const accepted = await confirmCatalog("Simpan mutasi stok?", [
+    const accepted = await confirmCatalog(approvalRequired ? "Ajukan penyesuaian stok?" : "Simpan mutasi stok?", [
       `${variant.sku}, ${receipt.locations[catalogState.location]}.`,
       ...(creatingLocation ? [`${receipt.locations.initial} akan dibuat sebagai lokasi stok pertama.`] : []),
-      `Saldo ${before} menjadi ${before + quantity} ${variant.unit}.`,
+      ...(values.type === "transfer" ? [`Tujuan ${receipt.locations[values.destination]}.`] : []),
+      approvalRequired ? `Permintaan ${delta} ${variant.unit}. Saldo tetap sampai disetujui.` : `Saldo ${before} menjadi ${before + delta} ${variant.unit}.`,
       `Referensi: ${body.reference}. Alasan: ${body.reason}.`
-    ], "Simpan mutasi");
+    ], approvalRequired ? "Ajukan" : "Simpan mutasi");
     if (!accepted)
     {
       return;
@@ -368,9 +701,10 @@
     locationControl.disabled = true;
     lock();
     let committed = false;
+    let result;
     try
     {
-      await client.request("/api/staff/products/stock-receipt", { ...body, idempotencyKey: receipt.pending.key });
+      result = await client.request("/api/staff/products/" + (isReceipt ? "stock-receipt" : "stock-movement"), { ...body, idempotencyKey: receipt.pending.key });
       committed = true;
       productDirty = false;
       await load(body.productId);
@@ -380,7 +714,7 @@
       if (committed)
       {
         productTask = null;
-        message("Penerimaan tersimpan. Gunakan Coba lagi untuk membaca saldo terbaru.", true);
+        message("Mutasi atau pengajuan tersimpan. Gunakan Coba lagi untuk membaca saldo terbaru.", true);
         return;
       }
       if (error.status >= 400 && error.status < 500)
@@ -409,7 +743,7 @@
       lock();
     }
     content.querySelector('[data-detail-tab="stock"]')?.click();
-    message("Mutasi tersimpan dan saldo diperbarui.");
+    message(result.approvalId ? `Pengajuan #${result.approvalId} tercatat. Lihat tab Persetujuan stok untuk statusnya.` : "Mutasi tersimpan dan saldo diperbarui.");
   }
 
   function formError(error)
@@ -507,6 +841,35 @@
     const action = control.dataset.productLive || control.dataset.action;
     try
     {
+      if (action === "review-stock")
+      {
+        return;
+      }
+      if (action === "workspace-page")
+      {
+        await loadStockWorkspace(listState.workspace, Number(control.dataset.id));
+        return;
+      }
+      if (action === "new-movement")
+      {
+        workspaceVersion++;
+        openStockPicker();
+        return;
+      }
+      if (action === "select-stock-product")
+      {
+        const data = await load(control.dataset.id);
+        if (data?.item.stockPolicy === "STOK_DARI_KOMPONEN" || data?.item.type === "BUKET_KUSTOM")
+        {
+          message("Catat stok pada SKU komponen atau bahan produksi.", true);
+          return;
+        }
+        if (data?.item.skus.length)
+        {
+          openStockReceipt(String(data.item.skus[0].variantId ?? "primary"));
+        }
+        return;
+      }
       if (action === "review")
       {
         if (!confirm("Periksa versi terbaru? Draf dibuang hanya setelah pembacaan berhasil. Perubahan tidak dikirim ulang."))

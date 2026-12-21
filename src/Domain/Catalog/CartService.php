@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Domain\Catalog;
 
 use PDO;
+use RylvaGreen\Domain\BouquetCustomization\Services\BouquetOrders;
 use RylvaGreen\Domain\Settings\SystemParameterStore;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Database\TransactionManager;
@@ -106,6 +107,11 @@ final class CartService
     {
       $identity = [$cartId, $item['productId'], $item['variantId']];
       $where = "keranjang_id = ? AND produk_id = ? AND varian_produk_id <=> ? AND hash_sidik_konfigurasi = 'STANDAR'";
+      if (isset($item['configurationRef']))
+      {
+        $identity = [$cartId, substr($item['lineId'], 3)];
+        $where = 'keranjang_id = ? AND id = ?';
+      }
       $quantity = $item['quantity'];
       $remaining = $this->connection->prepare("UPDATE item_keranjang_belanja SET kuantitas = kuantitas - ?
         WHERE $where AND kuantitas > ?");
@@ -122,7 +128,7 @@ final class CartService
 
   public function change(?int $owner, array $input): array
   {
-    TaxonomyInput::fields($input, ['mode', 'operation', 'revision', 'items', 'productId', 'variantId', 'quantity']);
+    TaxonomyInput::fields($input, ['mode', 'operation', 'revision', 'items', 'productId', 'variantId', 'quantity', 'lineId']);
     $mode = $owner === null ? 'guest' : 'account';
     if (($input['mode'] ?? null) !== $mode)
     {
@@ -132,6 +138,14 @@ final class CartService
     if (!in_array($operation, ['add', 'set', 'remove'], true))
     {
       TaxonomyInput::fail('Tindakan keranjang tidak valid.');
+    }
+    if (isset($input['lineId']))
+    {
+      if ($owner === null || $operation === 'add' || !preg_match('/^bq-[1-9][0-9]*$/D', (string) $input['lineId']))
+      {
+        TaxonomyInput::fail('Rakitan keranjang tidak valid.');
+      }
+      return $this->changeBouquet($owner, $input, $operation);
     }
     $identity = $this->identity($input);
     $key = $this->key($identity);
@@ -201,6 +215,11 @@ final class CartService
     $items = [];
     foreach ($lines as $key => $line)
     {
+      if (isset($line['bouquet']))
+      {
+        $items[] = $this->bouquetItem($key, $line);
+        continue;
+      }
       $sku = $skus[$key] ?? null;
       $items[] = [
         'lineId' => $key, 'productId' => (string) $line['productId'],
@@ -264,14 +283,196 @@ final class CartService
       return [];
     }
     $lines = [];
-    foreach ($this->rows("SELECT id, produk_id, varian_produk_id, kuantitas FROM item_keranjang_belanja
-      WHERE keranjang_id = ? AND hash_sidik_konfigurasi = 'STANDAR' ORDER BY id", [$cartId]) as $row)
+    foreach ($this->rows("SELECT i.id, i.produk_id, i.varian_produk_id, i.kuantitas, i.hash_sidik_konfigurasi,
+      r.konfigurasi_json, r.harga_disetujui, r.versi_disetujui FROM item_keranjang_belanja i
+      LEFT JOIN rakitan_buket_keranjang r ON r.item_keranjang_id = i.id
+      WHERE i.keranjang_id = ? AND (i.hash_sidik_konfigurasi = 'STANDAR' OR r.item_keranjang_id IS NOT NULL) ORDER BY i.id", [$cartId]) as $row)
     {
       $line = ['rowId' => (int) $row['id'], 'productId' => (int) $row['produk_id'],
         'variantId' => $row['varian_produk_id'] === null ? null : (int) $row['varian_produk_id'], 'quantity' => (int) $row['kuantitas']];
-      $lines[$this->key($line)] = $line;
+      if ($row['konfigurasi_json'] !== null)
+      {
+        $line['bouquet'] = json_decode($row['konfigurasi_json'], true, 32, JSON_THROW_ON_ERROR);
+        $line['approvedPrice'] = (int) $row['harga_disetujui'];
+        $line['approvedVersion'] = (int) $row['versi_disetujui'];
+        $lines['bq-' . $row['id']] = $line;
+      }
+      else
+      {
+        $lines[$this->key($line)] = $line;
+      }
     }
     return $lines;
+  }
+
+  private function bouquetItem(string $key, array $line): array
+  {
+    $draft = [...$line['bouquet'], 'quantity' => $line['quantity']];
+    $service = new BouquetOrders($this->connection);
+    $quote = null;
+    $available = false;
+    $stock = 0;
+    try
+    {
+      $quote = $service->quote($draft);
+      $stock = $service->available($quote['needs']);
+      $available = $quote['version'] === $line['approvedVersion'] && $quote['unitPrice'] === $line['approvedPrice'];
+    }
+    catch (HttpException)
+    {
+      // Preserve the cart line so the customer can remove or edit an outdated configuration.
+    }
+    $summary = [];
+    foreach ($quote['baseMaterials'] ?? [] as $material)
+    {
+      $quantity = rtrim(rtrim(number_format($material['quantity'], 2, ',', ''), '0'), ',');
+      $summary[] = 'Bahan dasar (tetap): ' . $material['name'] . ' – ' . $quantity . ' ' . $material['unit'] . ' per buket';
+    }
+    foreach ($quote['choices'] ?? [] as $choice)
+    {
+      $summary[] = 'Pilihan: ' . $choice;
+    }
+    $imageKey = $this->rows('SELECT ' . PublicCatalogRepository::skuImageSql('p.id', 'NULL') . ' AS imageKey
+      FROM produk p WHERE p.id = ?', [$line['productId']])[0]['imageKey'] ?? null;
+
+    foreach (['theme' => 'Tema', 'message' => 'Kartu', 'sender' => 'Dari', 'note' => 'Catatan florist'] as $field => $label)
+    {
+      if ($draft[$field] !== '')
+      {
+        $summary[] = $label . ': ' . $draft[$field];
+      }
+    }
+    return ['lineId' => $key, 'productId' => (string) $line['productId'], 'variantId' => null,
+      'quantity' => $line['quantity'], 'name' => $draft['label'] ?: ($quote['name'] ?? 'Buket Kustom'),
+      'variant' => $quote['variant'] ?? 'Rakitan buket', 'sku' => $quote['sku'] ?? '', 'attributes' => 'Buket Kustom',
+      'slug' => null, 'unit' => 'buket', 'available' => $available, 'availableStock' => $stock,
+      'handling' => $quote['handling'] ?? 'perishable', 'price' => $line['approvedPrice'], 'basePrice' => $line['approvedPrice'],
+      'configurationBasePrice' => $quote['basePrice'] ?? null,
+      'image' => $imageKey ? '/catalog/image?key=' . rawurlencode($imageKey) : null, 'selected' => $available && $stock >= $line['quantity'],
+      'configuration' => $summary, 'configurationRef' => $key, 'configurationDraft' => $draft, 'hasBouquetCard' => $draft['message'] !== '',
+      'configurationRevision' => $line['approvedVersion'],
+      'issue' => !$available ? 'Rakitan berubah atau belum tersedia. Buka Ubah rakitan untuk memeriksa pilihan dan harga terbaru.'
+        : ($stock < $line['quantity'] ? 'Stok bahan buket belum mencukupi untuk jumlah ini.' : '')];
+  }
+
+  public function saveBouquet(int $owner, array $input): array
+  {
+    TaxonomyInput::fields($input, ['draft', 'lineId', 'revision', 'idempotencyKey', 'unitPrice', 'version']);
+    $key = TaxonomyInput::text($input, 'idempotencyKey', 36, 36);
+    if (!preg_match('/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/D', $key) || !is_array($input['draft'] ?? null))
+    {
+      TaxonomyInput::fail('Identitas rakitan tidak valid.');
+    }
+    return (new TransactionManager($this->connection))->run(function () use ($owner, $input, $key): array
+    {
+      $this->lockOwner($owner);
+      $fingerprint = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+      $previous = $this->rows('SELECT * FROM aksi_rakitan_buket WHERE kunci = ?', [$key])[0] ?? null;
+      if ($previous)
+      {
+        if ((int) $previous['akun_pengguna_id'] !== $owner || !hash_equals($previous['sidik'], $fingerprint))
+        {
+          throw new HttpException(409, 'CART_CHANGED', 'Identitas rakitan sudah digunakan.');
+        }
+        return ['cart' => $this->read($owner)];
+      }
+      $service = new BouquetOrders($this->connection);
+      $quote = $service->quote($input['draft']);
+      if (($input['unitPrice'] ?? null) !== $quote['unitPrice'] || ($input['version'] ?? null) !== $quote['version'])
+      {
+        throw new HttpException(409, 'CART_CHANGED', 'Harga atau konfigurasi berubah. Hitung ulang dan setujui pilihan terbaru.');
+      }
+      $settings = new SystemParameterStore($this->connection);
+      $limits = $settings->value('P-05');
+      $cartId = $this->currentCart($owner, $settings->value('P-25')['accountDays']);
+      $lines = $this->accountLines($cartId);
+      if (($input['revision'] ?? null) !== $this->revision($cartId, $lines))
+      {
+        throw new HttpException(409, 'CART_CHANGED', 'Keranjang berubah. Muat ulang sebelum menyimpan rakitan.');
+      }
+      $edit = $input['lineId'] ?? null;
+      if ($edit !== null && (!is_string($edit) || !isset($lines[$edit]['bouquet'])))
+      {
+        throw new HttpException(409, 'CART_ITEM_MISSING', 'Rakitan sudah tidak tersedia.');
+      }
+      $draft = $quote['draft'];
+      $quantity = $draft['quantity'];
+      unset($draft['quantity']);
+      $identity = hash('sha256', json_encode($draft, JSON_THROW_ON_ERROR));
+      $cartId ??= $this->createCart($owner);
+      $duplicate = $this->rows('SELECT id, kuantitas FROM item_keranjang_belanja WHERE keranjang_id = ? AND produk_id = ?
+        AND hash_sidik_konfigurasi = ? FOR UPDATE', [$cartId, $quote['productId'], $identity])[0] ?? null;
+      $old = $edit !== null ? $lines[$edit] : null;
+      if ($duplicate && (!$old || (int) $duplicate['id'] !== $old['rowId']))
+      {
+        $quantity += (int) $duplicate['kuantitas'];
+      }
+      $ignore = array_filter([$old['rowId'] ?? null, $duplicate ? (int) $duplicate['id'] : null]);
+      $remaining = array_filter($lines, fn (array $line): bool => !in_array($line['rowId'], $ignore, true));
+      $total = array_sum(array_column($remaining, 'quantity')) + $quantity;
+      $productTotal = array_sum(array_column(array_filter($remaining, fn (array $line): bool =>
+        (string) $line['productId'] === $quote['productId']), 'quantity')) + $quantity;
+      if ($quantity > $service->available($quote['needs']) || $productTotal > $limits['perProduct'] || $total > $limits['perOrder']
+        || count($remaining) >= self::MAX_LINES)
+      {
+        throw new HttpException(409, 'CART_STOCK', 'Stok bahan atau batas jumlah keranjang tidak mencukupi.');
+      }
+      if ($old && $duplicate && $old['rowId'] !== (int) $duplicate['id'])
+      {
+        $this->connection->prepare('DELETE FROM item_keranjang_belanja WHERE id = ? AND keranjang_id = ?')->execute([$old['rowId'], $cartId]);
+      }
+      $rowId = $duplicate['id'] ?? $old['rowId'] ?? null;
+      if ($rowId === null)
+      {
+        $this->connection->prepare("INSERT INTO item_keranjang_belanja (keranjang_id, produk_id, kuantitas, satuan_jual_saat_ini, hash_sidik_konfigurasi)
+          VALUES (?, ?, ?, 'BUKET', ?)")->execute([$cartId, $quote['productId'], $quantity, $identity]);
+        $rowId = (int) $this->connection->lastInsertId();
+      }
+      else
+      {
+        $this->connection->prepare('UPDATE item_keranjang_belanja SET produk_id = ?, kuantitas = ?, hash_sidik_konfigurasi = ? WHERE id = ? AND keranjang_id = ?')
+          ->execute([$quote['productId'], $quantity, $identity, $rowId, $cartId]);
+      }
+      $this->connection->prepare('INSERT INTO rakitan_buket_keranjang (item_keranjang_id, resep_buket_id, konfigurasi_json, harga_disetujui, versi_disetujui)
+        VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE resep_buket_id = VALUES(resep_buket_id), konfigurasi_json = VALUES(konfigurasi_json),
+        harga_disetujui = VALUES(harga_disetujui), versi_disetujui = VALUES(versi_disetujui)')
+        ->execute([$rowId, $quote['recipeId'], json_encode($draft, JSON_THROW_ON_ERROR), $quote['unitPrice'], $quote['version']]);
+      $this->connection->prepare('INSERT INTO aksi_rakitan_buket (kunci, akun_pengguna_id, sidik) VALUES (?, ?, ?)')->execute([$key, $owner, $fingerprint]);
+      $this->connection->prepare('UPDATE keranjang SET waktu_aktivitas_terakhir = UTC_TIMESTAMP() WHERE id = ?')->execute([$cartId]);
+      return ['cart' => $this->read($owner), 'merged' => (bool) $duplicate && (!$old || (int) $duplicate['id'] !== $old['rowId'])];
+    });
+  }
+
+  private function changeBouquet(int $owner, array $input, string $operation): array
+  {
+    return (new TransactionManager($this->connection))->run(function () use ($owner, $input, $operation): array
+    {
+      $this->lockOwner($owner);
+      $settings = new SystemParameterStore($this->connection);
+      $retention = $settings->value('P-25');
+      $limits = $settings->value('P-05');
+      $cartId = $this->currentCart($owner, $retention['accountDays']);
+      $lines = $this->accountLines($cartId);
+      $key = $input['lineId'];
+      if (($input['revision'] ?? null) !== $this->revision($cartId, $lines) || !isset($lines[$key]['bouquet']))
+      {
+        throw new HttpException(409, 'CART_CHANGED', 'Keranjang berubah. Muat ulang rakitan.');
+      }
+      $rowId = $lines[$key]['rowId'];
+      if ($operation === 'remove')
+      {
+        $this->persist($cartId, null, $rowId, '');
+      }
+      else
+      {
+        $previous = $lines[$key]['quantity'];
+        $lines[$key]['quantity'] = $this->quantity($input['quantity'] ?? null);
+        $snapshot = $this->snapshot($owner, $cartId, $lines, $limits, $retention);
+        $this->validateChange($snapshot['items'], $key, $limits, $previous);
+        $this->persist($cartId, $lines[$key], $rowId, 'buket');
+      }
+      return $this->read($owner);
+    });
   }
 
   private function guestLines(array $items): array
@@ -344,7 +545,7 @@ final class CartService
   private function revision(?int $cartId, array $lines): string
   {
     return hash('sha256', json_encode([$cartId, array_map(
-      static fn (array $line): array => [$line['rowId'] ?? null, $line['quantity']], $lines)], JSON_THROW_ON_ERROR));
+      static fn (array $line): array => [$line['rowId'] ?? null, $line['quantity'], $line['bouquet'] ?? null, $line['approvedVersion'] ?? null], $lines)], JSON_THROW_ON_ERROR));
   }
 
   private function rows(string $sql, array $values): array

@@ -23,6 +23,11 @@ final class CatalogMediaStorage
     return dirname(self::directory($root)) . '/order-evidence';
   }
 
+  public static function complaintEvidenceDirectory(string $root): string
+  {
+    return dirname(self::directory($root)) . '/complaint-evidence';
+  }
+
   public function upload(string $bytes, int $actorId): array
   {
     if (!CatalogImageProcessor::available())
@@ -123,13 +128,23 @@ final class CatalogMediaStorage
 
   public function prune(\PDO $connection): array
   {
+    return $this->pruneUnreferenced($connection, 'gambar_produk');
+  }
+
+  public function pruneComplaints(\PDO $connection): array
+  {
+    return $this->pruneUnreferenced($connection, 'foto_komplain');
+  }
+
+  private function pruneUnreferenced(\PDO $connection, string $table): array
+  {
     $checked = 0;
     $removed = 0;
     if (!is_dir($this->directory))
     {
       return ['checked' => 0, 'removed' => 0];
     }
-    $read = $connection->prepare('SELECT id FROM gambar_produk WHERE kunci_penyimpanan_berkas = ? LIMIT 1');
+    $read = $connection->prepare("SELECT id FROM $table WHERE kunci_penyimpanan_berkas = ? LIMIT 1");
     foreach (new \DirectoryIterator($this->directory) as $file)
     {
       if ($removed >= 500)

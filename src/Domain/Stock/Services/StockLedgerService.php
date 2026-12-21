@@ -209,9 +209,8 @@ final class StockLedgerService
     if ($m['type'] === 'PENYESUAIAN')
     {
       $adjustmentLimit = (new \RylvaGreen\Domain\Settings\SystemParameterStore($this->connection))->value('P-23')['units'];
-      if (abs($m['delta']) > $adjustmentLimit)
+      if (abs($m['delta']) > $adjustmentLimit && !$this->approvedAdjustment($m))
       {
-        // The maker-checker workflow is not connected yet; an arbitrary approver ID is not approval.
         throw new HttpException(409, 'STOCK_APPROVAL_REQUIRED', 'Penyesuaian di atas ' . $adjustmentLimit . ' unit memerlukan persetujuan SuperAdmin yang tercatat.');
       }
     }
@@ -273,6 +272,29 @@ final class StockLedgerService
       $commit->execute([$reservation['id']]);
     }
     return ['ledgerId' => $ledgerId, 'balanceAfter' => $newBalance, 'replayed' => false];
+  }
+
+  private function approvedAdjustment(array $movement): bool
+  {
+    if ($movement['referenceType'] !== 'PERSETUJUAN_STOK' || $movement['referenceId'] === null
+      || $movement['actorId'] === null || $movement['approverId'] === null || $movement['actorId'] === $movement['approverId'])
+    {
+      return false;
+    }
+    $read = $this->connection->prepare("SELECT s.usulan_perubahan_json FROM persetujuan_operasi_sensitif s
+      JOIN akun_pengguna a ON a.id = s.penyetuju_kedua_akun_id
+      WHERE s.id = ? AND s.jenis_operasi = 'PENYESUAIAN_STOK_DI_ATAS_P23' AND s.jenis_objek_target = 'produk'
+        AND s.id_objek_target = ? AND s.pengaju_akun_id = ? AND s.penyetuju_kedua_akun_id = ?
+        AND s.status_persetujuan = 'DISETUJUI_DAN_DIEKSEKUSI' AND a.peran = 'SUPERADMIN' AND a.status_akun = 'AKTIF' FOR UPDATE");
+    $read->execute([$movement['referenceId'], $movement['productId'], $movement['actorId'], $movement['approverId']]);
+    $row = $read->fetchColumn();
+    if ($row === false)
+    {
+      return false;
+    }
+    $approved = json_decode($row, true, 32, JSON_THROW_ON_ERROR)['approvedMovement'] ?? null;
+    return is_array($approved) && count($approved) === count($movement)
+      && array_diff_key($movement, $approved) === [] && $approved == $movement;
   }
 
   private function lockProduct(int $productId): array

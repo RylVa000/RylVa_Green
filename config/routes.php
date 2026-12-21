@@ -55,6 +55,20 @@ if (in_array(AppConfig::get('APP_ENV'), ['development', 'testing'], true))
 }
 if (AppConfig::boolean('BACKEND_ENABLED'))
 {
+  $routes[] = ['method' => 'GET', 'path' => '/api/staff/dashboard',
+    'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\Staff\AdminDashboardController::create()->handle($request)];
+  $routes[] = ['method' => 'GET', 'path' => '/api/staff/operational-report',
+    'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\Staff\OperationalReportController::create()->handle($request)];
+  $routes[] = ['method' => 'POST', 'path' => '/api/staff/notifications/announcement',
+    'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\NotificationController::create()->announce($request)];
+  foreach ([false, true] as $staff)
+  {
+    $path = $staff ? '/api/staff/notifications' : '/api/customer/notifications';
+    $routes[] = ['method' => 'GET', 'path' => $path,
+      'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\NotificationController::create()->handle($request, $staff, false)];
+    $routes[] = ['method' => 'POST', 'path' => $path . '/read',
+      'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\NotificationController::create()->handle($request, $staff, true)];
+  }
   $routes[] = ['method' => 'GET', 'path' => '/api_shipping.php',
     'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\PublicStore\ShippingController::create()->handle($request)];
@@ -76,7 +90,7 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
       'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\SuperAdmin\PaymentReconciliationController::create()->handle($request, $action)];
   }
-  foreach ([['GET', '/api/cart', 'read'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
+  foreach ([['GET', '/api/cart', 'read'], ['GET', '/api/bouquet', 'bouquet-read'], ['POST', '/api/bouquet/quote', 'bouquet-quote'], ['POST', '/api/bouquet/save', 'bouquet-save'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
     ['POST', '/api/cart/merge', 'merge']]
     as [$method, $path, $action])
   {
@@ -102,12 +116,14 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
   $routes[] = ['method' => 'POST', 'path' => '/webhooks/midtrans',
     'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\Webhooks\PaymentWebhookController::create()->handle($request)];
-  foreach ([['/api/orders', false], ['/api/orders/detail', true], ['/api/orders/handoff-photo', 'handoff-photo']] as [$path, $detail])
+  foreach ([['/api/orders', false], ['/api/orders/detail', true], ['/api/orders/handoff-photo', 'handoff-photo'],
+    ['/api/orders/complaint-photo', 'complaint-photo']] as [$path, $detail])
   {
     $routes[] = ['method' => 'GET', 'path' => $path,
       'handler' => static fn (Request $request): Response => CustomerOrderController::create()->handle($request, $detail)];
   }
-  foreach ([['/api/staff/orders', false], ['/api/staff/orders/detail', true]] as [$path, $detail])
+  foreach ([['/api/staff/orders', false], ['/api/staff/orders/detail', true],
+    ['/api/staff/orders/complaint-photo', 'complaint-photo']] as [$path, $detail])
   {
     $routes[] = ['method' => 'GET', 'path' => $path,
       'handler' => static fn (Request $request): Response => OrderManagementController::create()->handle($request, $detail)];
@@ -118,16 +134,41 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
     'handler' => static fn (Request $request): Response => CustomerOrderController::create()->handle($request, 'complete')];
   $routes[] = ['method' => 'POST', 'path' => '/api/orders/aftercare',
     'handler' => static fn (Request $request): Response => CustomerOrderController::create()->handle($request, 'aftercare')];
+  $routes[] = ['method' => 'POST', 'path' => '/api/orders/complaint-upload',
+    'handler' => static fn (Request $request): Response => CustomerOrderController::create()->handle($request, 'complaint-upload')];
   $routes[] = ['method' => 'POST', 'path' => '/api/staff/orders/aftercare',
     'handler' => static fn (Request $request): Response => OrderManagementController::create()->handle($request, 'aftercare')];
   foreach ([['GET', '/api/staff/products', 'read'], ['POST', '/api/staff/products/save', 'save'],
     ['POST', '/api/staff/products/delete', 'delete'], ['POST', '/api/staff/products/variant-delete', 'variant-delete'],
     ['POST', '/api/staff/products/upload', 'upload'], ['POST', '/api/staff/products/stock-receipt', 'stock-receipt'],
+    ['GET', '/api/staff/products/stock-workspace', 'stock-workspace'], ['POST', '/api/staff/products/stock-movement', 'stock-movement'],
+    ['POST', '/api/staff/products/stock-decision', 'stock-decision'],
     ['GET', '/catalog/image', 'image']] as [$method, $path, $action])
   {
     $routes[] = ['method' => $method, 'path' => $path,
       'handler' => static fn (Request $request): Response =>
         \RylvaGreen\Http\Controllers\Staff\ProductAdminController::create()->handle($request, $action)];
+  }
+  foreach ([['GET', '/api/staff/bouquets', 'read'], ['POST', '/api/staff/bouquets/save', 'save'], ['POST', '/api/staff/bouquets/job', 'job']] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
+      \RylvaGreen\Http\Controllers\Staff\BouquetProductionController::create()->handle($request, $action)];
+  }
+  foreach ([['GET', '/api/staff/calendar', 'read'], ['POST', '/api/staff/calendar/add', 'add'],
+    ['POST', '/api/staff/calendar/edit', 'edit'], ['POST', '/api/staff/calendar/reopen', 'reopen'],
+    ['POST', '/api/staff/calendar/capacity', 'capacity'], ['POST', '/api/staff/calendar/reschedule', 'reschedule']] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
+      \RylvaGreen\Http\Controllers\Staff\DeliveryCalendarController::create()->handle($request, $action)];
+  }
+  foreach ([['GET', '/api/staff/materials', 'read'], ['POST', '/api/staff/materials/save', 'save'],
+    ['POST', '/api/staff/materials/toggle', 'toggle'], ['POST', '/api/staff/materials/delete', 'delete'],
+    ['POST', '/api/staff/materials/movement', 'movement'], ['POST', '/api/staff/materials/release', 'release'],
+    ['POST', '/api/staff/materials/decision', 'decision']] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path,
+      'handler' => static fn (Request $request): Response =>
+        \RylvaGreen\Http\Controllers\Staff\MaterialInventoryController::create()->handle($request, $action)];
   }
   foreach ([['GET', '/api/staff/taxonomy', 'read'], ['POST', '/api/staff/taxonomy/save', 'save'],
     ['POST', '/api/staff/taxonomy/delete', 'delete'], ['POST', '/api/staff/taxonomy/option-save', 'option-save'],

@@ -168,6 +168,13 @@ body.product-detail-page
   color: var(--primary);
 }
 
+.product-labels .product-label-fresh
+{
+  background: #fff1dd;
+  border-color: #ca9b52;
+  color: #784b18;
+}
+
 .product-pricing
 {
   display: flex;
@@ -582,6 +589,18 @@ body.product-detail-page
 {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.product-bouquet-purchase
+{
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.product-bouquet-purchase .product-button
+{
+  width: 100%;
+  color: var(--color-accent-ink);
 }
 
 .product-purchase

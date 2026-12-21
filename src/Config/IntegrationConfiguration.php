@@ -96,22 +96,9 @@ final class IntegrationConfiguration
 
   public static function fromEnvironment(): array
   {
-    return self::normalize([
-      'google' => [
-        'enabled' => AppConfig::boolean('GOOGLE_ENABLED'),
-        'clientId' => AppConfig::get('GOOGLE_CLIENT_ID', ''),
-        'clientSecret' => AppConfig::get('GOOGLE_CLIENT_SECRET', ''),
-        'redirectUri' => AppConfig::get('GOOGLE_REDIRECT_URI', ''),
-      ],
-      'payment' => [
-        'enabled' => AppConfig::boolean('PAYMENT_ENABLED'),
-        'provider' => AppConfig::get('PAYMENT_PROVIDER', 'midtrans'),
-        'mode' => AppConfig::get('PAYMENT_MODE', 'sandbox'),
-        'merchantId' => AppConfig::get('PAYMENT_MERCHANT_ID', ''),
-        'clientKey' => AppConfig::get('PAYMENT_CLIENT_KEY', ''),
-        'serverKey' => AppConfig::get('PAYMENT_SERVER_KEY', ''),
-        'signatureSecretKey' => AppConfig::get('PAYMENT_WEBHOOK_SECRET', ''),
-      ],
+    return self::normalizeEnvironment([
+      'google' => self::googleSettings(),
+      'payment' => self::paymentSettings(),
       'courier' => [
         'enabled' => AppConfig::boolean('COURIER_ENABLED'),
         'provider' => AppConfig::get('COURIER_PROVIDER', 'unconfigured'),
@@ -120,7 +107,45 @@ final class IntegrationConfiguration
         'webhookSecret' => AppConfig::get('COURIER_WEBHOOK_SECRET', ''),
         'allowBillableRequests' => AppConfig::boolean('COURIER_ALLOW_BILLABLE_REQUESTS'),
       ],
-    ], AppConfig::get('APP_BASE_URL', '') ?? '', AppConfig::get('APP_ENV') === 'production');
+    ]);
+  }
+
+  public static function googleFromEnvironment(): array
+  {
+    return self::normalizeEnvironment(['google' => self::googleSettings()])['google'];
+  }
+
+  public static function paymentFromEnvironment(): array
+  {
+    return self::normalizeEnvironment(['payment' => self::paymentSettings()])['payment'];
+  }
+
+  private static function googleSettings(): array
+  {
+    return [
+      'enabled' => AppConfig::boolean('GOOGLE_ENABLED'),
+      'clientId' => AppConfig::get('GOOGLE_CLIENT_ID', ''),
+      'clientSecret' => AppConfig::get('GOOGLE_CLIENT_SECRET', ''),
+      'redirectUri' => AppConfig::get('GOOGLE_REDIRECT_URI', ''),
+    ];
+  }
+
+  private static function paymentSettings(): array
+  {
+    return [
+      'enabled' => AppConfig::boolean('PAYMENT_ENABLED'),
+      'provider' => AppConfig::get('PAYMENT_PROVIDER', 'midtrans'),
+      'mode' => AppConfig::get('PAYMENT_MODE', 'sandbox'),
+      'merchantId' => AppConfig::get('PAYMENT_MERCHANT_ID', ''),
+      'clientKey' => AppConfig::get('PAYMENT_CLIENT_KEY', ''),
+      'serverKey' => AppConfig::get('PAYMENT_SERVER_KEY', ''),
+      'signatureSecretKey' => AppConfig::get('PAYMENT_WEBHOOK_SECRET', ''),
+    ];
+  }
+
+  private static function normalizeEnvironment(array $settings): array
+  {
+    return self::normalize($settings, AppConfig::get('APP_BASE_URL', ''), AppConfig::get('APP_ENV') === 'production');
   }
 
   public static function privateSecrets(array $input): array

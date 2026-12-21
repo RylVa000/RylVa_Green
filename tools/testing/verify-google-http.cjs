@@ -48,6 +48,7 @@ async function verify()
     const jar = new Map();
     let csrf = "";
     return {
+      jar,
       async request(route, values = null, options = {})
       {
         const response = await fetch(origin + route,
@@ -68,10 +69,10 @@ async function verify()
       }
     };
   }
-  const authorize = async (browser, code, returnTo = "/pages/customer/account.html") =>
+  const authorize = async (browser, code, returnTo = "/pages/customer/account.html", remember = false) =>
   {
     await browser.request("/auth/config");
-    const start = await browser.request("/auth/google/start", { returnTo });
+    const start = await browser.request("/auth/google/start", { returnTo, remember });
     check(start.status === 200 && start.data.authorizationUrl.startsWith("https://accounts.google.com/"),
       "Google start returns only the fixed authorization destination: " + code);
     const state = new URL(start.data.authorizationUrl).searchParams.get("state");
@@ -99,7 +100,7 @@ async function verify()
     check(!(await browser.request("/staff/auth/config")).data.googleAvailable, "Staff authentication never advertises Google sign-in");
     check((await browser.request("/auth/google/context")).status === 422, "A browser without verified provider context cannot provision an account");
     check((await browser.request("/auth/google/start", {}, { noCsrf: true })).status === 403, "Starting OAuth requires the customer's CSRF proof");
-    let flow = await authorize(browser, "new", "/pages/customer/checkout.html?cart=retained");
+    let flow = await authorize(browser, "new", "/pages/customer/checkout.html?cart=retained", true);
     check(flow.response.status === 302 && flow.response.location === "/pages/auth/customer-login.html?google=continue",
       "A new provider identity reaches consent without an automatic account or session");
     check((await browser.request("/auth/session")).status === 401, "A successful Google callback alone is not a newly registered account");
@@ -119,10 +120,16 @@ async function verify()
     check(response.data.account.role === "CUSTOMER" && response.data.account.email === "google-new@auth.example.test",
       "Client-supplied email or role cannot replace the server-verified Google identity");
     check((await browser.request(flow.callback)).location.includes("googleResult=expired"), "A completed callback cannot be replayed to create another account");
+    browser.jar.delete("__Host-rg_sid");
+    check(browser.jar.has("__Host-rg_remember") && (await browser.request("/auth/session")).status === 200,
+      "Remember preference survives new Google registration and browser restart");
     const linked = client();
-    flow = await authorize(linked, "new", "/pages/customer/wishlist.html");
+    flow = await authorize(linked, "new", "/pages/customer/wishlist.html", true);
     check(flow.response.location === "/pages/customer/wishlist.html" && (await linked.request("/auth/session")).status === 200,
       "A previously linked Google subject authenticates its active customer directly");
+    linked.jar.delete("__Host-rg_sid");
+    check(linked.jar.has("__Host-rg_remember") && (await linked.request("/auth/session")).status === 200,
+      "An existing Google customer can restore a remembered browser");
     const renamed = client();
     await authorize(renamed, "new-email");
     check((await renamed.request("/auth/session")).data.account.email === "google-new@auth.example.test",

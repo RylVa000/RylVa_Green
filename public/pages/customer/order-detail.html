@@ -11,18 +11,21 @@
   <script src="../../assets/js/shared/backend-client.js" defer></script>
   <script src="../../assets/js/storefront/cart-live-repository.js" defer></script>
   <script src="../../assets/js/storefront/wishlist-live-repository.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/shared/notification-popover.css">
+  <script src="../../assets/js/shared/notification-popover.js" defer></script>
   <script src="../../assets/js/storefront/storefront-shell.js" defer></script>
   <script src="../../assets/js/storefront/storefront-product-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/wishlist-preview-repository.js" defer></script>
   <script src="../../assets/js/storefront/wishlist-store.js" defer></script>
-  <link rel="stylesheet" href="../../assets/css/storefront/order-detail.css?v=20261205-kurir">
-  <link rel="stylesheet" href="../../assets/css/storefront/customer-status.css">
+  <link rel="stylesheet" href="../../assets/css/storefront/order-detail.css?v=20261217-komplain-r7">
+  <link rel="stylesheet" href="../../assets/css/storefront/customer-status.css?v=20261217-komplain-r7">
   <script src="../../assets/js/storefront/payment-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/order-detail-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/orders-preview-repository.js" defer></script>
   <script src="../../assets/js/storefront/order-navigation.js" defer></script>
-  <script src="../../assets/js/storefront/orders-live-repository.js" defer></script>
-  <script src="../../assets/js/storefront/order-detail.js?v=20261205-kurir" defer></script>
+  <script src="../../assets/js/storefront/orders-live-repository.js?v=20261217-komplain" defer></script>
+  <script src="../../assets/js/shared/carrier-timeline.js" defer></script>
+  <script src="../../assets/js/storefront/order-detail.js?v=20261217-komplain-r8" defer></script>
   <script src="../../assets/js/storefront/cart-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/bouquet-preview-data.js" defer></script>
   <script src="../../assets/js/storefront/bouquet-cart-preview.js" defer></script>
@@ -229,6 +232,27 @@
       <button class="icon-button" type="button" data-action="close-dialog" aria-label="Tutup dialog">
         <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
       </button>
+      <div id="tracking-tabs" class="tracking-tabs" role="tablist" aria-label="Riwayat pengiriman dan pesanan" hidden>
+        <button
+          id="tracking-carrier-tab"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="tracking-carrier-panel"
+        >
+          Riwayat Kurir
+        </button>
+        <button
+          id="tracking-order-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="tracking-order-panel"
+          tabindex="-1"
+        >
+          Status Pesanan
+        </button>
+      </div>
     </div>
     <div id="dialog-content"></div>
   </dialog>

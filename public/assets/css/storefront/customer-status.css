@@ -57,3 +57,39 @@
   background: var(--customer-status-danger-surface);
   color: var(--customer-status-danger-ink);
 }
+
+.shipping-complaint-status
+{
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.payment-page .customer-complaint-badge[data-status]
+{
+  background: var(--customer-status-danger-surface);
+  color: var(--customer-status-danger-ink);
+  white-space: normal;
+}
+
+.payment-page .customer-complaint-badge[data-status="Disetujui"]
+{
+  background: var(--customer-status-success-surface);
+  color: var(--customer-status-success-ink);
+}
+
+.payment-page .customer-complaint-badge[data-status="Selesai"]
+{
+  background: var(--customer-status-neutral-surface);
+  color: var(--customer-status-neutral-ink);
+}
+
+.my-orders-page .order-card-header > .order-card-badges
+{
+  flex-wrap: nowrap;
+  gap: var(--space-xs);
+  margin-inline-start: auto;
+  min-width: 0;
+}

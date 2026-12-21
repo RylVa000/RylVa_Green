@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Domain\Orders;
 
 use PDO;
+use RylvaGreen\Domain\Notifications\NotificationEvents;
 
 final class OrderHistory
 {
@@ -15,5 +16,6 @@ final class OrderHistory
         jenis_pelaku, pelaku_akun_id, alasan_transisi, kode_ph_terkait, dibuat_pada)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())')
       ->execute([$id, $transition, $before, $after, $payment, $actor, $actorId, $reason, $case]);
+    (new NotificationEvents($connection))->history($id, (int) $connection->lastInsertId(), $transition, $payment);
   }
 }

@@ -2,6 +2,11 @@
 
 document.documentElement.classList.add("js");
 const materialPageSize = 5;
+const materialLive = document.documentElement.dataset.backendEnabled === "true";
+let materialAdjustmentLimit = 20;
+let materialRequest = null;
+let materialLiveReady = false;
+const materialClient = materialLive ? window.RylvaBackend?.channel("/staff/auth/config") : null;
 const materialTypeLabels =
 {
   opening: "Saldo awal",
@@ -18,6 +23,30 @@ let materialDirty = false;
 let materialSaving = false;
 let materialSequence = 100;
 let materialLoadState = new URLSearchParams(location.search).get("state") || "full";
+if (materialLive)
+{
+  productionMaterials.length = 0;
+  materialLedger.length = 0;
+  materialAllocations.length = 0;
+  materialApprovals.length = 0;
+  materialHistory.length = 0;
+  materialJobs.length = 0;
+  for (const key of Object.keys(materialLocations))
+  {
+    delete materialLocations[key];
+  }
+  materialLoadState = "loading";
+  Object.assign(materialTypeLabels, { allocate: "Alokasi bahan", release: "Pelepasan alokasi", conversion: "Konversi barang dagangan" });
+  materialCategories.splice(0, materialCategories.length,
+    { id: "flowers", name: "Bunga potong", units: ["batang", "ikat"] },
+    { id: "filler", name: "Filler", units: ["batang", "ikat"] },
+    { id: "foliage", name: "Daun hias", units: ["batang", "ikat"] },
+    { id: "wrapping", name: "Pembungkus", units: ["lembar", "meter", "pcs", "set"] },
+    { id: "ribbon", name: "Pita & tali", units: ["meter", "pcs", "set"] },
+    { id: "foam", name: "Floral foam", units: ["balok", "pcs", "set"] },
+    { id: "cards", name: "Kartu ucapan", units: ["lembar", "pcs", "set"] },
+    { id: "accessories", name: "Perlengkapan rangkai", units: ["pcs", "set", "lembar", "meter", "ikat"] });
+}
 const materialInitialData = structuredClone(
 {
   materials: productionMaterials,
@@ -76,14 +105,14 @@ function mFind(id = materialState.material)
 
 function mFactor(material)
 {
-  return material.unit === "meter" ? 100 : 1;
+  return materialLive || material.unit === "meter" ? 100 : 1;
 }
 
 function mQuantity(units, material, withUnit = true)
 {
   const number = new Intl.NumberFormat("id-ID",
   {
-    maximumFractionDigits: material.unit === "meter" ? 2 : 0
+    maximumFractionDigits: materialLive || material.unit === "meter" ? 2 : 0
   }).format(units / mFactor(material));
   return withUnit ? `${number} ${material.unit}` : number;
 }
@@ -110,6 +139,11 @@ function mExpired(material, batchId)
 
 function mStock(material, locationId = materialState.location, batchId = null)
 {
+  if (materialLive)
+  {
+    const stock = material.balances?.[locationId];
+    return (batchId === null ? stock : stock?.batches?.[batchId]) || { balance: 0, allocated: 0, expired: 0, available: 0, removable: 0 };
+  }
   const entries = materialLedger.filter((entry) => entry.materialId === material.id
     && entry.locationId === locationId && (batchId === null || entry.batchId === batchId));
   const balance = entries.reduce((sum, entry) => sum + entry.units, 0);
@@ -129,6 +163,10 @@ function mStock(material, locationId = materialState.location, batchId = null)
 
 function mReferenced(id)
 {
+  if (materialLive)
+  {
+    return Boolean(mFind(id)?.referenced);
+  }
   return materialLedger.some((entry) => entry.materialId === id)
     || materialAllocations.some((entry) => entry.materialId === id)
     || materialApprovals.some((entry) => entry.materialId === id);
@@ -195,8 +233,8 @@ function readMaterialState()
   const choose = (key, allowed, fallback) => allowed.includes(query.get(key)) ? query.get(key) : fallback;
   return {
     workspace: choose("workspace", ["materials", "movements", "usage", "approvals"], "materials"),
-    location: choose("location", ["pusat", "toko"], "pusat"),
-    role: choose("role", ["admin", "superadmin"], "admin"),
+    location: materialLive ? query.get("location") || "" : choose("location", ["pusat", "toko"], "pusat"),
+    role: materialLive ? (window.RylvaStaffSession?.account?.role === "SUPERADMIN" ? "superadmin" : "admin") : choose("role", ["admin", "superadmin"], "admin"),
     material: query.get("material") || "",
     mode: choose("mode", ["view", "new", "edit", "receipt", "adjustment", "damage", "transfer", "allocate", "consume", "review"], "view"),
     tab: choose("tab", ["info", "batches", "usage", "activity"], "info"),
@@ -305,6 +343,10 @@ function mFeedback(text, warning = false)
 
 function mActor()
 {
+  if (materialLive)
+  {
+    return window.RylvaStaffSession?.account?.name || "Staf";
+  }
   return materialState.role === "superadmin" ? "SuperAdmin RylVa" : "Admin RylVa";
 }
 
@@ -362,22 +404,37 @@ async function mSave(form, mutation, message, destination)
   }
 
   let saved = false;
+  let result = null;
+  let readFailed = false;
 
   try
   {
-    await new Promise((resolve) => setTimeout(resolve, 240));
-    const simulate = document.getElementById("material-fail-save");
-
-    if (simulate.checked)
+    if (!materialLive)
     {
-      simulate.checked = false;
-      throw new Error("Simpan gagal pada simulasi ini. Isian tetap tersedia; periksa lalu coba lagi.");
+      await new Promise((resolve) => setTimeout(resolve, 240));
+      const simulate = document.getElementById("material-fail-save");
+      if (simulate.checked)
+      {
+        simulate.checked = false;
+        throw new Error("Simpan gagal pada simulasi ini. Isian tetap tersedia; periksa lalu coba lagi.");
+      }
     }
-
-    mutation();
+    result = await mutation();
     saved = true;
     materialDraft = null;
     materialDirty = false;
+    if (materialLive)
+    {
+      try
+      {
+        await mReadLive();
+      }
+      catch
+      {
+        readFailed = true;
+        materialLoadState = "error";
+      }
+    }
   }
   catch (error)
   {
@@ -397,13 +454,99 @@ async function mSave(form, mutation, message, destination)
 
   if (saved)
   {
-    Object.assign(materialState, { mode: "view" }, destination);
+    Object.assign(materialState, { mode: "view" }, typeof destination === "function" ? destination(result) : destination);
+    if (readFailed)
+    {
+      materialState.material = "";
+    }
     writeMaterialUrl();
     renderMaterials();
-    mFeedback(message);
+    mFeedback(readFailed ? "Pencatatan sudah tersimpan. Data terbaru belum dapat dimuat; gunakan Coba lagi." : typeof message === "function" ? message(result) : message, readFailed);
     window.scrollTo(0, 0);
     document.getElementById("material-feedback").focus({ preventScroll: true });
   }
+}
+
+async function mReadLive()
+{
+  const result = await materialClient.request("/api/staff/materials");
+  productionMaterials.splice(0, productionMaterials.length, ...result.materials);
+  materialLedger.splice(0, materialLedger.length, ...result.ledger);
+  materialAllocations.splice(0, materialAllocations.length, ...result.allocations);
+  materialApprovals.splice(0, materialApprovals.length, ...result.approvals);
+  materialHistory.splice(0, materialHistory.length, ...result.history);
+  materialJobs.splice(0, materialJobs.length, ...result.jobs);
+  materialSnapshot = result.today;
+  materialAdjustmentLimit = result.adjustmentLimit;
+  for (const key of Object.keys(materialLocations))
+  {
+    delete materialLocations[key];
+  }
+  for (const location of result.locations)
+  {
+    materialLocations[String(location.id)] = location.name + (location.status === "AKTIF" ? "" : " (nonaktif)");
+  }
+  const select = document.getElementById("material-location");
+  select.replaceChildren(...Object.entries(materialLocations).map(([id, name]) => new Option(name, id)));
+  if (!materialLocations[materialState.location])
+  {
+    materialState.location = String(result.locations[0]?.id ?? "");
+  }
+  materialState.role = window.RylvaStaffSession.account.role === "SUPERADMIN" ? "superadmin" : "admin";
+  materialLoadState = "full";
+  materialLiveReady = true;
+}
+
+async function mLiveMutation(action, body, idempotent = false)
+{
+  if (!materialLiveReady)
+  {
+    throw new Error("Layanan bahan belum tersedia. Muat ulang terlebih dahulu.");
+  }
+  if (!idempotent)
+  {
+    return materialClient.request("/api/staff/materials/" + action, body);
+  }
+  const fingerprint = JSON.stringify([action, body]);
+  if (materialRequest && materialRequest.fingerprint !== fingerprint)
+  {
+    throw new Error("Hasil pencatatan sebelumnya belum diketahui. Ulangi isian yang sama atau muat ulang dan periksa riwayat.");
+  }
+  materialRequest ||= { fingerprint, key: crypto.randomUUID() };
+  try
+  {
+    const result = await materialClient.request("/api/staff/materials/" + action, { ...body, idempotencyKey: materialRequest.key });
+    materialRequest = null;
+    return result;
+  }
+  catch (error)
+  {
+    if (error.status >= 400 && error.status < 500)
+    {
+      materialRequest = null;
+    }
+    throw error;
+  }
+}
+
+async function mRefreshLive()
+{
+  materialLoadState = "loading";
+  materialLiveReady = false;
+  renderMaterials();
+  try
+  {
+    await mReadLive();
+  }
+  catch (error)
+  {
+    materialLoadState = "error";
+    renderMaterials();
+    mFeedback(error.message, true);
+    return;
+  }
+  renderMaterials();
+  window.RylvaStaffSession.applyIdentity();
 }
 
 function mTable(headers, rows, label)
@@ -544,10 +687,13 @@ function renderMaterials()
   root.replaceChildren();
   document.getElementById("material-feedback").hidden = true;
   document.getElementById("material-location").value = materialState.location;
-  document.getElementById("material-profile").value = materialState.role;
-  document.getElementById("material-load-state").value = materialLoadState;
-  document.getElementById("profile-name").textContent = mActor();
-  document.getElementById("preview-role").textContent = `Pratinjau ${materialState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
+  if (!materialLive)
+  {
+    document.getElementById("material-profile").value = materialState.role;
+    document.getElementById("material-load-state").value = materialLoadState;
+    document.getElementById("profile-name").textContent = mActor();
+    document.getElementById("preview-role").textContent = `Pratinjau ${materialState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
+  }
   document.querySelectorAll("[data-superadmin-only]").forEach((node) => node.hidden = materialState.role !== "superadmin");
   document.querySelectorAll("[data-role-link]").forEach((link) =>
   {
@@ -569,6 +715,17 @@ function renderMaterials()
   const title = document.getElementById("material-page-title");
   title.textContent = "Bahan Produksi";
   document.getElementById("material-page-intro").textContent = "Jaga bahan siap pakai untuk setiap rangkaian.";
+
+  if (materialLive && materialLoadState !== "full")
+  {
+    document.getElementById("material-page-actions").hidden = true;
+    renderMaterialWorkspace(root);
+    return;
+  }
+  if (materialLive && !materialState.location)
+  {
+    root.append(mNote("Belum ada lokasi persediaan. SuperAdmin dapat menyiapkan lokasi pertama melalui penerimaan bahan.", true));
+  }
 
   if (materialState.material && !mFind())
   {
@@ -639,7 +796,10 @@ function renderMaterialWorkspace(root)
       {
         panel.append(mNode("div", "skeleton-row"));
       }
-      panel.append(mButton("Tampilkan data contoh", "retry"));
+      if (!materialLive)
+      {
+        panel.append(mButton("Tampilkan data contoh", "retry"));
+      }
     }
     else
     {
@@ -924,11 +1084,17 @@ function renderMaterialDetail(root)
       ["Status bahan", material.active ? "Aktif" : "Nonaktif"],
       ["Satuan dasar", material.unit],
       ["Ambang minimum", `${material.minimum} ${material.unit}`],
+      ...(materialLive ? [["Harga modal per satuan", "Rp " + new Intl.NumberFormat("id-ID").format(material.cost)],
+        ["Masa simpan", material.shelfLife ? `${material.shelfLife} hari` : "Belum diatur"]] : []),
       ["Pelacakan batch", material.batchTracked ? "Batch dan batas pakai" : "Tidak dilacak"],
       ["Kemasan penerimaan", material.packaging.length
         ? material.packaging.map((pack) => `1 ${pack.name} = ${pack.factor} ${material.unit}`).join("; ") : "Satuan dasar"]
     ]));
     panel.append(mNode("h3", "", "Penyimpanan"), mNode("p", "", material.storage));
+    if (materialLive && material.inconsistent)
+    {
+      panel.append(mNote("Saldo ringkasan dan lokasi berbeda. Periksa persediaan sebelum melakukan mutasi.", true));
+    }
 
     if (material.notes)
     {
@@ -1088,14 +1254,14 @@ function renderMaterialUsage(root, materialId = "")
       const item = mNode("li", "material-allocation");
       const information = mNode("div");
       information.append(mNode("strong", "", `${material.name}, ${mQuantity(mAllocationRemaining(allocation), material)}`));
-      information.append(mNode("p", "", `${job.id}, ${job.name}`));
-      information.append(mNode("p", "product-help", `${job.order}${allocation.batchId ? `, batch ${allocation.batchId}` : ""}`));
+      information.append(mNode("p", "", `${job?.code || job?.id || allocation.jobId}, ${job?.name || "Produksi tercatat"}`));
+      information.append(mNode("p", "product-help", `${job?.order || ""}${allocation.batchId ? `, batch ${allocation.batchId}` : ""}`));
       const actions = mNode("div", "work-form-footer");
       const use = mButton("Catat pemakaian", "consume", false,
       {
         id: material.id, allocation: allocation.id
       });
-      use.disabled = mExpired(material, allocation.batchId) || !material.active;
+      use.disabled = mExpired(material, allocation.batchId) || !material.active || (materialLive && !job?.active);
       actions.append(use, mButton("Lepaskan alokasi", "release", false, { allocation: allocation.id }));
       information.append(mExpired(material, allocation.batchId)
         ? mNote("Batch alokasi telah melewati batas pakai. Lepaskan alokasi dan periksa bahan pengganti.", true)
@@ -1153,7 +1319,7 @@ function renderMaterialApprovals(root)
     item.append(mNode("p", "", `${material.name}, ${request.units > 0 ? "+" : ""}${mQuantity(request.units, material)}`),
       mNode("p", "", request.reason), mNode("p", "product-help", `${request.reference}, ${request.actor}, ${mDate(request.at)}`));
 
-    if (request.status === "pending" && materialState.role === "superadmin")
+    if (request.status === "pending" && materialState.role === "superadmin" && (!materialLive || request.canDecide))
     {
       item.append(mButton("Tinjau penyesuaian", "review", false, { request: request.id, id: material.id }));
     }
@@ -1205,6 +1371,25 @@ async function mAction(button)
   }
   const action = button.dataset.materialAction;
   const material = mFind(button.dataset.id || materialState.material);
+
+  if (materialLive && ["receipt", "adjustment", "damage", "transfer", "allocate", "consume"].includes(action))
+  {
+    if (!materialLiveReady || !materialState.location || !productionMaterials.length)
+    {
+      mFeedback("Tambahkan bahan dan pastikan lokasi stok tersedia terlebih dahulu.", true);
+      return;
+    }
+    if (materialState.location === "initial" && action !== "receipt")
+    {
+      mFeedback("Catat barang masuk pertama untuk menyiapkan lokasi stok.", true);
+      return;
+    }
+    if (action === "allocate" && !materialJobs.some((job) => job.active && job.locationId === materialState.location))
+    {
+      mFeedback("Belum ada pekerjaan produksi aktif di lokasi ini.", true);
+      return;
+    }
+  }
 
   if (action === "list")
   {
@@ -1261,6 +1446,11 @@ async function mAction(button)
   }
   else if (action === "retry")
   {
+    if (materialLive)
+    {
+      await mRefreshLive();
+      return;
+    }
     materialLoadState = "full";
     mWriteLoadState();
     renderMaterials();
@@ -1299,6 +1489,12 @@ async function mAction(button)
 
     if (reason)
     {
+      if (materialLive)
+      {
+        await mSave(document.getElementById("material-view"), () => mLiveMutation("release", { allocationId: allocation.id, reason }, true),
+          "Sisa alokasi dilepaskan. Saldo fisik tetap.");
+        return;
+      }
       await mSave(document.getElementById("material-view"), () =>
       {
         const remaining = mAllocationRemaining(allocation);
@@ -1334,6 +1530,12 @@ async function mAction(button)
 
     if (reason)
     {
+      if (materialLive)
+      {
+        await mSave(document.getElementById("material-view"), () => mLiveMutation(action, { id: material.id, version: material.version, reason }),
+          action === "delete" ? "Bahan tanpa riwayat dihapus." : `${label} berhasil dicatat.`, action === "delete" ? { material: "" } : {});
+        return;
+      }
       await mSave(document.getElementById("material-view"), () =>
       {
         if (action === "delete")
@@ -1449,6 +1651,10 @@ window.addEventListener("popstate", async () =>
     return;
   }
   materialState = next;
+  if (materialLive && !materialLocations[materialState.location])
+  {
+    materialState.location = Object.keys(materialLocations)[0] || "";
+  }
   materialDraft = null;
   materialDirty = false;
   renderMaterials();
@@ -1456,6 +1662,22 @@ window.addEventListener("popstate", async () =>
 
 document.addEventListener("DOMContentLoaded", () =>
 {
+  if (materialLive)
+  {
+    document.querySelector(".product-preview-controls").hidden = true;
+    document.getElementById("material-profile").disabled = true;
+    document.getElementById("material-load-state").disabled = true;
+    document.getElementById("material-fail-save").disabled = true;
+    renderMaterials();
+    window.RylvaStaffSession?.ready.then((account) =>
+    {
+      if (account)
+      {
+        mRefreshLive();
+      }
+    });
+    return;
+  }
   if (materialLoadState === "empty")
   {
     mEmptyData();

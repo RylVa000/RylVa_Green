@@ -28,14 +28,14 @@
         await load("../../shared/admin-shell.js");
         await load("products-catalog-view.js");
         await load("products-live-editor.js");
-        await load("products-editor.js");
+        await load("products-editor.js?v=20261213-unit");
         await load("products-backend.js");
       }
       else
       {
         await load("taxonomy-data.js");
         await load("products.js");
-        await load("products-editor.js");
+        await load("products-editor.js?v=20261213-unit");
         document.dispatchEvent(new Event("rylva-products-preview-ready"));
       }
     }

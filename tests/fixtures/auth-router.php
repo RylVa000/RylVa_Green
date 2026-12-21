@@ -83,6 +83,25 @@ $controller = new AuthController($connection, $settings,
     }
   }, static fn (string $password): bool => false, new AuthFixtureMailTransport($fixture['directory']));
 $routes = [];
+$routes[] = ['method' => 'GET', 'path' => '/api/staff/dashboard',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\AdminDashboardController($connection))->handle($request)];
+  $routes[] = ['method' => 'GET', 'path' => '/api/staff/operational-report',
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Staff\OperationalReportController($connection))->handle($request)];
+$routes[] = ['method' => 'POST', 'path' => '/api/staff/notifications/announcement',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\NotificationController($connection, $baseUrl))->announce($request)];
+foreach ([false, true] as $staff)
+{
+  $path = $staff ? '/api/staff/notifications' : '/api/customer/notifications';
+  $routes[] = ['method' => 'GET', 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\NotificationController($connection, $baseUrl))->handle($request, $staff, false)];
+  $routes[] = ['method' => 'POST', 'path' => $path . '/read',
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\NotificationController($connection, $baseUrl))->handle($request, $staff, true)];
+}
 $routes[] = ['method' => 'GET', 'path' => '/api/superadmin/financial-report',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection))->handle($request)];
@@ -104,7 +123,7 @@ $routes[] = ['method' => 'GET', 'path' => '/api_shipping.php',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\PublicStore\ShippingController($connection,
       [...require $fixture['root'] . '/config/shipping_config.php', 'sessionSecret' => $settings['sessionSecret']]))->handle($request)];
-foreach ([['GET', '/api/cart', 'read'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
+foreach ([['GET', '/api/cart', 'read'], ['GET', '/api/bouquet', 'bouquet-read'], ['POST', '/api/bouquet/quote', 'bouquet-quote'], ['POST', '/api/bouquet/save', 'bouquet-save'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
   ['POST', '/api/cart/merge', 'merge']]
   as [$method, $path, $action])
 {
@@ -163,12 +182,35 @@ $routes[] = ['method' => 'POST', 'path' => '/api/staff/orders/aftercare',
 foreach ([['GET', '/api/staff/products', 'read'], ['POST', '/api/staff/products/save', 'save'],
   ['POST', '/api/staff/products/delete', 'delete'], ['POST', '/api/staff/products/variant-delete', 'variant-delete'],
   ['POST', '/api/staff/products/upload', 'upload'], ['POST', '/api/staff/products/stock-receipt', 'stock-receipt'],
+  ['GET', '/api/staff/products/stock-workspace', 'stock-workspace'], ['POST', '/api/staff/products/stock-movement', 'stock-movement'],
+  ['POST', '/api/staff/products/stock-decision', 'stock-decision'],
   ['GET', '/catalog/image', 'image']] as [$method, $path, $action])
 {
   $routes[] = ['method' => $method, 'path' => $path,
     'handler' => static fn (Request $request): Response =>
       (new \RylvaGreen\Http\Controllers\Staff\ProductAdminController($connection,
         [...$settings, 'catalogMediaDirectory' => $fixture['directory'] . '/catalog-media']))->handle($request, $action)];
+}
+foreach ([['GET', '/api/staff/bouquets', 'read'], ['POST', '/api/staff/bouquets/save', 'save'], ['POST', '/api/staff/bouquets/job', 'job']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\BouquetProductionController($connection, $settings))->handle($request, $action)];
+}
+foreach ([['GET', '/api/staff/calendar', 'read'], ['POST', '/api/staff/calendar/add', 'add'], ['POST', '/api/staff/calendar/edit', 'edit'],
+  ['POST', '/api/staff/calendar/reopen', 'reopen'], ['POST', '/api/staff/calendar/capacity', 'capacity'],
+  ['POST', '/api/staff/calendar/reschedule', 'reschedule']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\DeliveryCalendarController($connection, $settings))->handle($request, $action)];
+}
+foreach ([['GET', '/api/staff/materials', 'read'], ['POST', '/api/staff/materials/save', 'save'],
+  ['POST', '/api/staff/materials/toggle', 'toggle'], ['POST', '/api/staff/materials/delete', 'delete'],
+  ['POST', '/api/staff/materials/movement', 'movement'], ['POST', '/api/staff/materials/release', 'release'],
+  ['POST', '/api/staff/materials/decision', 'decision']] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\Staff\MaterialInventoryController($connection, $settings))->handle($request, $action)];
 }
 foreach ([['GET', '/api/staff/taxonomy', 'read'], ['POST', '/api/staff/taxonomy/save', 'save'],
   ['POST', '/api/staff/taxonomy/delete', 'delete'], ['POST', '/api/staff/taxonomy/option-save', 'option-save'],

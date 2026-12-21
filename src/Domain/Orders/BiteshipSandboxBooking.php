@@ -17,19 +17,55 @@ final class BiteshipSandboxBooking
     'sicepat' => ['reg', 'best', 'gokil'],
   ];
 
-  public static function available(array $order): bool
+  // Layanan parcel dengan COD yang dikonfirmasi dalam dokumentasi Rates API.
+  private const COD_SERVICES = [
+    'jne' => ['ctc'],
+    'sicepat' => ['reg', 'best'],
+  ];
+  private const MAX_COD_RUPIAH = 15_000_000;
+  private const COD_DISBURSEMENT = '7_days';
+
+  public static function configured(): bool
   {
-    $courier = strtolower($order['kode_kurir_pilihan'] ?? '');
-    $service = strtolower($order['layanan_kurir_pilihan'] ?? '');
-    return $order['status_pesanan'] === 'SEDANG_DISIAPKAN'
-      && $order['status_pembayaran'] === 'BERHASIL'
-      && !(bool) $order['status_adalah_cod']
-      && !(bool) $order['mengandung_produk_mudah_layu']
-      && in_array($service, self::SERVICES[$courier] ?? [], true)
-      && CheckoutController::stagingSandboxAvailable()
-      && str_starts_with(AppConfig::get('BITESHIP_TEST_API_KEY', ''), 'biteship_test.')
+    $key = AppConfig::get('BITESHIP_TEST_API_KEY', '');
+    return CheckoutController::stagingSandboxAvailable()
+      && str_starts_with($key, 'biteship_test.')
+      && strlen($key) > strlen('biteship_test.')
       && (int) AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '0') > 0
       && preg_match('/^[0-9]{5}$/D', AppConfig::get('SHIPPING_ORIGIN_POSTAL_CODE', '')) === 1;
+  }
+
+  public static function supportsCod(string $courier, string $service, int $amount): bool
+  {
+    return $amount > 0 && $amount <= self::MAX_COD_RUPIAH
+      && in_array(strtolower(trim($service)), self::COD_SERVICES[strtolower(trim($courier))] ?? [], true);
+  }
+
+  public static function available(array $order): bool
+  {
+    if ($order['status_pesanan'] !== 'SEDANG_DISIAPKAN'
+      || !self::configured())
+    {
+      return false;
+    }
+
+    $courier = strtolower(trim($order['kode_kurir_pilihan'] ?? ''));
+    $service = strtolower(trim($order['layanan_kurir_pilihan'] ?? ''));
+    if ((bool) $order['mengandung_produk_mudah_layu'])
+    {
+      $address = json_decode($order['snapshot_alamat_pengiriman'] ?? '{}', true);
+      return $order['status_pembayaran'] === 'BERHASIL' && !(bool) $order['status_adalah_cod']
+        && in_array($courier, BiteshipInstantRates::couriers(), true)
+        && is_array($address['localDelivery'] ?? null) && preg_match('/^[a-z0-9_-]{1,40}$/D', $service);
+    }
+    if ((bool) $order['status_adalah_cod'])
+    {
+      return $order['status_pembayaran'] === 'MENUNGGU'
+        && self::supportsCod($courier, $service, (int) $order['total_tagihan_rupiah']);
+    }
+
+    return $order['status_pembayaran'] === 'BERHASIL'
+      && in_array($service, self::SERVICES[$courier] ?? [], true);
   }
 
   public static function create(PDO $connection, array $order, mixed $originPhoneInput, ?Closure $transport = null): array
@@ -43,6 +79,11 @@ final class BiteshipSandboxBooking
     $originQuery->execute([(int) AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID')]);
     $origin = $originQuery->fetch(PDO::FETCH_ASSOC);
     $recipient = json_decode($order['snapshot_alamat_pengiriman'], true, 32, JSON_THROW_ON_ERROR);
+    $local = (bool) $order['mengandung_produk_mudah_layu'] ? $recipient['localDelivery'] ?? null : null;
+    if (is_array($local))
+    {
+      $origin = ['nama_lokasi' => $local['originName'] ?? '', 'alamat_lokasi' => $local['originAddress'] ?? ''];
+    }
     $destinationPhone = self::phone($recipient['recipientPhone'] ?? '');
     $originPhone = self::phone(is_string($originPhoneInput) ? $originPhoneInput : '');
     if (!$origin || trim($origin['alamat_lokasi'] ?? '') === '' || $originPhone === null || $destinationPhone === null
@@ -65,7 +106,11 @@ final class BiteshipSandboxBooking
 
     $reference = 'rylva-uat-' . $order['nomor_pesanan'];
     $send = $transport ?? self::request(...);
-    $data = $send('/v1/orders', [
+    $cod = (bool) $order['status_adalah_cod'];
+    $amount = (int) ($order['total_tagihan_rupiah'] ?? 0);
+    $courier = strtolower(trim($order['kode_kurir_pilihan']));
+    $service = strtolower(trim($order['layanan_kurir_pilihan']));
+    $payload = [
       'reference_id' => $reference,
       'origin_contact_name' => $origin['nama_lokasi'],
       'origin_contact_phone' => $originPhone,
@@ -75,11 +120,42 @@ final class BiteshipSandboxBooking
       'destination_contact_phone' => $destinationPhone,
       'destination_address' => $recipient['street'],
       'destination_postal_code' => (int) $recipient['postcode'],
-      'courier_company' => strtolower($order['kode_kurir_pilihan']),
-      'courier_type' => strtolower($order['layanan_kurir_pilihan']),
+      'courier_company' => $courier,
+      'courier_type' => $service,
       'delivery_type' => 'now',
       'items' => $items,
-    ]);
+    ];
+    if (is_array($local))
+    {
+      $originPoint = BiteshipInstantRates::point($local['origin'] ?? null);
+      $destinationPoint = BiteshipInstantRates::point($local['destination'] ?? null);
+      $pickup = \DateTimeImmutable::createFromFormat(DATE_ATOM, $local['pickupAt'] ?? '');
+      $now = DeliverySchedule::now();
+      $slotQuery = $connection->prepare('SELECT jam_selesai_wib FROM slot_pengiriman WHERE kode_slot = ?');
+      $slotQuery->execute([$order['slot_pengiriman_kode']]);
+      $end = $slotQuery->fetchColumn();
+      if (!$originPoint || !$destinationPoint || !$pickup || !$end || !is_array($local['items'] ?? null)
+        || !preg_match('/^[0-9]{5}$/D', (string) ($local['originPostalCode'] ?? '')))
+      {
+        throw new HttpException(422, 'BITESHIP_ADDRESS', 'Rincian lokasi atau jadwal Biteship belum lengkap.');
+      }
+      $until = new \DateTimeImmutable($order['tanggal_pengiriman'] . ' ' . $end, $now->getTimezone());
+      if ($now < $pickup || $now >= $until
+        || $now->getTimestamp() + (int) $local['durationMinutes'] * 60 >= $now->modify('tomorrow')->getTimestamp())
+      {
+        throw new HttpException(409, 'CALENDAR_CONFLICT', 'Booking Instan dilakukan saat paket siap dalam jadwal penjemputan. Jika lewat, jadwalkan ulang.');
+      }
+      $payload['origin_postal_code'] = (int) $local['originPostalCode'];
+      $payload['origin_coordinate'] = $originPoint;
+      $payload['destination_coordinate'] = $destinationPoint;
+      $payload['items'] = $local['items'];
+    }
+    if ($cod)
+    {
+      $payload['destination_cash_on_delivery'] = $amount;
+      $payload['destination_cash_on_delivery_type'] = self::COD_DISBURSEMENT;
+    }
+    $data = $send('/v1/orders', $payload);
 
     if ((string) ($data['code'] ?? '') === '40002060')
     {
@@ -89,15 +165,53 @@ final class BiteshipSandboxBooking
         $data = $send('/v1/orders/' . $existing);
       }
     }
-
     $orderId = self::identifier($data['id'] ?? null);
     if (($data['success'] ?? false) !== true || $orderId === null || ($data['reference_id'] ?? null) !== $reference
-      || ($data['status'] ?? null) === 'cancelled')
+      || in_array($data['status'] ?? null, ['cancelled', 'rejected'], true))
     {
+      if ($cod)
+      {
+        self::reportCodRejection((string) ($data['code'] ?? ''));
+      }
       throw new HttpException(502, 'BITESHIP_BOOKING_FAILED', 'Booking belum dikonfirmasi Biteship. Periksa statusnya di dashboard Testing Mode.');
     }
+    if (is_array($local) && (($data['courier']['company'] ?? null) !== $courier
+      || ($data['courier']['type'] ?? null) !== $service || ($data['status'] ?? null) === 'courier_not_found'))
+    {
+      throw new HttpException(502, 'BITESHIP_BOOKING_FAILED', 'Kurir Biteship belum dikonfirmasi. Periksa pesanan yang sama di dashboard Testing.');
+    }
 
-    return ['orderId' => $orderId, 'reference' => self::identifier($data['courier']['waybill_id'] ?? null) ?? $orderId];
+    if ($cod)
+    {
+      $confirmed = $data['destination']['cash_on_delivery'] ?? [];
+      if (($confirmed['amount'] ?? null) !== $amount || ($confirmed['amount_currency'] ?? null) !== 'IDR'
+        || ($data['courier']['company'] ?? null) !== $courier || ($data['courier']['type'] ?? null) !== $service)
+      {
+        throw new HttpException(502, 'BITESHIP_COD_MISMATCH',
+          'Nominal COD atau layanan pada booking belum cocok. Periksa pesanan yang sama di Biteship Testing.');
+      }
+    }
+
+    return [
+      'orderId' => $orderId,
+      'reference' => self::identifier($data['courier']['waybill_id'] ?? null) ?? $orderId,
+      'trackingId' => self::identifier($data['courier']['tracking_id'] ?? null),
+    ];
+  }
+
+  private static function reportCodRejection(string $code): void
+  {
+    $message = match ($code)
+    {
+      '40002009', '40002031' => 'Biteship Testing menolak COD untuk layanan atau rute ini.',
+      '40002028', '42200002' => 'Akun Testing ini belum diizinkan memakai COD Biteship.',
+      '40002070' => 'Layanan ini belum aktif pada integrasi kurir di akun Biteship Testing.',
+      default => null,
+    };
+    if ($message !== null)
+    {
+      throw new HttpException(409, 'BITESHIP_COD_UNAVAILABLE', $message);
+    }
   }
 
   private static function phone(string $value): ?string
@@ -111,7 +225,7 @@ final class BiteshipSandboxBooking
     return is_string($value) && preg_match('/^[a-zA-Z0-9_-]{3,100}$/D', $value) ? $value : null;
   }
 
-  private static function request(string $path, ?array $payload = null): array
+  public static function request(string $path, ?array $payload = null): array
   {
     if (!function_exists('curl_init'))
     {

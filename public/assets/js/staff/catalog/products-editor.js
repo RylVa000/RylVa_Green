@@ -12,6 +12,7 @@ const catalogUnitOptions =
 {
   plant: ["pot", "pcs", "pak"],
   florist: ["buket", "batang", "pcs"],
+  customBouquet: ["buket"],
   pot: ["pcs", "set"],
   media: ["pak", "liter", "kg", "gram"],
   soil: ["kg", "pak", "liter"],
@@ -26,7 +27,7 @@ let productVariantEditorId = "";
 let productEditBase = null;
 const catalogTypes =
 [
-  ["plant", "Tanaman hias"], ["florist", "Florist siap jual"], ["pot", "Pot / vas"],
+  ["plant", "Tanaman hias"], ["florist", "Florist siap jual"], ["customBouquet", "Buket Kustom"], ["pot", "Pot / vas"],
   ["media", "Media tanam"], ["soil", "Tanah / kompos"], ["fertilizer", "Pupuk / perawatan"],
   ["tool", "Alat berkebun"], ["seed", "Benih"], ["decor", "Perlengkapan / dekorasi"], ["kit", "Paket berkebun"]
 ];
@@ -250,7 +251,7 @@ function blankCatalogVariant()
     salePrice: 0,
     saleStart: "",
     saleEnd: "",
-    unit: productUnitsFor(productDraft?.type || "plant")[0],
+    unit: "pcs",
     active: true,
     weight: 0,
     length: 0,
@@ -264,19 +265,27 @@ function blankCatalogVariant()
 
 function productUnitsFor(type)
 {
-  return catalogUnitOptions[type] || ["pcs"];
+  return type === "customBouquet" ? catalogUnitOptions[type] : [...new Set(["pcs", ...(catalogUnitOptions[type] || [])])];
 }
 
 function selectProductType(type)
 {
   productDraft.type = type;
   const units = productUnitsFor(type);
+  if (type === "customBouquet")
+  {
+    productDraft.stockMode = "independent";
+  }
 
   for (const variant of productDraft.variants)
   {
     if (!units.includes(variant.unit) && !variant.primarySku && !catalogVariantReferenced(variant.id))
     {
       variant.unit = units[0];
+    }
+    if (type === "customBouquet" && !catalogVariantReferenced(variant.id))
+    {
+      variant.batchTracked = false;
     }
   }
 }
@@ -579,6 +588,7 @@ function renderProductEditor()
     }));
   }
 
+  const customBouquet = productDraft.type === "customBouquet";
   const generator = pNode("details", "product-variant-editor");
   productVariantDisclosure(generator, "generator");
   generator.append(pNode("summary", "", "Buat kombinasi varian"));
@@ -624,7 +634,14 @@ function renderProductEditor()
     announcements.append(feedback);
     generator.append(announcements);
   }
-  variants.append(generator);
+  if (customBouquet)
+  {
+    variants.append(pNote("Gunakan satu SKU dengan satuan buket. Harga pilihan, resep, dan stok bahan dikelola melalui Buket & Produksi."));
+  }
+  else
+  {
+    variants.append(generator);
+  }
 
   if (liveEditor && productDraft.primarySkuSize)
   {
@@ -636,10 +653,13 @@ function renderProductEditor()
   }
 
   productDraft.variants.forEach((variant, index) => variants.append(renderCatalogVariantEditor(variant, index)));
-  variants.append(pButton("Tambah satu varian", "add-variant"));
-  variants.append(pNote(productDraft.primarySkuSize
-    ? "Ukuran tambahan dimulai dengan stok 0. Gunakan Catat stok untuk menerima barang setelah produk disimpan."
-    : "Stok awal varian baru adalah 0. Setelah produk disimpan, gunakan Catat stok untuk menerima barang."));
+  if (!customBouquet)
+  {
+    variants.append(pButton("Tambah satu varian", "add-variant"));
+    variants.append(pNote(productDraft.primarySkuSize
+      ? "Ukuran tambahan dimulai dengan stok 0. Gunakan Catat stok untuk menerima barang setelah produk disimpan."
+      : "Stok awal varian baru adalah 0. Setelah produk disimpan, gunakan Catat stok untuk menerima barang."));
+  }
   const livePhotos = window.RylvaProductsLiveEditor?.photoFeedback();
   const photos = productFormSection("photos", "Foto produk", livePhotos
     ? "Unggah 1–8 foto JPG, PNG, atau WebP. Maksimal 5 MB per foto."
@@ -908,7 +928,7 @@ function renderCatalogVariantEditor(variant, index)
     {
       required: true,
       choices: unitChoices,
-      disabled: lockedUnit,
+      disabled: lockedUnit || productDraft.type === "customBouquet",
       searchable: unitChoices.length > 4,
       help: lockedUnit ? "Satuan SKU dengan riwayat atau referensi tidak diubah melalui edit katalog."
         : "Pilihan satuan mengikuti jenis produk."
@@ -932,7 +952,7 @@ function renderCatalogVariantEditor(variant, index)
   {
     variant.batchTracked = checked;
     window.RylvaProductsLiveEditor?.syncBatch(checked);
-  }, !canChangeBatch || Boolean(window.RylvaProductsLiveEditor?.batchLocked())));
+  }, productDraft.type === "customBouquet" || !canChangeBatch || Boolean(window.RylvaProductsLiveEditor?.batchLocked())));
 
   if (hasUnbatchedBalance)
   {
@@ -1108,6 +1128,12 @@ function validateCatalogProduct(product)
   if (product.stockMode === "components" && product.type !== "kit")
   {
     add("type", "Stok berbasis komponen memakai jenis Paket berkebun. Pilih jenis tersebut untuk mengatur aturan stok paket.");
+  }
+
+  if (product.type === "customBouquet"
+    && (product.variants.length !== 1 || product.variants[0].unit !== "buket" || product.variants[0].batchTracked))
+  {
+    add("type", "Buket Kustom menggunakan satu SKU bersatuan buket tanpa batch produk. Kelola batch pada Bahan Produksi.");
   }
 
   const skus = new Set();
@@ -1649,7 +1675,7 @@ async function productEditorAction(button)
       return;
     }
 
-    const key = productDraft.type === "florist" ? "bouquet" : productDraft.type === "plant" ? "plant" : "garden";
+    const key = ["florist", "customBouquet"].includes(productDraft.type) ? "bouquet" : productDraft.type === "plant" ? "plant" : "garden";
     if (window.RylvaProductsLiveEditor)
     {
       await window.RylvaProductsLiveEditor.uploadExample(catalogPhotos[key]);
@@ -1818,7 +1844,8 @@ function renderMovementTask(form, aside)
     variant: productTask.variant || variants[0]?.[0] || "",
     type: "receipt",
     quantity: "",
-    destination: catalogState.location === "pusat" ? "toko" : "pusat",
+    destination: receipt ? Object.keys(locations).find((key) => key !== catalogState.location) || ""
+      : catalogState.location === "pusat" ? "toko" : "pusat",
     reason: "",
     reference: "",
     batch: "",
@@ -1844,7 +1871,7 @@ function renderMovementTask(form, aside)
     taskField("type", "Jenis mutasi", "select",
     {
       required: true,
-      choices: receipt ? [["receipt", "Barang masuk"]] : [["receipt", "Barang masuk"], ["adjustment", "Penyesuaian stok"], ["damage", "Rusak / buang"], ["transfer", "Transfer lokasi"]],
+      choices: receipt ? receipt.types : [["receipt", "Barang masuk"], ["adjustment", "Penyesuaian stok"], ["damage", "Rusak / buang"], ["transfer", "Transfer lokasi"]],
       change: refreshProductTask
     }),
     taskField("quantity", values.type === "adjustment" ? "Perubahan jumlah (+/−)"
@@ -1879,7 +1906,7 @@ function renderMovementTask(form, aside)
     fields.append(taskField("destination", "Lokasi tujuan", "select",
     {
       required: true,
-      choices: Object.entries(productLocations).filter(([key]) => key !== catalogState.location)
+      choices: Object.entries(locations).filter(([key]) => key !== catalogState.location)
     }));
   }
 
@@ -1889,11 +1916,11 @@ function renderMovementTask(form, aside)
       taskField("batch", "Nomor batch / lot", "text",
       {
         required: true,
-        help: receipt ? "Gunakan nomor batch yang tercantum pada barang yang diterima." : "Untuk pengurangan atau transfer, gunakan nomor batch yang tersedia di lokasi sumber."
+        help: values.type === "receipt" ? "Gunakan nomor batch yang tercantum pada barang yang diterima." : "Untuk pengurangan atau transfer, gunakan nomor batch yang tersedia di lokasi sumber."
       }),
       taskField("expires", "Tanggal kedaluwarsa", "date",
       {
-        help: receipt ? "Isi tanggal kedaluwarsa saat mencatat batch baru." : "Wajib saat menambah batch baru. Transfer mengikuti kedaluwarsa batch asal."
+        help: "Wajib saat menambah batch baru. Transfer mengikuti kedaluwarsa batch asal."
       })
     );
     const batches = found.variant.batches.filter((batch) => batch.location === catalogState.location && batch.quantity > 0)
@@ -1914,7 +1941,7 @@ function renderMovementTask(form, aside)
 
   if (values.type === "adjustment")
   {
-    form.append(pNote(catalogState.role === "admin"
+    form.append(pNote(receipt ? `Penyesuaian di atas ${receipt.adjustmentLimit} unit memerlukan keputusan SuperAdmin lain. Saldo belum berubah sebelum disetujui.` : catalogState.role === "admin"
       ? "Penyesuaian lebih dari 20 unit akan diajukan ke SuperAdmin. Saldo tidak berubah sebelum disetujui."
       : "SuperAdmin dapat mencatat penyesuaian. Alasan, jumlah, dan pelaku tetap dicatat dalam mutasi."));
   }
@@ -2069,7 +2096,9 @@ function renderMovementPreview()
   {
     return;
   }
-  const pending = catalogState.role === "admin" && values.type === "adjustment" && Math.abs(delta) > productLimits.adjustment;
+  const receipt = productTask.receipt;
+  const pending = values.type === "adjustment" && (receipt ? Math.abs(delta) > receipt.adjustmentLimit
+    : catalogState.role === "admin" && Math.abs(delta) > productLimits.adjustment);
   root.append(pNote(pending
     ? `Pengajuan ${delta > 0 ? "+" : ""}${delta} ${found.variant.unit}; saldo tetap ${stock.balance} sampai disetujui SuperAdmin.`
     : `Saldo ${stock.balance} menjadi ${stock.balance + delta} ${found.variant.unit}; tersedia setelah perubahan ${stock.balance + delta - stock.reserved}.`,

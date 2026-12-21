@@ -964,3 +964,329 @@
     grid-column: 1 / -1;
   }
 }
+.live-order-detail .detail-status-strip
+{
+  gap: var(--space-md);
+  border: 0;
+  padding: 0;
+}
+
+.live-order-detail .detail-status-strip > div
+{
+  min-width: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--queue-surface);
+}
+
+.live-order-detail .work-next-action
+{
+  margin-top: var(--space-md);
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  padding: var(--space-md);
+  background: var(--queue-surface);
+}
+
+.live-order-detail .work-next-action .work-actions
+{
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.live-order-detail #detail-action-copy:empty,
+.order-detail-dialog p:empty,
+.order-detail-dialog ul:empty,
+.order-detail-dialog-actions:not(:has(button:not([hidden])))
+{
+  display: none;
+}
+
+.order-detail-dialog
+{
+  width: min(880px, calc(100vw - 2rem));
+  max-height: min(85dvh, 960px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--queue-surface);
+  color: var(--primary-dark);
+  overflow: auto;
+}
+
+.order-detail-dialog::backdrop
+{
+  background: rgb(15 37 27 / 46%);
+}
+
+.order-detail-dialog-heading,
+.order-detail-dialog-body,
+.order-detail-dialog-actions
+{
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.order-detail-dialog-heading
+{
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  border-bottom: 1px solid var(--color-rule);
+  background: var(--queue-surface);
+}
+
+.order-detail-dialog-heading h2
+{
+  font-size: clamp(1.15rem, 2.3vw, 1.5rem);
+  font-weight: 650;
+}
+
+.order-detail-dialog-body,
+.order-detail-dialog-body > section
+{
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.order-detail-dialog-actions
+{
+  justify-content: flex-end;
+  border-top: 1px solid var(--color-rule);
+}
+
+.staff-tracking-layout
+{
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  gap: var(--space-lg);
+}
+
+.staff-tracking-layout h3
+{
+  font-weight: 600;
+}
+
+.staff-tracking-layout .queue-badge,
+.staff-tracking-layout #retry-order-tracking
+{
+  justify-self: start;
+}
+
+.staff-tracking-reference
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.staff-tracking-events
+{
+  list-style: none;
+  padding-inline-start: .35rem;
+}
+
+.staff-tracking-events > li
+{
+  position: relative;
+  padding: 0 0 1.1rem 1rem;
+  border-inline-start: 1px solid var(--color-rule);
+}
+
+.staff-tracking-events > li::before
+{
+  position: absolute;
+  inset: .38rem auto auto -.27rem;
+  width: .48rem;
+  height: .48rem;
+  border-radius: 50%;
+  background: var(--color-muted);
+  content: "";
+}
+
+.staff-tracking-events > li[aria-current="step"]::before
+{
+  background: var(--primary);
+  box-shadow: 0 0 0 .18rem var(--queue-success-soft);
+}
+
+.staff-tracking-events > li:not([aria-current]) strong
+{
+  font-weight: 500;
+}
+
+.staff-tracking-events time
+{
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--queue-small);
+}
+
+@media (max-width: 680px)
+{
+  .staff-tracking-layout
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-order-detail .work-next-action .work-actions
+  {
+    justify-content: flex-start;
+  }
+}
+#staff-aftercare-dialog :is(.order-detail-dialog-heading, .order-detail-dialog-body, .order-detail-dialog-actions)
+{
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+}
+
+#staff-aftercare-dialog[open]
+{
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+
+#staff-aftercare-content
+{
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#staff-aftercare-reference
+{
+  margin-top: .2rem;
+  color: var(--color-muted);
+  font-size: var(--queue-small);
+}
+
+.staff-complaint-summary,
+.staff-complaint-panel
+{
+  display: grid;
+  align-content: start;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.staff-complaint-header,
+.staff-complaint-panel
+{
+  padding: clamp(.8rem, 2.3vw, 1.25rem);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+.staff-complaint-header
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  background: var(--color-paper-2);
+}
+
+.staff-complaint-header h3,
+.staff-complaint-evidence > p
+{
+  color: var(--color-muted);
+  font-size: var(--queue-small);
+}
+
+#detail-complaint-ticket
+{
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-complaint-badge
+{
+  background: #fceaea;
+  color: #943737;
+}
+
+.staff-complaint-layout
+{
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-sm);
+}
+
+.staff-complaint-panel h4,
+#detail-complaint-resolution
+{
+  font-weight: 650;
+}
+
+.staff-complaint-response
+{
+  background: var(--queue-info-soft);
+}
+
+#detail-complaint-description,
+#detail-complaint-decision
+{
+  white-space: pre-wrap;
+}
+
+.staff-complaint-evidence
+{
+  margin-top: var(--space-xs);
+}
+
+.staff-complaint-evidence ul
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: .35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-complaint-evidence a
+{
+  display: grid;
+  width: 5.5rem;
+  gap: .25rem;
+  padding: .3rem;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  color: var(--primary);
+  font-size: var(--queue-small);
+}
+
+.staff-complaint-evidence img
+{
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: .35rem;
+  object-fit: cover;
+}
+
+@media (max-width: 680px)
+{
+  .staff-complaint-layout
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#list-empty > #empty-copy
+{
+  margin-inline: auto;
+}

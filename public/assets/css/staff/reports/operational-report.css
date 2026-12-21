@@ -19,6 +19,7 @@
 }
 
 .report-heading,
+.report-heading-actions,
 .report-controls,
 .report-pagination,
 .report-pagination-controls,
@@ -29,6 +30,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.report-heading-actions
+{
+  flex-wrap: wrap;
 }
 
 .report-heading,
@@ -389,6 +395,21 @@
 {
   max-width: 100%;
   white-space: normal;
+}
+
+.report-table .report-row-link
+{
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.report-production-card
+{
+  grid-column: 1 / -1;
 }
 
 .report-table strong,

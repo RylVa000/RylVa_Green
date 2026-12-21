@@ -201,6 +201,13 @@
   gap: var(--space-lg);
 }
 
+.bouquet-detail-layout .bouquet-table td:not(:first-child)
+{
+  overflow-wrap: normal;
+  min-width: 0;
+  padding-inline: var(--space-sm);
+}
+
 .bouquet-job-history
 {
   margin-top: var(--space-md);

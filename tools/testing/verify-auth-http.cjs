@@ -248,6 +248,44 @@ async function verify()
     const formerSession = client("customer", customer);
     check((await customer.request("logout", {})).status === 200, "Logout succeeds with a valid origin and token");
     check((await formerSession.request("session")).status === 401, "Logout immediately revokes a copied session cookie");
+    const remembered = client();
+    await remembered.request("config");
+    response = await remembered.request("login", { email: "registered@auth.example.test", password, remember: true,
+      captchaToken: "local-fixture-login" });
+    const rememberCookie = response.cookies.find((cookie) => cookie.startsWith("__Host-rg_remember="));
+    check(response.status === 200 && rememberCookie && /Max-Age=(?:120959[89]|1209600)/i.test(rememberCookie)
+      && /secure/i.test(rememberCookie) && /httponly/i.test(rememberCookie) && /samesite=lax/i.test(rememberCookie),
+      "Opt-in login issues a secure fourteen-day device cookie");
+    const oldToken = remembered.jar.get("__Host-rg_remember");
+    const beforeRestart = remembered.jar.get("__Host-rg_sid");
+    remembered.jar.delete("__Host-rg_sid");
+    response = await remembered.request("session");
+    check(response.status === 200 && response.data.account.email === "registered@auth.example.test"
+      && remembered.jar.get("__Host-rg_sid") !== beforeRestart && remembered.jar.get("__Host-rg_remember") !== oldToken,
+      "A browser restart restores the customer with fresh session and device credentials");
+    const replay = client();
+    replay.jar.set("__Host-rg_remember", oldToken);
+    check((await replay.request("session")).status === 401, "The rotated device token cannot be replayed");
+    const afterLogout = client("customer", remembered);
+    afterLogout.jar.delete("__Host-rg_sid");
+    await remembered.request("config");
+    response = await remembered.request("logout", {});
+    check(response.status === 200 && (await afterLogout.request("session")).status === 401,
+      "Logout invalidates the persistent device token");
+    await remembered.request("config");
+    response = await remembered.request("login", { email: "registered@auth.example.test", password, remember: false,
+      captchaToken: "local-fixture-login" });
+    check(response.status === 200 && !response.cookies.some((cookie) =>
+      cookie.startsWith("__Host-rg_remember=") && /Max-Age=1209/.test(cookie)),
+      "Unchecked remember preference creates no persistent device cookie");
+    remembered.jar.delete("__Host-rg_sid");
+    check((await remembered.request("session")).status === 401, "Unchecked login cannot be restored after a browser restart");
+    await remembered.request("config");
+    await remembered.request("login", { email: "registered@auth.example.test", password, remember: true,
+      captchaToken: "local-fixture-login" });
+    control("expire-remembered-devices");
+    remembered.jar.delete("__Host-rg_sid");
+    check((await remembered.request("session")).status === 401, "The persistent token expires after its fixed retention period");
 
     const active = client();
     await active.request("config");
@@ -315,12 +353,15 @@ async function verify()
       "Removing the primary address preserves its stored row and selects another active primary");
     const sameOwner = client();
     await sameOwner.request("config");
-    await sameOwner.request("login", { email: "customer@auth.example.test", password: fixture.password, captchaToken: "local-fixture-login" });
+    await sameOwner.request("login", { email: "customer@auth.example.test", password: fixture.password, remember: true,
+      captchaToken: "local-fixture-login" });
     response = await sameOwner.request("/me");
     const ownSessionId = response.data.account.sessions.find((entry) => entry.current).id;
     response = await active.request("/me/sessions/revoke", { id: ownSessionId });
     check(response.status === 200, "The owner can revoke another browser session");
     check((await sameOwner.request("session")).status === 401, "Revocation immediately invalidates the other browser cookie");
+    sameOwner.jar.delete("__Host-rg_sid");
+    check((await sameOwner.request("session")).status === 401, "Revocation also invalidates the other browser's remembered device");
     check((await customer.request("/me")).status === 401, "Anonymous account profile access is rejected by the server");
     const recovery = client();
     await recovery.request("config");
@@ -421,7 +462,7 @@ async function verify()
     response = await staff.request("config");
     check(response.cookies.some((cookie) => cookie.startsWith("__Host-rg_staff=") && /samesite=strict/i.test(cookie)),
       "Staff use a separate host cookie with SameSite Strict");
-    response = await staff.request("login", { email: "admin@auth.example.test", password: fixture.password });
+    response = await staff.request("login", { email: "admin@auth.example.test", password: fixture.password, remember: true });
     check(response.status === 200 && response.data.outcome === "mfaRequired", "Staff password verification creates only an MFA challenge");
     check((await staff.request("session")).status === 401, "Staff cannot access an account before completing MFA");
     const beforeMfa = client("staff", staff);
@@ -432,6 +473,7 @@ async function verify()
     check((await beforeMfa.request("session")).status === 401, "A copied pre-MFA cookie remains unauthenticated");
     response = await staff.request("session");
     check(response.status === 200 && response.data.account.role === "ADMIN", "Only an MFA-verified staff session receives its profile");
+    check(!staff.jar.has("__Host-rg_remember"), "Staff login never issues a persistent customer device cookie");
     check((await staff.request("/me")).status === 401, "A staff cookie cannot be used to read a customer profile");
     const secondStaff = client("staff");
     await secondStaff.request("config");

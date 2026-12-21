@@ -81,9 +81,10 @@ final class ProductInput
     {
       TaxonomyInput::fail('Produk aktif memerlukan setidaknya satu varian aktif.');
     }
-    if ($values['active'] && in_array($values['type'], ['BUKET_KUSTOM'], true))
+    if ($values['type'] === 'BUKET_KUSTOM'
+      && ($values['unit'] !== 'BUKET' || $values['hasVariants'] || $values['batchRequired']))
     {
-      TaxonomyInput::fail('Aktivasi buket kustom menunggu integrasi resep dan bahan produksi. Simpan nonaktif terlebih dahulu.');
+      TaxonomyInput::fail('Buket Kustom memakai satu SKU bersatuan BUKET tanpa batch produk. Kelola pilihan dan stok melalui Buket & Produksi.');
     }
     if ($values['active'] && $values['stockPolicy'] === 'STOK_DARI_KOMPONEN')
     {

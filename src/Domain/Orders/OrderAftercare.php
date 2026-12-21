@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Domain\Orders;
 
 use PDO;
+use RylvaGreen\Domain\BouquetCustomization\Services\BouquetProduction;
 use RylvaGreen\Domain\Audit\Services\AuditLogService;
 use RylvaGreen\Domain\Catalog\CatalogImageProcessor;
 use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
@@ -85,6 +86,10 @@ final class OrderAftercare
           $action === 'return-saleable'),
         'approve-refund', 'decline-refund' => $refunds->decide($id, $actor, $action === 'approve-refund', $reason),
       };
+      if ($this->rows("SELECT id FROM pesanan WHERE id = ? AND status_pesanan = 'DIBATALKAN'", [$id]))
+      {
+        (new BouquetProduction($connection))->cancelOrder($id, $actor, $reason, $audit);
+      }
       $this->write('UPDATE pesanan SET versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?', [$id]);
       $audit(['actorId' => (int) $actor['id'], 'role' => $actor['peran'], 'action' => 'ORDER_AFTERCARE_UPDATED',
         'objectType' => 'pesanan', 'objectId' => (string) $id, 'after' => ['operation' => $action], 'reason' => $reason]);
@@ -269,7 +274,7 @@ final class OrderAftercare
       LEFT JOIN batch_persediaan b ON b.id = m.batch_persediaan_id
       WHERE m.jenis_referensi = 'PESANAN' AND m.referensi_id = ? AND m.jenis_mutasi_stok = ? ORDER BY m.produk_id, m.id",
       [$id, $order['status_adalah_cod'] ? 'KOMIT_COD' : 'PENJUALAN']);
-    $items = $this->rows('SELECT produk_id, varian_produk_id, kuantitas FROM item_pesanan WHERE pesanan_id = ?', [$id]);
+    $items = $this->rows("SELECT produk_id, varian_produk_id, kuantitas FROM item_pesanan WHERE pesanan_id = ? AND jenis_produk_snapshot <> 'BUKET_KUSTOM'", [$id]);
     $expected = [];
     $recorded = [];
     foreach ($items as $item)
@@ -284,7 +289,7 @@ final class OrderAftercare
     }
     ksort($expected);
     ksort($recorded);
-    if (!$expected || $expected !== $recorded)
+    if ($expected !== $recorded || (!$expected && !$this->rows("SELECT id FROM produksi_buket_pesanan WHERE pesanan_id = ? LIMIT 1", [$id])))
     {
       throw new HttpException(409, 'STOCK_COMMIT_MISMATCH', 'Mutasi asal belum cocok dengan rincian pesanan. Periksa buku besar stok.');
     }

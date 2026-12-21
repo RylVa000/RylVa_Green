@@ -500,6 +500,32 @@
 }
 
 
+.bq-base-materials
+{
+  padding: 20px;
+  border: 1px solid var(--bq-rule);
+  border-radius: var(--radius-input);
+  background: var(--color-paper);
+}
+
+.bq-base-materials ul
+{
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bq-base-materials li
+{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .bq-selected
 {
   margin-top: 24px;
@@ -1006,7 +1032,7 @@
   font-weight: 500;
 }
 
-.bq-field :is(input, textarea)
+.bq-field :is(input, textarea, select)
 {
   width: 100%;
   min-height: 48px;
@@ -1017,6 +1043,12 @@
   color: var(--primary-dark);
   font: inherit;
   font-size: 16px;
+}
+
+.bq-recipe-field
+{
+  margin-top: 16px;
+  max-width: 340px;
 }
 
 .bq-field textarea

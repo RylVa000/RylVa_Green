@@ -381,7 +381,7 @@ final class AuthController
       return Response::json(['outcome' => 'mfaRequired', 'csrfToken' => $_SESSION['csrfToken'], 'isPreview' => false]);
     }
     $this->limiter->reset($rule, 'email:' . $email, 900);
-    $session->authenticate($account);
+    $session->authenticate($account, false, ($input['remember'] ?? false) === true);
     return Response::json(['outcome' => 'authenticated', 'isPreview' => false]);
   }
 

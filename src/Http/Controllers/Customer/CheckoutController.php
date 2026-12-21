@@ -6,6 +6,7 @@ namespace RylvaGreen\Http\Controllers\Customer;
 use PDO;
 use PDOException;
 use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Config\IntegrationConfiguration;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
 use RylvaGreen\Domain\Orders\CheckoutService;
 use RylvaGreen\Domain\Orders\OrderReader;
@@ -68,10 +69,9 @@ final class CheckoutController
   {
     try
     {
-      $settings = require dirname(__DIR__, 4) . '/config/integrations.php';
-      return new VendorPaymentGatewayAdapter($settings['payment']);
+      return new VendorPaymentGatewayAdapter(IntegrationConfiguration::paymentFromEnvironment());
     }
-    catch (\InvalidArgumentException | IntegrationFailure)
+    catch (\InvalidArgumentException | \RuntimeException)
     {
       return null;
     }

@@ -5,6 +5,7 @@ namespace RylvaGreen\Domain\Audit\Services;
 
 use LogicException;
 use PDO;
+use RylvaGreen\Domain\Notifications\NotificationEvents;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Database\TransactionManager;
 use RylvaGreen\Infrastructure\Security\ClientIpResolver;
@@ -140,6 +141,7 @@ final class AuditLogService
     {
       throw new LogicException('Trigger rantai hash log_audit tidak aktif.');
     }
+    (new NotificationEvents($this->connection))->audit($entry, $id);
     return ['id' => $id, 'hash' => $hash];
   }
 

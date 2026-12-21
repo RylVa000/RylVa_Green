@@ -1,7 +1,7 @@
 "use strict";
 
 // Illustrative production inventory. Transactions remain in this browser tab.
-const materialSnapshot = "2026-11-04";
+let materialSnapshot = "2026-11-04";
 const materialLocations = { pusat: "Gudang Pusat", toko: "Etalase Toko" };
 const materialCategories =
 [

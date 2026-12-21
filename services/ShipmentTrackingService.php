@@ -25,7 +25,7 @@ final class ShipmentTrackingService
     $this->http = $http === null ? ShippingHttp::request(...) : Closure::fromCallable($http);
   }
 
-  public function trackWaybill(string $waybillNumber, string $courier): array
+  public function trackWaybill(string $waybillNumber, string $courier, ?int $orderId = null): array
   {
     $waybill = trim($waybillNumber);
     $code = TrackingCourier::code($courier);
@@ -37,16 +37,16 @@ final class ShipmentTrackingService
     {
       throw new HttpException(422, 'UNSUPPORTED_TRACKING_COURIER', 'Pelacakan BinderByte belum tersedia untuk kurir ini.');
     }
-    $stored = $this->shipment($waybill, $code);
+    $stored = $this->shipment($waybill, $code, $orderId);
     $existing = $this->reuse($stored);
     if ($existing !== null)
     {
       return $existing;
     }
     $shipmentId = $stored['shipment_id'];
-    return ShippingHttp::locked($this->db, 'tracking:' . $shipmentId, function () use ($waybill, $code, $shipmentId): array
+    return ShippingHttp::locked($this->db, 'tracking:' . $shipmentId, function () use ($waybill, $code, $shipmentId, $orderId): array
     {
-      $stored = $this->shipment($waybill, $code);
+      $stored = $this->shipment($waybill, $code, $orderId);
       if ($stored['shipment_id'] !== $shipmentId)
       {
         throw new HttpException(409, 'TRACKING_CHANGED', 'Resi berubah saat diperiksa. Buka ulang detail pesanan.');
@@ -104,15 +104,23 @@ final class ShipmentTrackingService
     });
   }
 
-  private function shipment(string $waybill, string $courier): array
+  private function shipment(string $waybill, string $courier, ?int $orderId): array
   {
     $m = $this->mapping;
+    $orderCondition = $orderId === null ? '' : " AND o.{$m['ordersId']} = ? AND s.{$m['id']} = (
+      SELECT latest.{$m['id']} FROM {$m['table']} latest WHERE latest.{$m['orderId']} = o.{$m['ordersId']}
+      ORDER BY latest.nomor_urut_pengiriman DESC, latest.{$m['id']} DESC LIMIT 1)";
     $statement = $this->db->prepare("SELECT s.{$m['id']} AS shipment_id, s.{$m['courier']} AS courier_code,
       s.{$m['shipmentStatus']} AS shipment_status, s.{$m['status']} AS tracking_status, s.{$m['history']} AS history_json,
       s.{$m['lastChecked']} AS last_checked, COALESCE(s.{$m['handoff']}, s.{$m['created']}) AS waybill_created
       FROM {$m['table']} s JOIN {$m['orders']} o ON o.{$m['ordersId']} = s.{$m['orderId']}
-      WHERE s.{$m['waybill']} = ? AND o.{$m['customer']} = ? ORDER BY s.{$m['id']} DESC");
-    $statement->execute([$waybill, $this->customerId]);
+      WHERE s.{$m['waybill']} = ? AND o.{$m['customer']} = ?$orderCondition ORDER BY s.{$m['id']} DESC");
+    $parameters = [$waybill, $this->customerId];
+    if ($orderId !== null)
+    {
+      $parameters[] = $orderId;
+    }
+    $statement->execute($parameters);
     while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false)
     {
       if (TrackingCourier::code($row['courier_code']) === $courier)

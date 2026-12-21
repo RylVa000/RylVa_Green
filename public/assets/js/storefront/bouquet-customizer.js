@@ -3,7 +3,108 @@
 (() =>
 {
   const data = window.RylvaBouquetPreviewData;
-  const repository = window.RylvaBouquetAdapter || window.RylvaBouquetPreviewRepository;
+  const previewRepository = window.RylvaBouquetPreviewRepository;
+  const live = Boolean(window.RylvaBackend && !previewRepository.workbench);
+  let liveRecipes = [];
+  let liveRecipe = null;
+  let liveRevision = "";
+  let liveQuote = null;
+  let lastSave = null;
+  const liveRepository =
+  {
+    workbench: false,
+    scenario: "normal",
+    async load()
+    {
+      const response = await window.RylvaBackend.request("/api/bouquet");
+      liveRecipes = response.recipes;
+      const query = new URLSearchParams(location.search);
+      const edit = query.get("edit");
+      const item = edit ? response.cart.items.find((entry) => entry.lineId === edit && entry.configurationDraft) : null;
+      const recipeId = item?.configurationDraft.productId || query.get("recipe");
+      if (edit && !item)
+      {
+        throw Object.assign(new Error("Rakitan tidak tersedia di keranjang."), { code: "removed" });
+      }
+      const productId = query.get("product");
+      liveRecipe = liveRecipes.find((entry) => entry.id === recipeId)
+        || (!recipeId ? (productId ? liveRecipes.find((entry) => entry.productId === productId) : liveRecipes[0]) : null);
+      if (!liveRecipe)
+      {
+        throw Object.assign(new Error("Konfigurasi buket aktif belum tersedia."), { code: "unavailable" });
+      }
+      data.groups.splice(0, data.groups.length, ...liveRecipe.groups.map((group, index) =>
+        ({ id: group.id, name: group.name, icon: ["flower", "foliage", "wrap", "ribbon"][index % 4],
+          required: group.min > 0, mode: group.max === 1 ? "one" : "many", min: group.min, max: group.max })));
+      data.options.splice(0, data.options.length, ...liveRecipe.groups.flatMap((group) => group.options.map((option) =>
+        ({ ...option, groupId: group.id, pack: "1 pilihan", max: 1, available: true }))));
+      data.emptyDraft = () => ({ productId: liveRecipe.id, selections: {}, quantity: 1, label: "", theme: "", message: "", sender: "", note: "" });
+      data.price = (value) => liveRecipe.price + data.options.reduce((sum, option) => sum + option.price * (value.selections[option.id] || 0), 0);
+      data.validate = (value, requireComplete = true) =>
+      {
+        const errors = [];
+        if (value.productId !== liveRecipe.id || !Number.isInteger(value.quantity) || value.quantity < 1 || value.quantity > 20)
+        {
+          errors.push("Jumlah atau konfigurasi buket tidak valid.");
+        }
+        for (const [key, limit] of Object.entries(data.fields))
+        {
+          if (typeof value[key] !== "string" || Array.from(value[key]).length > limit)
+          {
+            errors.push("Catatan melampaui batas karakter.");
+          }
+        }
+        for (const [id, quantity] of Object.entries(value.selections))
+        {
+          const option = data.options.find((entry) => entry.id === id);
+          if (!option || quantity !== 1 || (option.incompatible && value.selections[option.incompatible]))
+          {
+            errors.push("Pilihan tidak tersedia atau tidak cocok.");
+          }
+        }
+        for (const group of data.groups)
+        {
+          const count = data.options.filter((option) => option.groupId === group.id && value.selections[option.id]).length;
+          if (count > group.max || requireComplete && count < group.min)
+          {
+            errors.push(`${group.name}: lengkapi pilihan.`);
+          }
+        }
+        return [...new Set(errors)];
+      };
+      liveRevision = response.cart.revision;
+      return { draft: item ? structuredClone(item.configurationDraft) : data.emptyDraft(), cart: response.cart,
+        editLineId: item?.lineId || null, editRevision: item?.configurationRevision || null,
+        groups: data.groups, options: data.options, previewAvailable: false };
+    },
+    async quote(value)
+    {
+      liveQuote = await window.RylvaBackend.request("/api/bouquet/quote", value);
+      return liveQuote;
+    },
+    async save(value, lineId, revision, requestId)
+    {
+      const payload = { draft: value, lineId, revision: liveRevision, idempotencyKey: requestId,
+        unitPrice: liveQuote.unitPrice, version: liveQuote.version };
+      lastSave = payload;
+      return window.RylvaBackend.request("/api/bouquet/save", payload);
+    },
+    async reconcile()
+    {
+      return window.RylvaBackend.request("/api/bouquet/save", lastSave);
+    },
+    async refreshCart()
+    {
+      const cart = await window.RylvaCartLiveRepository.load();
+      liveRevision = cart.revision;
+      return cart;
+    },
+    recover()
+    {
+      window.RylvaBackend.recover();
+    }
+  };
+  const repository = window.RylvaBouquetAdapter || (live ? liveRepository : previewRepository);
   const root = document.getElementById("bouquet-content");
   const dialog = document.getElementById("home-dialog");
   const dialogTitle = document.getElementById("home-dialog-title");
@@ -27,7 +128,7 @@
   let opener = null;
   let barObserver = null;
   let selectionObserver = null;
-  let imageFailed = repository.scenario === "brokenImage";
+  let imageFailed = live || repository.scenario === "brokenImage";
   let compositionLoading = true;
   let imageRecoveryPending = false;
   let compositionImages = null;
@@ -146,6 +247,7 @@
         <div>
           <h1>${model.editLineId ? "Ubah rakitan buket" : "Racik buket Anda"}</h1>
           <p>Pilih bunganya, lengkapi dengan sentuhan Anda.</p>
+          ${live && !model.editLineId ? '<div class="bq-field bq-recipe-field"><label for="live-bouquet-recipe">Konfigurasi buket</label><select id="live-bouquet-recipe">' + liveRecipes.map((recipe) => '<option value="' + escapeHtml(recipe.id) + '"' + (recipe.id === liveRecipe.id ? ' selected' : '') + '>' + escapeHtml(recipe.name + " · " + recipe.variant) + '</option>').join("") + '</select></div>' : ""}
         </div>
         <div class="bq-heading-actions">
           ${model.editLineId ? '<a class="bq-text-button" href="/pages/customer/cart.html">Batal & kembali ke Keranjang</a>' : ""}
@@ -158,11 +260,26 @@
           <section class="bq-preview" aria-labelledby="bouquet-preview-title">
             <div class="bq-section-heading">
               <h2 id="bouquet-preview-title">Pratinjau buket</h2>
-              <button type="button" class="bq-text-button" data-bq-action="zoom">Perbesar</button>
+              <button type="button" class="bq-text-button" data-bq-action="zoom" ${live ? "hidden" : ""}>Perbesar</button>
             </div>
             <div class="bq-stage" id="bouquet-stage" role="img" aria-label="Belum ada bunga dipilih"></div>
-            <p class="bq-caption" id="bouquet-preview-caption">Susunan ilustratif otomatis. Hasil rangkaian florist dapat berbeda.</p>
+            <p class="bq-caption" id="bouquet-preview-caption" ${live ? "hidden" : ""}>Susunan ilustratif otomatis. Hasil rangkaian florist dapat berbeda.</p>
           </section>
+          ${live && liveRecipe.baseMaterials?.length ? `
+            <section class="bq-base-materials" aria-labelledby="bouquet-base-title">
+              <div class="bq-section-heading">
+                <h2 id="bouquet-base-title">Bahan dasar</h2>
+                <span class="bq-tag">Tetap</span>
+              </div>
+              <p class="bq-caption">Sudah termasuk harga dasar. Bahan berikut selalu disertakan pada setiap buket dan tidak dapat diubah.</p>
+              <ul>
+                ${liveRecipe.baseMaterials.map((material) => `
+                  <li>
+                    <strong>${escapeHtml(material.name)}</strong>
+                    <span>${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(material.quantity)} ${escapeHtml(material.unit)} / buket</span>
+                  </li>`).join("")}
+              </ul>
+            </section>` : ""}
           <section class="bq-selected" aria-labelledby="bouquet-selected-title">
             <div class="bq-section-heading">
               <h2 id="bouquet-selected-title">Pilihan Anda</h2>
@@ -241,6 +358,17 @@
           </section>
         </aside>
       </div>`;
+    if (live)
+    {
+      document.getElementById("live-bouquet-recipe")?.addEventListener("change", (event) =>
+      {
+        const url = new URL(location.href);
+        url.searchParams.set("recipe", event.target.value);
+        const depart = () => { bypassLeave = true; location.assign(url.href); };
+        if (dirty()) confirmLeave(depart);
+        else depart();
+      });
+    }
     renderCategories();
     renderOptions();
     renderSelection();
@@ -400,7 +528,7 @@
     {
       stage.innerHTML = '<div class="bq-preview-fallback"><strong>Pratinjau gambar belum tersedia</strong><p>'
         + escapeHtml(description || "Pilih bunga untuk mulai meracik.") + '</p><p>Ringkasan pilihan dan harga tetap dapat digunakan.</p>'
-        + action("retry-image", "Coba muat gambar", true) + "</div>";
+        + (live ? "" : action("retry-image", "Coba muat gambar", true)) + "</div>";
       return;
     }
     if (compositionLoading)
@@ -423,7 +551,7 @@
     {
       return;
     }
-    document.getElementById("bouquet-breakdown").innerHTML = '<div><dt>Harga dasar contoh</dt><dd>' + money(0) + "</dd></div>"
+    document.getElementById("bouquet-breakdown").innerHTML = '<div><dt>' + (live ? "Harga dasar" : "Harga dasar contoh") + '</dt><dd>' + money(live ? liveRecipe.price : 0) + "</dd></div>"
       + data.options.filter((option) => draft.selections[option.id]).map((option) =>
         '<div><dt>' + escapeHtml(option.name) + " × " + draft.selections[option.id] + "</dt><dd>"
         + money(option.price * draft.selections[option.id]) + "</dd></div>").join("")
@@ -517,7 +645,7 @@
       updateCount(result.cart);
     }
     feedback((result.merged ? "Rakitan yang sama digabung" : model.editLineId ? "Perubahan rakitan tersimpan" : "Rakitan ditambahkan")
-      + " ke keranjang contoh. " + (repository.workbench ? "Workbench ini tidak mengubah keranjang biasa." : ""),
+      + (live ? " ke keranjang Anda. " : " ke keranjang contoh. ") + (repository.workbench ? "Workbench ini tidak mengubah keranjang biasa." : ""),
       (repository.workbench ? "" : '<a class="bq-button" href="/pages/customer/cart.html">Lihat Keranjang</a>')
       + action("continue", "Racik buket lain", true));
     renderOptions();
@@ -617,8 +745,13 @@
     root.innerHTML = '<div class="bq-loading" role="status">Memuat pilihan buket…</div>';
     try
     {
+      if (live)
+      {
+        document.getElementById("storefront-preview-note")?.setAttribute("hidden", "");
+      }
       model = await repository.load();
       draft = model.draft;
+      if (live) groupId = model.groups[0].id;
       const recoveryId = new URLSearchParams(location.search).get("recovery");
       if (recoveryId && /^[a-f0-9-]{36}$/.test(recoveryId))
       {
@@ -643,10 +776,22 @@
       baseline = JSON.stringify(model.draft);
       updateCount(model.cart);
       renderEditor();
-      loadCompositionImages();
+      if (!live)
+      {
+        loadCompositionImages();
+      }
+      else
+      {
+        compositionLoading = false;
+      }
     }
     catch (error)
     {
+      if (window.RylvaBackend && !window.RylvaBouquetAdapter && !repository.workbench && error.status === 401)
+      {
+        state("Masuk untuk meracik buket", "Masuk dengan akun pelanggan untuk membuka Buket Kustom.", "guest");
+        return;
+      }
       const titles = { guest: "Masuk untuk meracik buket", session: "Sesi Anda berakhir", denied: "Akses tidak diizinkan",
         verification: "Verifikasi akun Anda", notFound: "Buket tidak ditemukan", unavailable: "Buket belum tersedia", removed: "Rakitan tidak ditemukan" };
       state(titles[error.code] || "Pilihan buket belum dapat dimuat", error.message, error.code);

@@ -316,6 +316,27 @@
   }
 
   updateSettingsNavigation();
+  function updateNotificationCount(unread)
+  {
+    const label = document.querySelector('[data-support-page="staff-notifications.html"] .sidebar-label');
+    if (label)
+    {
+      label.textContent = unread > 0 ? `Pusat Notifikasi (${unread})` : "Pusat Notifikasi";
+    }
+  }
+
+  if (window.RylvaStaffSession)
+  {
+    document.addEventListener("rylva-notification-count", (event) =>
+    {
+      if (event.detail.staff)
+      {
+        updateNotificationCount(event.detail.unread);
+      }
+    });
+    window.RylvaStaffSession.ready.then(() => window.RylvaBackend.request("/api/staff/notifications?summary=1"))
+      .then(({ counts }) => updateNotificationCount(counts.unread)).catch(() => {});
+  }
   window.addEventListener("popstate", updateSettingsNavigation);
   document.addEventListener("change", () => queueMicrotask(updateSettingsNavigation));
   const caption = document.getElementById("preview-role");

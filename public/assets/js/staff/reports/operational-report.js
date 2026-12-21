@@ -3,7 +3,14 @@
 (() =>
 {
   const root = document.getElementById("report-root");
-  const fixture = window.operationalReportFixture;
+  const live = document.documentElement.dataset.backendEnabled === "true";
+  const client = window.RylvaBackend?.channel("/staff/auth/config");
+  const today = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const dateOffset = (date, days) => new Date(Date.parse(date + "T12:00:00Z") + days * 86400000).toISOString().slice(0, 10);
+  let fixture = live ? { snapshot: today(), orders: [], inventory: [], movements: [], production: [], locations: [] } : window.operationalReportFixture;
+  let reportRequest = 0;
+  let reportError = "";
+  let exportData = null;
   const profile = document.getElementById("report-profile");
   const loadSelect = document.getElementById("report-load");
   const params = new URLSearchParams(location.search);
@@ -34,27 +41,32 @@
     delivered: "Terkirim",
     returned: "Dikembalikan"
   };
-  const stockLabels = { produk: "Stok produk", bahan: "Bahan produksi", movements: "Riwayat mutasi" };
+  const stockLabels = { produk: "Stok produk", bahan: "Bahan produksi", movements: "Riwayat mutasi",
+    ...(live ? { production: "Produksi buket" } : {}) };
+  const productionLabels = { waiting: "Menunggu jadwal", materials: "Bahan disiapkan", assembling: "Sedang dirangkai",
+    quality: "Pemeriksaan kualitas", complete: "Selesai dirangkai", issue: "Terkendala bahan", cancelled: "Dibatalkan" };
   const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || "")
     && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
-  const initialStart = validDate(params.get("start")) ? params.get("start") : "2026-10-30";
-  const initialEnd = validDate(params.get("end")) ? params.get("end") : "2026-11-05";
+  const defaultEnd = live ? today() : "2026-11-05";
+  const defaultStart = dateOffset(defaultEnd, -6);
+  const initialStart = validDate(params.get("start")) ? params.get("start") : defaultStart;
+  const initialEnd = validDate(params.get("end")) ? params.get("end") : defaultEnd;
   const state =
   {
     role: params.get("role") === "superadmin" ? "superadmin" : "admin",
     tab: tabs.some(([key]) => key === params.get("tab")) ? params.get("tab") : "overview",
-    start: initialStart <= initialEnd ? initialStart : "2026-10-30",
-    end: initialStart <= initialEnd ? initialEnd : "2026-11-05",
+    start: initialStart <= initialEnd ? initialStart : defaultStart,
+    end: initialStart <= initialEnd ? initialEnd : defaultEnd,
     period: ["today", "7", "30", "month", "custom"].includes(params.get("period"))
       ? params.get("period") : "7",
     stock: stockLabels[params.get("stock")] ? params.get("stock") : "produk",
     query: params.get("q") || "",
     filter: params.get("filter") || "all",
     orderBasis: params.get("basis") === "delivery" ? "delivery" : "created",
-    location: ["Gudang Pusat", "Etalase Toko"].includes(params.get("location")) ? params.get("location") : "all",
+    location: live ? params.get("location") || "all" : (["Gudang Pusat", "Etalase Toko"].includes(params.get("location")) ? params.get("location") : "all"),
     sort: ["recent", "oldest", "name"].includes(params.get("sort")) ? params.get("sort") : "recent",
     page: Math.max(1, Number.parseInt(params.get("page"), 10) || 1),
-    load: "full"
+    load: live ? "loading" : "full"
   };
   const pageSize = 5;
 
@@ -119,6 +131,10 @@
 
   function displayDate(value)
   {
+    if (!value)
+    {
+      return "Belum terjadwal";
+    }
     return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
       .format(new Date(`${value}T12:00:00Z`));
   }
@@ -135,12 +151,36 @@
 
   function stockCondition(item)
   {
-    const available = item.balance - item.held;
+    const available = stockAvailable(item);
     if (available <= 0)
     {
       return "empty";
     }
     return available <= item.minimum ? "low" : "available";
+  }
+
+  function stockAvailable(item)
+  {
+    return item.available ?? Math.max(0, item.balance - item.held);
+  }
+
+  function quantity(value, unit)
+  {
+    return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(value)} ${unit}`;
+  }
+
+  function deliveryLabel(order, shipping = false)
+  {
+    if (order.delivery)
+    {
+      return [displayDate(order.delivery), order.slot].filter(Boolean).join(" · ");
+    }
+    return shipping && order.handoff ? `Serah ${displayDate(order.handoff)}` : "Belum terjadwal";
+  }
+
+  function displayTime(value)
+  {
+    return value ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(value)) + " WIB" : "—";
   }
 
   function writeUrl(push = false)
@@ -188,6 +228,11 @@
 
   function updateRole()
   {
+    if (live)
+    {
+      window.RylvaStaffSession?.applyIdentity();
+      return;
+    }
     const superadmin = state.role === "superadmin";
     document.getElementById("profile-name").textContent = superadmin ? "SuperAdmin RylVa" : "Admin RylVa";
     document.getElementById("preview-role").textContent = superadmin ? "Pratinjau SuperAdmin" : "Pratinjau Admin";
@@ -239,15 +284,30 @@
     copy.append(node("h1", "", "Laporan Operasional"));
     copy.append(node("p", "", "Pantau pesanan, produk, persediaan, dan pengiriman."));
     const refresh = button("Muat ulang", "reload");
-    heading.append(copy, refresh);
+    if (live)
+    {
+      const actions = node("div", "report-heading-actions");
+      const download = button("Ekspor CSV", "export");
+      download.disabled = state.load !== "full";
+      actions.append(refresh, download);
+      heading.append(copy, actions);
+    }
+    else
+    {
+      heading.append(copy, refresh);
+    }
     root.append(heading);
     const note = node("p", "report-note");
     note.append(
       icon("info"),
-      node("span", "", "Pratinjau data contoh. Angka dan tautan modul belum tersinkron satu sama lain.")
+      node("span", "", live ? "Pesanan, pengiriman, mutasi dan produksi mengikuti periode yang dipilih. Kondisi stok dan prioritas mencerminkan data saat dimuat."
+        : "Pratinjau data contoh. Angka dan tautan modul belum tersinkron satu sama lain.")
     );
     root.append(note);
-    root.append(node("p", "report-muted report-export-note", "Ekspor belum tersedia dalam pratinjau."));
+    if (!live)
+    {
+      root.append(node("p", "report-muted report-export-note", "Ekspor belum tersedia dalam pratinjau."));
+    }
     const nav = node("nav", "product-detail-tabs report-tabs");
     nav.setAttribute("aria-label", "Bagian laporan operasional");
     tabs.forEach(([key, label]) =>
@@ -284,7 +344,7 @@
       ["today", "Hari ini"], ["7", "7 hari terakhir"], ["30", "30 hari terakhir"],
       ["month", "Bulan ini"], ["custom", "Rentang khusus"]
     ], state.period);
-    controls.append(labeledField("Periode contoh", "report-period", period));
+    controls.append(labeledField(live ? "Periode laporan" : "Periode contoh", "report-period", period));
     const start = document.createElement("input");
     start.type = "date";
     start.value = state.start;
@@ -305,7 +365,7 @@
     controls.append(error);
     root.append(controls);
     root.append(node("p", "report-update",
-      `Periode: ${displayDate(state.start)} – ${displayDate(state.end)}. Snapshot contoh: ${displayDate(fixture.snapshot)} WIB.`));
+      `Periode: ${displayDate(state.start)} – ${displayDate(state.end)}. ${live ? (state.load === "full" ? `Diperbarui ${displayTime(fixture.updatedAt)}.` : "Menunggu data terbaru.") : `Snapshot contoh: ${displayDate(fixture.snapshot)} WIB.`}`));
   }
 
   function sectionHead(title, description, action, tab)
@@ -362,8 +422,8 @@
 
   function hooks()
   {
-    const attention = fixture.orders.filter((order) => order.status === "attention").length;
-    const issues = fixture.orders.filter((order) => order.shipping === "issue").length;
+    const attention = live ? fixture.summary.attention : fixture.orders.filter((order) => order.status === "attention").length;
+    const issues = live ? fixture.summary.issues : fixture.orders.filter((order) => order.shipping === "issue").length;
     const lowProducts = fixture.inventory
       .filter((item) => item.type === "produk" && stockCondition(item) !== "available").length;
     const lowMaterials = fixture.inventory
@@ -401,21 +461,30 @@
   {
     const created = withinOrders();
     const delivery = withinOrders("delivery").filter((order) => order.status !== "cancelled");
+    const shipments = live ? withinOrders("shippingDate").filter((order) => order.status !== "cancelled") : delivery;
+    const issues = live ? fixture.summary.issues : fixture.orders.filter((order) => order.shipping === "issue").length;
+    const orderCounts = countBy(created, "status", orderLabels);
+    const shipmentCounts = countBy(shipments, "shipping", shippingLabels);
+    const stockCounts = [
+      ["Stok rendah", fixture.inventory.filter((item) => stockCondition(item) === "low").length],
+      ["Habis", fixture.inventory.filter((item) => stockCondition(item) === "empty").length],
+      ["Tersedia", fixture.inventory.filter((item) => stockCondition(item) === "available").length]
+    ];
     root.append(hooks());
     root.append(metrics(
     [
       ["Pesanan dibuat", created.length, "Berdasarkan tanggal dibuat"],
       ["Status selesai", created.filter((order) => order.status === "complete").length, "Status terkini dari pesanan dibuat"],
       ["Jadwal kirim", delivery.length, "Berdasarkan tanggal kirim"],
-      ["Pengiriman terkendala", fixture.orders.filter((order) => order.shipping === "issue").length, "Kondisi saat snapshot"]
+      ["Pengiriman terkendala", issues, "Kondisi saat snapshot"]
     ]));
     const grid = node("div", "report-grid");
     const orders = node("section", "report-card");
     orders.append(sectionHead("Status pesanan", "Status terkini dari pesanan yang dibuat dalam periode.", "Lihat laporan", "orders"));
-    orders.append(chart(countBy(created, "status", orderLabels)));
+    orders.append(chart(orderCounts));
     const shipping = node("section", "report-card");
-    shipping.append(sectionHead("Pengiriman", "Status terkini dari jadwal kirim dalam periode.", "Lihat laporan", "shipping"));
-    shipping.append(chart(countBy(delivery, "shipping", shippingLabels)));
+    shipping.append(sectionHead("Pengiriman", live ? "Status terkini sesuai jadwal kirim, serah kurir, atau tanggal pesanan belum terjadwal." : "Status terkini dari jadwal kirim dalam periode.", "Lihat laporan", "shipping"));
+    shipping.append(chart(shipmentCounts));
     const products = node("section", "report-card");
     products.append(sectionHead(
       "Produk terlaris", "Jumlah per SKU; satuan berbeda tidak setara. Pesanan dibatalkan dikecualikan.",
@@ -433,15 +502,26 @@
       : node("p", "report-muted", "Belum ada unit yang dapat dihitung pada periode ini."));
     const stock = node("section", "report-card");
     stock.append(sectionHead(
-      "Stok & bahan", "Saldo dan ambang contoh per baris saat snapshot, bukan P-22 sistem.",
+      "Stok & bahan", live ? "Kondisi saldo dan ambang per SKU/bahan di setiap lokasi saat data dimuat." : "Saldo dan ambang contoh per baris saat snapshot, bukan P-22 sistem.",
       "Lihat laporan", "stock"
     ));
-    stock.append(chart([
-      ["Stok rendah", fixture.inventory.filter((item) => stockCondition(item) === "low").length],
-      ["Habis", fixture.inventory.filter((item) => stockCondition(item) === "empty").length],
-      ["Tersedia", fixture.inventory.filter((item) => stockCondition(item) === "available").length]
-    ]));
+    stock.append(chart(stockCounts));
     grid.append(orders, shipping, products, stock);
+    if (live)
+    {
+      const production = node("section", "report-card report-production-card");
+      const productionCounts = countBy(fixture.production, "status", productionLabels);
+      const head = sectionHead("Produksi buket", `Pekerjaan berdasarkan jadwal produksi. ${fixture.summary.productionOverdue} pekerjaan melewati target saat ini.`, "Lihat laporan", "stock");
+      head.querySelector("button").dataset.stock = "production";
+      production.append(head, chart(productionCounts));
+      grid.append(production);
+      exportData = () => [["Bagian", "Indikator", "Nilai"],
+        ["Ringkasan", "Pesanan dibuat", created.length], ["Ringkasan", "Jadwal kirim", delivery.length],
+        ["Ringkasan", "Pengiriman terkendala", issues], ["Ringkasan", "Produksi lewat target", fixture.summary.productionOverdue],
+        ...[["Pesanan", orderCounts], ["Pengiriman", shipmentCounts], ["Stok", stockCounts], ["Produksi", productionCounts]]
+          .flatMap(([section, values]) => values.map(([label, count]) => [section, label, count])),
+        ...leaders.map((item) => ["Produk terlaris", `${item.name} (${item.sku})`, `${item.quantity} ${item.unit}`])];
+    }
     root.append(grid);
   }
 
@@ -452,11 +532,12 @@
     {
       order.items.forEach((item) =>
       {
-        if (!result.has(item.sku))
+        const key = live ? JSON.stringify([item.productId, item.sku, item.unit]) : item.sku;
+        if (!result.has(key))
         {
-          result.set(item.sku, { ...item, quantity: 0, orderIds: new Set() });
+          result.set(key, { ...item, quantity: 0, orderIds: new Set() });
         }
-        const product = result.get(item.sku);
+        const product = result.get(key);
         product.quantity += item.quantity;
         product.orderIds.add(order.id);
       });
@@ -539,8 +620,14 @@
     }
     if (state.tab === "stock")
     {
+      const locations = live ? fixture.locations.map((location) => [location.id, location.name])
+        : [["Gudang Pusat", "Gudang Pusat"], ["Etalase Toko", "Etalase Toko"]];
+      if (live && fixture.inventory.some((item) => !item.locationId))
+      {
+        locations.push(["unassigned", "Tanpa lokasi tercatat"]);
+      }
       tools.append(labeledField("Lokasi", "report-location", select(
-        [["all", "Semua lokasi"], ["Gudang Pusat", "Gudang Pusat"], ["Etalase Toko", "Etalase Toko"]], state.location
+        [["all", "Semua lokasi"], ...locations], state.location
       )));
     }
     tools.append(labeledField("Urutkan", "report-sort", select(
@@ -575,6 +662,11 @@
     }
     section.append(tablePagination(records.length));
     root.append(section);
+    if (live)
+    {
+      exportData = () => [headers.slice(0, -1), ...records.map((record) => toRow(record).slice(0, -1)
+        .map((value) => value instanceof Node ? value.textContent : value))];
+    }
   }
 
   function matches(record, value)
@@ -582,6 +674,23 @@
     const query = state.query.trim().toLocaleLowerCase("id-ID");
     return (!query || JSON.stringify(record).toLocaleLowerCase("id-ID").includes(query))
       && (state.filter === "all" || state.filter === value);
+  }
+
+  function matchesLocation(item)
+  {
+    return state.location === "all" || state.location === (live ? item.locationId || "unassigned" : item.location);
+  }
+
+  function moduleLink(item)
+  {
+    const path = item.type === "produk" ? "../staff/products.html" : "../staff/production-materials.html";
+    const query = item.entityId ? `?${item.type === "produk" ? "product" : "material"}=${encodeURIComponent(item.entityId)}` : "";
+    return link("Buka modul", path + query, "queue-button report-row-link");
+  }
+
+  function orderLink(order)
+  {
+    return link("Buka antrean", "../staff/orders-queue.html" + (live ? "?order=" + encodeURIComponent(order.id) : ""), "queue-button report-row-link");
   }
 
   function renderOrders()
@@ -601,9 +710,9 @@
       ["Nomor pesanan", "Dibuat", "Jadwal kirim", "Status pesanan", "Status pengiriman", "Tindakan"],
       rows,
       (order) => [
-        order.id, displayDate(order.created), `${displayDate(order.delivery)} · ${order.slot}`,
+        order.id, displayDate(order.created), deliveryLabel(order),
         statusBadge(order.status, orderLabels), statusBadge(order.shipping, shippingLabels),
-        link("Buka antrean", "../staff/orders-queue.html", "queue-button report-row-link")
+        orderLink(order)
       ],
       Object.entries(orderLabels)
     );
@@ -612,13 +721,13 @@
   function renderProducts()
   {
     const rows = sortRows(productRows(withinOrders()).filter((product) => matches(product, product.category)), "quantity");
-    const categories = [...new Set(fixture.orders.flatMap((order) => order.items.map((item) => item.category)))];
+    const categories = [...new Set(withinOrders().flatMap((order) => order.items.map((item) => item.category)))].sort((a, b) => a.localeCompare(b, "id"));
     renderSheet(
       "Produk terlaris", "Unit per SKU dari pesanan dibuat dalam periode; pesanan dibatalkan dikecualikan. Satuan berbeda tidak setara.",
-      ["Produk", "SKU", "Kategori", "Unit dipesan", "Jumlah pesanan", "Tindakan"],
+      ["Produk", "SKU", live ? "Kategori saat ini" : "Kategori", "Unit dipesan", "Jumlah pesanan", "Tindakan"],
       rows,
       (product) => [product.name, product.sku, product.category, `${product.quantity} ${product.unit}`,
-        product.orderIds.size, link("Buka produk", "../staff/products.html", "queue-button report-row-link")],
+        product.orderIds.size, link("Buka produk", "../staff/products.html" + (product.productId ? "?product=" + encodeURIComponent(product.productId) : ""), "queue-button report-row-link")],
       categories.map((category) => [category, category])
     );
   }
@@ -639,33 +748,45 @@
       nav.append(item);
     });
     root.append(nav);
+    if (state.stock === "production" && live)
+    {
+      const rows = sortRows(fixture.production.filter((job) => matches(job, job.status) && matchesLocation(job)), "date");
+      renderSheet("Produksi buket", "Berdasarkan target selesai atau tanggal dibuat jika belum dijadwalkan. Status pekerjaan saat data dimuat.",
+        ["Tiket / Buket", "Pesanan", "Lokasi", "Jumlah", "Target selesai", "Waktu selesai", "Status", "Tindakan"], rows,
+        (job) => [job.code + " · " + job.name, job.orderNo, job.location, quantity(job.quantity, "buket"),
+          displayTime(job.target), displayTime(job.completed),
+          job.overdue ? badge(`${productionLabels[job.status]} · Lewat target`, "warning") : statusBadge(job.status, productionLabels),
+          link("Buka produksi", "../staff/bouquet-production.html?job=" + encodeURIComponent(job.id), "queue-button report-row-link")],
+        Object.entries(productionLabels));
+      return;
+    }
     if (state.stock === "movements")
     {
       const rows = sortRows(fixture.movements.filter((item) => inPeriod(item.date) && matches(item, item.type)
-        && (state.location === "all" || item.location === state.location)), "date");
+        && matchesLocation(item)), live ? "at" : "date");
       renderSheet(
-        "Riwayat mutasi", "Contoh mutasi dalam periode. Belum terhubung dengan buku besar.",
+        "Riwayat mutasi", live ? "Mutasi stok produk dan bahan dari buku besar dalam periode." : "Contoh mutasi dalam periode. Belum terhubung dengan buku besar.",
         ["Barang / bahan", "Tanggal", "Lokasi", "Jenis", "Jumlah", "Referensi", "Tindakan"],
         rows,
-        (item) => [item.name, displayDate(item.date), item.location, item.action,
-          `${item.amount > 0 ? "+" : ""}${item.amount} ${item.unit}`, item.reference,
-          link("Buka modul", item.type === "produk" ? "../staff/products.html" : "../staff/production-materials.html", "queue-button report-row-link")],
+        (item) => [item.name + (live ? ` (${item.code})` : ""), live ? displayTime(item.at) : displayDate(item.date), item.location, item.action,
+          `${item.amount > 0 ? "+" : ""}${quantity(item.amount, item.unit)}`, item.reference, moduleLink(item)],
         [["produk", "Produk"], ["bahan", "Bahan"]]
       );
       return;
     }
     const rows = sortRows(fixture.inventory.filter((item) => item.type === state.stock && matches(item, stockCondition(item))
-      && (state.location === "all" || item.location === state.location)), "balance");
+      && matchesLocation(item)), "balance");
     const labels = { empty: "Habis", low: "Stok rendah", available: "Tersedia" };
     const heading = state.stock === "produk" ? "Stok produk" : "Bahan produksi";
     renderSheet(
-      heading, "Snapshot contoh: tersedia = saldo tercatat − reservasi/alokasi. Ambang per baris bukan P-22 sistem.",
+      heading, live ? "Saldo aktif saat data dimuat. Stok tersedia memperhitungkan reservasi, alokasi dan bahan kedaluwarsa. Ambang rendah mengikuti data stok."
+        : "Snapshot contoh: tersedia = saldo tercatat − reservasi/alokasi. Ambang per baris bukan P-22 sistem.",
       ["Nama / kode", "Lokasi", "Saldo tercatat", "Ditahan", "Tersedia", "Kondisi", "Tindakan"],
       rows,
       (item) => [
-        `${item.name} (${item.code})`, item.location, `${item.balance} ${item.unit}`, `${item.held} ${item.unit}`,
-        `${item.balance - item.held} ${item.unit}`, statusBadge(stockCondition(item), labels),
-        link("Buka modul", item.type === "produk" ? "../staff/products.html" : "../staff/production-materials.html", "queue-button report-row-link")
+        `${item.name} (${item.code})`, item.location, quantity(item.balance, item.unit),
+        quantity(item.held, item.unit) + (item.expired > 0 ? ` · Kedaluwarsa bebas ${quantity(item.expired, item.unit)}` : ""),
+        quantity(stockAvailable(item), item.unit), statusBadge(stockCondition(item), labels), moduleLink(item)
       ],
       Object.entries(labels)
     );
@@ -673,15 +794,17 @@
 
   function renderShipping()
   {
-    const rows = sortRows(withinOrders("delivery")
-      .filter((order) => order.status !== "cancelled" && matches(order, order.shipping)), "delivery");
+    const basis = live ? "shippingDate" : "delivery";
+    const rows = sortRows(withinOrders(basis)
+      .filter((order) => order.status !== "cancelled" && matches(order, order.shipping)), basis);
     renderSheet(
-      "Pengiriman", "Jadwal kirim dalam periode; status adalah kondisi saat snapshot. Pesanan dibatalkan dikecualikan.",
-      ["Nomor pesanan", "Jadwal kirim", "Kurir", "Status pengiriman", "Kendala", "Tindakan"],
+      "Pengiriman", live ? "Periode mengikuti jadwal, tanggal serah kurir atau tanggal dibuat untuk pesanan tanpa jadwal. Pesanan dibatalkan dikecualikan."
+        : "Jadwal kirim dalam periode; status adalah kondisi saat snapshot. Pesanan dibatalkan dikecualikan.",
+      ["Nomor pesanan", "Jadwal kirim", "Kurir", ...(live ? ["Resi / referensi"] : []), "Status pengiriman", "Kendala", "Tindakan"],
       rows,
-      (order) => [order.id, `${displayDate(order.delivery)} · ${order.slot}`, order.courier,
+      (order) => [order.id, deliveryLabel(order, true), order.courier, ...(live ? [order.tracking || "—"] : []),
         statusBadge(order.shipping, shippingLabels), order.issue || "Tidak ada",
-        link("Buka antrean", "../staff/orders-queue.html", "queue-button report-row-link")],
+        orderLink(order)],
       Object.entries(shippingLabels)
     );
   }
@@ -692,12 +815,13 @@
     if (state.load === "loading")
     {
       area.setAttribute("role", "status");
-      area.append(node("h2", "", "Memuat laporan"), node("p", "report-muted", "Menyiapkan data contoh."));
+      area.append(node("h2", "", "Memuat laporan"), node("p", "report-muted", live ? "Memeriksa data terbaru dari database." : "Menyiapkan data contoh."));
     }
     else if (state.load === "error")
     {
+      area.setAttribute("role", "alert");
       area.append(node("h2", "", "Laporan belum dapat dimuat"),
-        node("p", "report-muted", "Coba lagi untuk menampilkan data contoh."), button("Coba lagi", "reload"));
+        node("p", "report-muted", live ? reportError : "Coba lagi untuk menampilkan data contoh."), button("Coba lagi", "reload"));
     }
     else
     {
@@ -709,6 +833,7 @@
 
   function render()
   {
+    exportData = null;
     writeUrl();
     root.replaceChildren();
     updateRole();
@@ -755,6 +880,83 @@
     state.orderBasis = "created";
   }
 
+  async function loadReport(focusId = null)
+  {
+    const request = ++reportRequest;
+    state.load = "loading";
+    reportError = "";
+    render();
+    try
+    {
+      if (!client)
+      {
+        throw new Error("Koneksi layanan staf belum tersedia. Muat ulang halaman.");
+      }
+      const actor = await window.RylvaStaffSession?.ready;
+      if (!actor)
+      {
+        throw new Error("Sesi staf belum tersedia. Masuk kembali untuk memuat laporan.");
+      }
+      const query = new URLSearchParams({ start: state.start, end: state.end });
+      const result = await client.request("/api/staff/operational-report?" + query);
+      if (request !== reportRequest)
+      {
+        return;
+      }
+      fixture = result;
+      state.role = result.role === "SUPERADMIN" ? "superadmin" : "admin";
+      if (!["all", "unassigned", ...result.locations.map((item) => item.id)].includes(state.location))
+      {
+        state.location = "all";
+      }
+      state.load = "full";
+    }
+    catch (error)
+    {
+      if (request !== reportRequest)
+      {
+        return;
+      }
+      reportError = error.message || "Coba lagi untuk memuat data dari database.";
+      state.load = "error";
+    }
+    if (focusId)
+    {
+      renderAndRestoreFocus(focusId);
+    }
+    else
+    {
+      render();
+    }
+  }
+
+  function downloadReport()
+  {
+    if (state.load !== "full" || !exportData)
+    {
+      return;
+    }
+    const csvCell = (value) =>
+    {
+      let text = String(value ?? "");
+      if (typeof value !== "number" && /^\s*[=+\-@\t\r\n]/.test(text))
+      {
+        text = "'" + text;
+      }
+      return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const rows = exportData();
+    const csv = "\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+    const url = document.defaultView.URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `laporan-operasional-${state.tab === "stock" ? state.stock : state.tab}-${state.start}-${state.end}.csv`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => document.defaultView.URL.revokeObjectURL(url), 1000);
+  }
+
   root.addEventListener("click", (event) =>
   {
     const control = event.target.closest("[data-report-action]");
@@ -763,10 +965,19 @@
       return;
     }
     const action = control.dataset.reportAction;
+    if (action === "export")
+    {
+      downloadReport();
+      return;
+    }
     if (action === "tab")
     {
       state.tab = control.dataset.tab;
       resetList();
+      if (control.dataset.stock)
+      {
+        state.stock = control.dataset.stock;
+      }
     }
     else if (action === "stock")
     {
@@ -779,8 +990,8 @@
     }
     else if (action === "reset-period")
     {
-      state.start = "2026-10-30";
-      state.end = fixture.snapshot;
+      state.end = live ? today() : fixture.snapshot;
+      state.start = dateOffset(state.end, -6);
       state.period = "7";
       state.page = 1;
     }
@@ -794,9 +1005,17 @@
     }
     else if (action === "reload")
     {
-      state.load = "full";
+      if (!live)
+      {
+        state.load = "full";
+      }
     }
     writeUrl(true);
+    if (live && ["reset-period", "reload"].includes(action))
+    {
+      loadReport();
+      return;
+    }
     render();
     if (action === "tab" || action === "stock")
     {
@@ -833,7 +1052,14 @@
       state.end = end;
       state.period = "custom";
       state.page = 1;
-      renderAndRestoreFocus(id);
+      if (live)
+      {
+        loadReport(id);
+      }
+      else
+      {
+        renderAndRestoreFocus(id);
+      }
       return;
     }
     if (id !== "report-period")
@@ -847,7 +1073,7 @@
       renderAndRestoreFocus("report-start");
       return;
     }
-    const last = new Date(`${fixture.snapshot}T12:00:00Z`);
+    const last = new Date(`${live ? today() : fixture.snapshot}T12:00:00Z`);
     const first = new Date(last);
     if (choice === "month")
     {
@@ -858,9 +1084,16 @@
       first.setUTCDate(first.getUTCDate() - (choice === "today" ? 0 : Number(choice) - 1));
     }
     state.start = first.toISOString().slice(0, 10);
-    state.end = fixture.snapshot;
+    state.end = last.toISOString().slice(0, 10);
     state.page = 1;
-    renderAndRestoreFocus("report-period");
+    if (live)
+    {
+      loadReport("report-period");
+    }
+    else
+    {
+      renderAndRestoreFocus("report-period");
+    }
   });
 
   function renderAndRestoreFocus(id, selectionStart = null, selectionEnd = null)
@@ -901,16 +1134,24 @@
     event.preventDefault();
   });
 
-  profile.addEventListener("change", () =>
-  {
-    state.role = profile.value;
-    render();
-  });
-  loadSelect.addEventListener("change", () =>
-  {
-    state.load = loadSelect.value;
-    render();
-  });
   window.addEventListener("popstate", () => location.reload());
-  render();
+  if (live)
+  {
+    document.querySelector(".report-preview")?.setAttribute("hidden", "");
+    loadReport();
+  }
+  else
+  {
+    profile.addEventListener("change", () =>
+    {
+      state.role = profile.value;
+      render();
+    });
+    loadSelect.addEventListener("change", () =>
+    {
+      state.load = loadSelect.value;
+      render();
+    });
+    render();
+  }
 })();

@@ -48,8 +48,10 @@ final class ProductService
       }
       $result['alerts'] = $this->repository->rows("SELECT judul_notifikasi AS title, isi_ringkasan AS message,
         tautan_tujuan_internal AS target FROM notifikasi WHERE akun_pengguna_id = ? AND kode_notifikasi = 'N_19'
-        AND kanal_notifikasi = 'DASBOR_INTERNAL' ORDER BY id DESC LIMIT 10", [$actor['id']]);
+        AND kanal_notifikasi = 'DASBOR_INTERNAL' AND judul_notifikasi = 'Perubahan harga besar'
+        ORDER BY id DESC LIMIT 10", [$actor['id']]);
       $result['priceThreshold'] = (new SystemParameterStore($this->connection))->value('P-24')['percent'];
+      $result['metadata']['stockAdjustmentLimit'] = (new SystemParameterStore($this->connection))->value('P-23')['units'];
       $this->connection->commit();
     }
     catch (\Throwable $error)
@@ -108,6 +110,12 @@ final class ProductService
         $existing = $id === null ? null : $this->repository->detail($id);
         $beforeSnapshot = $before === null ? null : $this->productAudit($before, $existing);
         $normalized = (new ProductRelations($connection, $this->repository))->validate($values, $existing);
+        if ($normalized['active'] && $normalized['type'] === 'BUKET_KUSTOM'
+          && ($id === null || $normalized['hasVariants'] || !$this->repository->rows(
+            "SELECT r.id FROM resep_buket r JOIN profil_resep_buket p ON p.resep_buket_id = r.id WHERE r.produk_id = ? AND r.status_aktif = 'AKTIF'", [$id])))
+        {
+          TaxonomyInput::fail('Aktifkan konfigurasi Buket Kustom terlebih dahulu. Produk buket menggunakan bahan produksi.');
+        }
         $oldVariants = $id === null ? [] : array_column($this->repository->variants($id), null, 'id');
         $conversion = $normalized['preservePrimarySku'] ? new PrimarySkuConversion($connection) : null;
         $conversion?->validate($before, $normalized, $oldVariants);
@@ -131,6 +139,12 @@ final class ProductService
         if ($before !== null)
         {
           $references = $this->repository->references('produk', $id);
+          if ($before['jenis_produk'] !== $normalized['type']
+            && in_array('BUKET_KUSTOM', [$before['jenis_produk'], $normalized['type']], true)
+            && ($references > 0 || (int) $before['jumlah_stok_jual'] !== 0))
+          {
+            throw new HttpException(409, 'PRODUCT_IN_USE', 'Jenis Buket Kustom tidak dapat diubah pada produk yang sudah memiliki stok atau referensi.');
+          }
           if (($legacySkuId !== null || $references > 0 || (int) $before['jumlah_stok_jual'] !== 0)
             && ($before['sku'] !== $normalized['sku'] || $before['satuan_jual'] !== $normalized['unit']
               || ($conversion === null && (bool) $before['memiliki_varian'] !== $normalized['hasVariants'])

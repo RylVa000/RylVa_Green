@@ -24,11 +24,11 @@ window.RylvaProductCard = (() =>
   function render(product, { pending = false, savedProducts = new Set(), savePending = false,
     purchaseAction = "add" } = {})
   {
-    const available = product.available && product.availableStock > 0;
+    const available = product.available && (product.customBouquet ? product.customizationAvailable : product.availableStock > 0);
     const sale = (product.purchasable === false ? Number.isSafeInteger(product.price) && product.price >= 0 : canBuy(product))
       && product.basePrice > product.price;
     const discount = sale ? Math.round((product.basePrice - product.price) / product.basePrice * 100) : 0;
-    const priceText = money(product.price);
+    const priceText = (product.customBouquet && product.customizationAvailable ? "Mulai " : "") + money(product.price);
     const priceClass = canBuy(product) && priceText.length > 12 ? " home-price--long" : "";
     const saved = window.RylvaWishlistStore ? window.RylvaWishlistStore.has(product.productId) : savedProducts.has(product.slug);
     const unit = product.unit ? `<small> / ${escapeHtml(product.unit)}</small>` : "";
@@ -48,9 +48,9 @@ window.RylvaProductCard = (() =>
         </div>
         <div class="home-product-info">
           <div class="home-product-heading">
-            <h3>${product.purchasable === false ? `<a href="${escapeHtml(detailUrl)}" data-home-detail="${escapeHtml(product.slug)}">${escapeHtml(product.name)}</a>` : escapeHtml(product.name)}</h3>
+            <h3>${product.purchasable === false || product.cartAvailable === true ? `<a href="${escapeHtml(detailUrl)}" data-home-detail="${escapeHtml(product.slug)}">${escapeHtml(product.name)}</a>` : escapeHtml(product.name)}</h3>
             <span class="home-stock ${available ? product.stockTone === "low" ? "is-low" : "" : "is-unavailable"}">
-              ${available ? escapeHtml(product.stockLabel || "Tersedia") : escapeHtml(product.stockLabel === "Tidak tersedia" ? "Tidak tersedia" : "Stok habis")}
+              ${product.customBouquet ? escapeHtml(product.stockLabel) : available ? escapeHtml(product.stockLabel || "Tersedia") : escapeHtml(product.stockLabel === "Tidak tersedia" ? "Tidak tersedia" : "Stok habis")}
             </span>
           </div>
           <p class="home-product-description">${escapeHtml(product.description)}</p>
@@ -84,14 +84,14 @@ window.RylvaProductCard = (() =>
                 <use href="#home-heart-icon"></use>
               </svg>
             </button>
-            <button
+            ${product.customBouquet ? "" : `<button
               class="home-icon-button${purchaseAction !== "add" ? " home-variant-action" : ""}"
               type="button"
               data-home-add="${escapeHtml(product.slug)}"
               data-purchase-action="${escapeHtml(purchaseAction)}"
               aria-label="${actionLabel} ${escapeHtml(product.name)}" ${!canBuy(product) || pending ? "disabled" : ""}>
               ${purchaseAction === "add" ? '<img src="../../assets/images/homepage/add-cart.svg" width="18" height="20" alt="" loading="lazy">' : `<span>${actionLabel}</span>`}
-            </button>
+            </button>`}
           </div>
         </div>
       </article>`;

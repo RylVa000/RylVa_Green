@@ -7,6 +7,7 @@ use PDO;
 use PDOException;
 use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
+use RylvaGreen\Domain\Catalog\CatalogStockMovements;
 use RylvaGreen\Domain\Catalog\CatalogStockReceipt;
 use RylvaGreen\Domain\Catalog\ProductService;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
@@ -60,6 +61,11 @@ final class ProductAdminController
         $session->close();
         return Response::json($this->service->read($actor, $sessionHash, $request->query));
       }
+      if ($action === 'stock-workspace')
+      {
+        $session->close();
+        return Response::json((new CatalogStockMovements($this->connection))->read($actor, $sessionHash, $request->query));
+      }
       CsrfTokenManager::validate($request, $_SESSION, $this->settings['baseUrl']);
       if (strlen($request->body) > ($action === 'upload' ? 5 * 1024 * 1024 : 262144))
       {
@@ -82,6 +88,12 @@ final class ProductAdminController
       if ($action === 'stock-receipt')
       {
         return Response::json((new CatalogStockReceipt($this->connection))->record($actor, $sessionHash, $input));
+      }
+      if ($action === 'stock-movement' || $action === 'stock-decision')
+      {
+        $movements = new CatalogStockMovements($this->connection);
+        return Response::json($action === 'stock-movement' ? $movements->record($actor, $sessionHash, $input)
+          : $movements->decide($actor, $sessionHash, $input));
       }
       return Response::json($this->service->mutate($actor, $sessionHash, $action, $input));
     }

@@ -55,7 +55,7 @@ final class PublicCatalogRepository
       $result = $slug === null ? $this->listing(PublicCatalogQuery::normalize($query))
         : ['product' => $this->detail($slug), 'metadata' => ['categories' => $this->categories]];
       $this->connection->commit();
-      return [...$result, 'preview' => false, 'commerceAvailable' => false];
+      return [...$result, 'preview' => false, 'commerceAvailable' => true];
     }
     catch (\Throwable $error)
     {
@@ -166,13 +166,22 @@ final class PublicCatalogRepository
         AND $start <= $now AND $end > $now THEN $sale ELSE $normal END";
     $parentPrice = $price('p.harga_dasar_rupiah', 'p.harga_diskon_rupiah', 'p.waktu_mulai_diskon', 'p.waktu_selesai_diskon', $this->now);
     $variantPrice = $price('v.harga_rupiah', 'v.harga_diskon_rupiah', 'v.waktu_mulai_diskon', 'v.waktu_selesai_diskon', $this->now);
+    $recipePrice = "CASE WHEN p.jenis_produk = 'BUKET_KUSTOM' THEN COALESCE(buket.basePrice, p.harga_dasar_rupiah)
+      ELSE p.harga_dasar_rupiah END";
+    $displayPrice = "CASE WHEN p.jenis_produk = 'BUKET_KUSTOM' THEN $recipePrice ELSE $parentPrice END";
     return "(SELECT p.id AS productId, NULL AS variantId, p.sku, p.nama_produk AS name, p.satuan_jual AS unit,
-        p.harga_dasar_rupiah AS basePrice, $parentPrice AS price, p.jumlah_stok_jual AS balance,
-        p.ambang_stok_rendah AS lowStock, 1 AS isDefault, 0 AS position, p.berat_gram AS weight
-        FROM produk p WHERE p.memiliki_varian = 0
+        $recipePrice AS basePrice, $displayPrice AS price, p.jumlah_stok_jual AS balance,
+        p.ambang_stok_rendah AS lowStock, 1 AS isDefault, 0 AS position, p.berat_gram AS weight,
+        (buket.basePrice IS NOT NULL) AS customizationAvailable
+        FROM produk p LEFT JOIN (
+          SELECT r.produk_id, MIN(CAST(JSON_UNQUOTE(JSON_EXTRACT(pr.konfigurasi_json, '$.price')) AS UNSIGNED)) AS basePrice
+          FROM resep_buket r JOIN profil_resep_buket pr ON pr.resep_buket_id = r.id
+          WHERE r.status_aktif = 'AKTIF' GROUP BY r.produk_id
+        ) buket ON buket.produk_id = p.id AND p.jenis_produk = 'BUKET_KUSTOM'
+        WHERE p.memiliki_varian = 0
       UNION ALL SELECT v.produk_id, v.id, v.sku_varian, v.nama_varian, v.satuan_jual_varian,
         v.harga_rupiah, $variantPrice, v.jumlah_stok_varian, v.ambang_stok_rendah, v.status_varian_utama,
-        v.urutan_tampil, v.berat_gram FROM varian_produk v JOIN produk parent ON parent.id = v.produk_id
+        v.urutan_tampil, v.berat_gram, 0 FROM varian_produk v JOIN produk parent ON parent.id = v.produk_id
         WHERE parent.memiliki_varian = 1 AND v.status_varian = 'AKTIF')";
   }
 
@@ -334,15 +343,20 @@ final class PublicCatalogRepository
   private function card(array $row, array $sku): array
   {
     $stock = (int) $sku['availableStock'];
+    $customBouquet = $row['jenis_produk'] === 'BUKET_KUSTOM';
+    $customizationAvailable = $customBouquet && (bool) $sku['customizationAvailable'];
+    $purchasable = !$customBouquet && $row['kebijakan_stok_paket'] !== 'STOK_DARI_KOMPONEN';
     $categories = array_column($this->categories, 'slug', 'id');
     return ['productId' => (string) $row['id'], 'variantId' => $sku['variantId'] === null ? null : (string) $sku['variantId'],
       'slug' => $row['slug_produk'], 'name' => $row['nama_produk'], 'sku' => $sku['sku'],
       'primaryCategory' => $categories[$row['kategori_utama_id']] ?? null,
       'description' => $row['subjudul_singkat'] ?: mb_substr($row['deskripsi_produk'], 0, 220),
       'price' => (int) $sku['price'], 'basePrice' => (int) $sku['basePrice'], 'unit' => strtolower($sku['unit']),
-      'availableStock' => $stock, 'available' => true, 'purchasable' => false,
-      'stockLabel' => $stock < 1 ? 'Stok habis' : ($stock <= (int) $sku['lowStock'] ? 'Stok terbatas' : 'Tersedia'),
-      'stockTone' => $stock > 0 && $stock <= (int) $sku['lowStock'] ? 'low' : '',
+      'availableStock' => $stock, 'available' => true, 'purchasable' => $purchasable, 'cartAvailable' => $purchasable,
+      'customBouquet' => $customBouquet, 'customizationAvailable' => $customizationAvailable,
+      'stockLabel' => $customBouquet ? ($customizationAvailable ? 'Dibuat sesuai pesanan' : 'Konfigurasi belum tersedia')
+        : ($stock < 1 ? 'Stok habis' : ($stock <= (int) $sku['lowStock'] ? 'Stok terbatas' : 'Tersedia')),
+      'stockTone' => !$customBouquet && $stock > 0 && $stock <= (int) $sku['lowStock'] ? 'low' : '',
       'image' => $this->photos((int) $row['id'])[0]['src'] ?? '/assets/images/storefront/logo-staff.svg',
       'hasVariants' => (bool) $row['memiliki_varian'], 'tags' => []];
   }

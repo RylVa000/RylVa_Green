@@ -61,8 +61,7 @@ window.RylvaWishlistLiveRepository = (() =>
       const subset = ids.slice(offset, offset + 24);
       const data = await window.RylvaPublicCatalog.request("/api/catalog?limit=24&ids=" + subset.join(","));
       products.push(...data.products.map((product) => ({ ...product,
-        categories: product.primaryCategory ? [product.primaryCategory] : [],
-        purchasable: true })));
+        categories: product.primaryCategory ? [product.primaryCategory] : [] })));
       for (const category of data.metadata.categories)
       {
         categoryNames[category.slug] = category.name;

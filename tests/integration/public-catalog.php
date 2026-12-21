@@ -163,7 +163,7 @@ $check(array_column($detail['care'], 'icon') === ['water', 'sun'] && array_colum
 $legacy = $repository->read([], 'tanaman-katalog-1')['product']['care'];
 $check(count($legacy) === 1 && str_contains($legacy[0]['text'], 'kelembapan'), 'Existing care text is still readable as one section');
 $check(!isset($detail['version'], $detail['history'], $detail['unpaidOrders']) && !str_contains(json_encode($detail), 'dibuat_oleh'), 'Public responses omit staff revisions, audit and account fields');
-$check($detail['purchasable'] === false && $first['commerceAvailable'] === false && !$first['preview'], 'Live catalog explicitly reports unavailable commerce without pretending to be demo data');
+$check($detail['purchasable'] === true && $first['commerceAvailable'] === true && !$first['preview'], 'Live catalog enables real SKU commerce.');
 $option = $seed['options'][1]['id'];
 $filtered = $repository->read(['attributes' => [$seed['attributeId'] => (string) $option]]);
 $check($filtered['total'] === 1 && $filtered['products'][0]['variantId'] === (string) $variantRows[1], 'Attribute filters target the same commercial variant');

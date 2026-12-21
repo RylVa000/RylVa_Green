@@ -25,6 +25,7 @@
   const fixedDomain = categoryPage ? parameters.get("domain") : null;
   let metadata = null;
   let products = [];
+  let adding = false;
   let page = 1;
   let total = 0;
   let hasMore = false;
@@ -88,7 +89,7 @@
     }
   }, { rootMargin: "0px 0px 120px 0px" }) : null;
   window.RylvaHomepageHeader.init({ readCart: adapter.readCart, removeItem: adapter.remove,
-    onCartChange: () => window.RylvaStorefrontCartBadge.update(0), openDetail: (slug) => window.RylvaProductNavigation.open(slug),
+    onCartChange: (snapshot) => window.RylvaStorefrontCartBadge.update(snapshot.items.reduce((total, item) => total + item.quantity, 0)), openDetail: (slug) => window.RylvaProductNavigation.open(slug),
     openSaved: () => undefined, browseCollection: () => reset() });
   function writeUrl()
   {
@@ -221,7 +222,7 @@
     window.RylvaWishlistStore.registerProducts(products);
     const emptyWishlist = savedOnly && window.RylvaWishlistStore.snapshot().items.length === 0;
     const catalogUrl = window.RylvaQueryRouting?.physicalUrl("/pages/public/catalog.html") || "/pages/public/catalog.html";
-    grid.innerHTML = products.length ? products.map((product) => card(product)).join("")
+    grid.innerHTML = products.length ? products.map((product) => card(product, { pending: adding })).join("")
       : emptyWishlist ? `<div class="home-empty"><h2>Wishlist masih kosong</h2><p>Simpan produk yang Anda suka lewat ikon hati.</p><a class="home-button" href="${escapeHtml(catalogUrl)}">Jelajahi Katalog</a></div>`
         : '<div class="home-empty"><h2>Belum ada produk yang sesuai</h2><p>Coba kata kunci lain atau kurangi filter.</p><button class="home-button" type="button" data-catalog-action="reset">Reset Pilihan</button></div>';
     window.RylvaWishlistStore.synchronize();
@@ -420,6 +421,45 @@
     event.preventDefault();
     changed();
   });
+  async function addProduct(control)
+  {
+    const product = products.find((item) => item.slug === control.dataset.homeAdd);
+    if (adding || !product || !window.RylvaProductCard.canBuy(product))
+    {
+      return;
+    }
+    adding = true;
+    grid.querySelectorAll("[data-home-add]").forEach((button) => button.disabled = true);
+    control.setAttribute("aria-busy", "true");
+    try
+    {
+      const snapshot = await adapter.add(product.productId, product.variantId ?? null);
+      window.RylvaStorefrontCartBadge.update(snapshot.items.reduce((sum, item) => sum + item.quantity, 0));
+      feedback.textContent = snapshot.storageWarning || `${product.name} ditambahkan ke keranjang.`;
+      feedback.setAttribute("role", "status");
+      const cartLink = document.createElement("a");
+      cartLink.href = window.RylvaQueryRouting?.physicalUrl("/pages/customer/cart.html") || "/pages/customer/cart.html";
+      cartLink.textContent = " Lihat Keranjang";
+      feedback.append(cartLink);
+    }
+    catch (error)
+    {
+      feedback.textContent = error.message || "Produk belum ditambahkan. Coba lagi.";
+      feedback.setAttribute("role", "alert");
+    }
+    finally
+    {
+      feedback.hidden = false;
+      adding = false;
+      grid.querySelectorAll("[data-home-add]").forEach((button) =>
+      {
+        const item = products.find((candidate) => candidate.slug === button.dataset.homeAdd);
+        button.disabled = !item || !window.RylvaProductCard.canBuy(item);
+        button.removeAttribute("aria-busy");
+      });
+    }
+  }
+
   document.addEventListener("click", (event) =>
   {
     const detail = event.target.closest("[data-home-detail]");
@@ -431,11 +471,11 @@
       const product = products.find((item) => item.slug === detail.dataset.homeDetail);
       window.RylvaProductNavigation.open(detail.dataset.homeDetail, product?.variantId);
     }
-    if (event.target.closest("[data-home-add]"))
+    const add = event.target.closest("[data-home-add]");
+    if (add)
     {
-      feedback.textContent = "Pembelian belum tersedia. Anda dapat menyimpan produk ke Wishlist atau membuka detailnya.";
-      feedback.setAttribute("role", "status");
-      feedback.hidden = false;
+      addProduct(add);
+      return;
     }
     const action = event.target.closest("[data-catalog-action]")?.dataset.catalogAction;
     if (action === "reset") reset();

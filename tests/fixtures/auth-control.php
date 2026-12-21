@@ -42,6 +42,11 @@ elseif ($command === 'defer-next-mail')
   file_put_contents($fixture['directory'] . '/defer-next-mail', 'local-fixture');
   echo '{}';
 }
+elseif ($command === 'expire-remembered-devices')
+{
+  $connection->exec('UPDATE perangkat_pelanggan_diingat SET waktu_kedaluwarsa = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)');
+  echo '{}';
+}
 elseif ($command === 'google-expire-cooldown')
 {
   $connection->exec("UPDATE kode_verifikasi SET dibuat_pada = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 61 SECOND)

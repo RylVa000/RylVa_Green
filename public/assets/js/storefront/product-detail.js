@@ -51,7 +51,9 @@
     }
     if (product.handling !== "TAHAN_LAMA" || !product.cartAvailable)
     {
-      return "Estimasi berdasarkan kode pos belum tersedia untuk cara pengiriman produk ini.";
+      return product.handling === "MUDAH_LAYU"
+        ? "Produk Mudah Layu memakai kurir Instan atau Same-Day. Cek tarif di Checkout menggunakan titik lokasi alamat dan jadwal pengiriman."
+        : "Estimasi berdasarkan kode pos belum tersedia untuk cara pengiriman produk ini.";
     }
     if (!Number.isSafeInteger(variant.weightGrams) || variant.weightGrams < 1)
     {
@@ -218,8 +220,28 @@
       : `Foto ${imageIndex + 1} dari ${product.gallery.length}.` + (repository.isLiveCatalog ? "" : " Gambar produk contoh.");
   }
 
+  function renderBouquetPurchase()
+  {
+    const ready = product.customizationAvailable && !isStaffPreview;
+    const url = "/pages/customer/bouquet-customizer.html?product=" + encodeURIComponent(product.productId);
+    const target = window.RylvaQueryRouting?.physicalUrl(url) || url;
+    return `
+      <div class="product-bouquet-purchase">
+        <div class="product-choice-label">
+          <strong>Buket Kustom</strong>
+          <span class="product-stock ${product.customizationAvailable ? "" : "is-unavailable"}">${escapeHtml(product.stockLabel)}</span>
+        </div>
+        <p class="product-field-hint">Pilih bahan, desain dan jumlah buket di halaman peracikan. Harga akhir dan ketersediaan bahan diperiksa sesuai pilihan Anda.</p>
+        ${ready
+          ? `<a class="product-button product-button-primary" id="product-racik" href="${escapeHtml(target)}">Racik Buket Kustom</a>`
+          : '<button class="product-button product-button-primary" type="button" disabled>Racik Buket Kustom</button>'}
+        ${isStaffPreview ? '<p class="product-field-hint">Pratinjau dari panel staf. Pembelian dinonaktifkan.</p>' : ""}
+      </div>`;
+  }
+
   function renderProduct()
   {
+    const customBouquet = Boolean(product.customBouquet);
     const hasPrice = validPrice();
     const discount = hasPrice && variant.basePrice > variant.price
       ? Math.round((variant.basePrice - variant.price) / variant.basePrice * 100) : 0;
@@ -245,11 +267,12 @@
           ${product.latinName ? `<p class="product-latin"><i>${escapeHtml(product.latinName)}</i></p>` : ""}
           <div class="product-labels">
             <span>${escapeHtml(product.category)}</span>
-            ${product.packaging && !repository.isLiveCatalog ? '<span class="product-label-outline">Pot nursery</span>' : ""}
+            ${product.handling === "MUDAH_LAYU" ? '<span class="product-label-fresh">Mudah Layu</span>' : ""}
+            ${product.packaging && !repository.isLiveCatalog && !isStaffPreview ? '<span class="product-label-outline">Pot nursery</span>' : ""}
           </div>
           <div class="product-pricing">
             ${discount ? `<del>${money(variant.basePrice)}</del>` : ""}
-            <p class="product-price">${hasPrice ? money(variant.price) : "Harga belum tersedia"}<small>${hasPrice ? " / " + escapeHtml(variant.unit) : ""}</small></p>
+            <p class="product-price">${hasPrice ? (customBouquet ? "Mulai " : "") + money(variant.price) : "Harga belum tersedia"}<small>${hasPrice ? " / " + escapeHtml(variant.unit) : ""}</small></p>
             ${discount ? `<span class="product-discount" aria-label="Diskon ${discount} persen">−${discount}%</span>` : ""}
           </div>
           ${product.packaging ? `<p class="product-packaging">${escapeHtml(product.packaging)}</p>` : ""}
@@ -271,9 +294,10 @@
               ${product.material ? `<div><dt>Bahan</dt><dd>${escapeHtml(product.material)}</dd></div>` : ""}
             </dl>
             ${product.handlingWarning ? `<p>${escapeHtml(product.handlingWarning)}</p>` : ""}
-            ${repository.isLiveCatalog && !isStaffPreview && (!product.cartAvailable || commerceDisabled)
+            ${repository.isLiveCatalog && !isStaffPreview && !customBouquet && (!product.cartAvailable || commerceDisabled)
               ? '<p class="product-field-hint">Produk ini belum bisa ditambahkan ke keranjang.</p>' : ""}
           </section>
+          ${customBouquet ? renderBouquetPurchase() : `
           <div class="product-choice-label">
             <label for="product-variant">${repository.isLiveCatalog ? "Pilih varian" : "Pilih ukuran"}</label>
             <span class="product-stock ${unavailable ? "is-unavailable" : ""}">${!product.available ? "Tidak tersedia" : variant.stock < 1 ? "Stok habis" : `Tersedia (${variant.stock} ${escapeHtml(variant.unit)})`}</span>
@@ -335,7 +359,7 @@
               </div>
             </div>
             <p class="product-field-hint" id="product-quantity-help"></p>
-          </div>
+          </div>`}
         </section>
         ${renderCare()}
       </div>`;

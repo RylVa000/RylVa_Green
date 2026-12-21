@@ -7,6 +7,8 @@ window.RylvaBackend = (() =>
     return null;
   }
   let configuration = null;
+  let pendingConfiguration = null;
+  let configurationVersion = 0;
 
   function failure(code, message, extra = {})
   {
@@ -94,17 +96,49 @@ window.RylvaBackend = (() =>
 
   async function loadConfiguration(options = {})
   {
+    if (pendingConfiguration)
+    {
+      return pendingConfiguration;
+    }
     if (!configuration || options.force)
     {
-      configuration = await send("/auth/config", null, { ...options, method: "GET" });
+      const version = configurationVersion;
+      const read = () => send("/auth/config", null, { ...options, method: "GET", signal: undefined });
+      // Restored browser tabs share cookies. Serialize the initial recovery across tabs when supported.
+      const bootstrap = navigator.locks?.request ? navigator.locks.request("rylva-customer-session", read) : read();
+      const promise = bootstrap.then((result) =>
+      {
+        if (version === configurationVersion)
+        {
+          configuration = result;
+        }
+        return result;
+      }).finally(() =>
+      {
+        if (pendingConfiguration === promise)
+        {
+          pendingConfiguration = null;
+        }
+      });
+      pendingConfiguration = promise;
+      return promise;
     }
     return configuration;
+  }
+
+  function usesCustomerSession(path)
+  {
+    return /^\/(?:auth\/(?:session|google\/context)|me|api\/(?:cart|checkout|wishlist|orders|bouquet|customer))(?:[/?]|$)/.test(path);
   }
 
   async function request(path, values = null, options = {})
   {
     if (values === null)
     {
+      if (usesCustomerSession(path))
+      {
+        await loadConfiguration();
+      }
       return send(path, null, options);
     }
     const settings = await loadConfiguration(options);
@@ -127,7 +161,8 @@ window.RylvaBackend = (() =>
         return pending;
       }
       const requestedVersion = version;
-      const promise = send(configurationPath, null, { ...options, method: "GET" }).then((result) =>
+      const bootstrap = usesCustomerSession(configurationPath) ? loadConfiguration() : Promise.resolve();
+      const promise = bootstrap.then(() => send(configurationPath, null, { ...options, method: "GET" })).then((result) =>
       {
         if (requestedVersion === version)
         {
@@ -148,6 +183,10 @@ window.RylvaBackend = (() =>
     {
       if (values === null)
       {
+        if (usesCustomerSession(path))
+        {
+          await loadConfiguration();
+        }
         return send(path, null, options);
       }
       const configuration = await load(options);
@@ -170,5 +209,10 @@ window.RylvaBackend = (() =>
     };
   }
 
-  return { request, loadConfiguration, channel, recover: () => configuration = null };
+  return { request, loadConfiguration, channel, recover()
+  {
+    configuration = null;
+    pendingConfiguration = null;
+    configurationVersion++;
+  } };
 })();

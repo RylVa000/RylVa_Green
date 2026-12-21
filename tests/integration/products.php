@@ -457,6 +457,47 @@ $check($read($id)['variants'][1]['price'] === 95000, 'Editing a converted produc
 $reject(static fn () => $save([...$product, 'slug' => 'converted-sku-duplicate']), 'SKU_DUPLICATE');
 $reject(static fn () => $save($conversion), 'PRIMARY_SKU_CONVERSION_UNAVAILABLE');
 
+$movements = new RylvaGreen\Domain\Catalog\CatalogStockMovements($connection);
+$stockInput = ['productId' => $id, 'variantId' => $converted[0]['id'], 'locationId' => $locationId,
+  'type' => 'adjustment', 'quantity' => -2, 'reference' => 'OPNAME-01', 'reason' => 'Selisih stok fisik uji',
+  'batch' => '', 'expires' => '', 'idempotencyKey' => 'a11cddce-7046-4b1f-9790-8007a669ce3b'];
+$adjusted = $movements->record($admin, $adminSession, $stockInput);
+$check($adjusted['balanceAfter'] === 4 && $movements->record($admin, $adminSession, $stockInput)['replayed']
+  && $read($id)['stock']['balance'] === 7, 'Small signed stock correction updates the ledger once');
+$reject(static fn () => $movements->record($admin, $adminSession, [...$stockInput, 'quantity' => -100,
+  'idempotencyKey' => 'a21cddce-7046-4b1f-9790-8007a669ce3b']), 'INSUFFICIENT_STOCK');
+$proposalInput = [...$stockInput, 'quantity' => 25, 'idempotencyKey' => 'a31cddce-7046-4b1f-9790-8007a669ce3b'];
+$proposal = $movements->record($admin, $adminSession, $proposalInput);
+$check($proposal['status'] === 'MENUNGGU_PERSETUJUAN_KEDUA' && $read($id)['stock']['balance'] === 7
+  && $movements->record($admin, $adminSession, $proposalInput)['approvalId'] === $proposal['approvalId'], 'Large adjustment is queued idempotently without changing stock');
+$queue = $movements->read($owner, $sessionHash, ['workspace' => 'approvals']);
+$check($queue['pending'] === 1 && $queue['items'][0]['canDecide'], 'SuperAdmin sees the real pending request');
+$decision = ['id' => $proposal['approvalId'], 'approve' => true, 'reason' => 'Periksa stok fisik dan setujui', 'currentPassword' => $fixture['password']];
+$reject(static fn () => $movements->decide($admin, $adminSession, $decision), 'ACCESS_DENIED');
+$reject(static fn () => $movements->decide($owner, $sessionHash, [...$decision, 'currentPassword' => 'invalid']), 'REAUTHENTICATION_REQUIRED');
+$movements->decide($owner, $sessionHash, $decision);
+$check($read($id)['stock']['balance'] === 32 && $movements->read($owner, $sessionHash, ['workspace' => 'approvals'])['pending'] === 0,
+  'Approval applies the exact adjustment atomically and clears the pending badge');
+$reject(static fn () => $movements->decide($owner, $sessionHash, $decision), 'STOCK_APPROVAL_STALE');
+$ownProposal = $movements->record($owner, $sessionHash, [...$proposalInput, 'idempotencyKey' => 'a41cddce-7046-4b1f-9790-8007a669ce3b']);
+$reject(static fn () => $movements->decide($owner, $sessionHash, [...$decision, 'id' => $ownProposal['approvalId']]), 'SECOND_APPROVER_REQUIRED');
+$transfer = [...$stockInput, 'type' => 'transfer', 'quantity' => 2, 'destinationId' => $otherLocationId,
+  'idempotencyKey' => 'a51cddce-7046-4b1f-9790-8007a669ce3b'];
+$movements->record($admin, $adminSession, $transfer);
+$check($movements->record($admin, $adminSession, $transfer)['replayed'] && $read($id)['stock']['balance'] === 32,
+  'Transfer records source and destination without changing total stock or duplicating a replay');
+$damage = [...$receipt, 'type' => 'damage', 'quantity' => 1, 'idempotencyKey' => 'a61cddce-7046-4b1f-9790-8007a669ce3b'];
+$movements->record($admin, $adminSession, $damage);
+$check($read($batchProductId)['variants'][1]['stock']['balance'] === 3 && (int) $read($batchProductId)['stockBatches'][0]['quantity'] === 3,
+  'Damaged stock reduces the exact SKU and batch');
+$batchTransfer = [...$damage, 'type' => 'transfer', 'destinationId' => $otherLocationId,
+  'idempotencyKey' => 'a71cddce-7046-4b1f-9790-8007a669ce3b'];
+$movements->record($admin, $adminSession, $batchTransfer);
+$check($movements->record($admin, $adminSession, $batchTransfer)['replayed'] && count($read($batchProductId)['stockBatches']) === 2
+  && $read($batchProductId)['stock']['balance'] === 3 && $stockLedger->verifyIntegrity() === [], 'Batch transfers preserve date, quantity, and ledger counters');
+$history = $movements->read($owner, $sessionHash, ['workspace' => 'movements', 'location' => (string) $otherLocationId]);
+$check($history['total'] > 0 && $history['items'][0]['type'] === 'TRANSFER_MASUK', 'Stock movement workspace displays persisted filtered history');
+
 $connection->prepare('UPDATE sesi_login SET waktu_dicabut = UTC_TIMESTAMP() WHERE hash_id_sesi = ?')->execute([$sessionHash]);
 $reject(static fn () => $service->mutate($owner, $sessionHash, 'save', $product), 'AUTHENTICATION_REQUIRED');
 $check((new AuditChainVerifier($connection))->verify()['valid'], 'The complete product audit chain remains valid');

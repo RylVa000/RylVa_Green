@@ -7,16 +7,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="../../assets/css/staff/orders/orders-queue.css">
-  <link rel="stylesheet" href="../../assets/css/staff/orders/order-workflows.css">
+  <link rel="stylesheet" href="../../assets/css/staff/orders/order-workflows.css?v=20261217-komplain-r7">
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
   <script src="../../assets/js/shared/admin-controls.js" defer></script>
   <script src="../../assets/js/staff/superadmin/superadmin-review-data.js" defer>
   </script>
   <script src="../../assets/js/staff/superadmin/superadmin-review-store.js" defer>
   </script>
-  <script src="../../assets/js/staff/orders/orders-queue.js" defer>
+  <script src="../../assets/js/shared/carrier-timeline.js" defer></script>
+  <script src="../../assets/js/staff/orders/orders-queue.js?v=20261217-komplain-r8" defer>
   </script>
-  <script src="../../assets/js/staff/orders/order-fulfillment-live.js" defer></script>
+  <script src="../../assets/js/staff/orders/order-fulfillment-live.js?v=20261217-komplain-r6" defer></script>
   <script src="../../assets/js/staff/orders/order-corrections.js" defer>
   </script>
   <script src="../../assets/js/staff/orders/order-workflows.js" defer>
@@ -335,12 +336,12 @@
 
             <form id="search-form" class="queue-toolbar" role="search">
               <div class="queue-search">
-                <label for="order-search">Cari pesanan</label>
+                <label for="order-search">Cari pesanan atau tiket</label>
                 <div class="search-control">
                   <svg class="icon icon--small" aria-hidden="true">
                     <use href="#i-search"/>
                   </svg>
-                  <input id="order-search" name="q" type="search" placeholder="Nomor pesanan atau pelanggan" autocomplete="off">
+                  <input id="order-search" name="q" type="search" placeholder="Nomor pesanan, tiket KP-…, atau nama pelanggan" autocomplete="off">
                 </div>
               </div>
               <button id="filters-toggle" class="queue-button" type="button" aria-expanded="false" aria-controls="advanced-filters">
@@ -567,6 +568,8 @@
               <p id="detail-action-copy"></p>
             </div>
             <div id="detail-action-buttons" class="work-actions">
+              <button id="open-order-tracking" class="queue-button" type="button" hidden>Lacak pengiriman</button>
+              <button id="open-order-aftercare" class="queue-button" type="button" hidden>Lihat penanganan</button>
               <button id="prepare-button" class="queue-button queue-button--primary" type="button">Mulai siapkan</button>
               <button id="handoff-order" class="queue-button queue-button--primary" type="button" hidden>Serahkan ke kurir</button>
               <button id="deliver-order" class="queue-button queue-button--primary" type="button" hidden>Catat paket terkirim</button>
@@ -580,8 +583,39 @@
               <button class="queue-button queue-button--primary" type="button" data-aftercare-action="approve-refund" hidden>Setujui refund</button>
               <button class="queue-button" type="button" data-aftercare-action="decline-refund" hidden>Tolak refund</button>
               <button class="queue-button" type="button" data-aftercare-action="check-refund" hidden>Proses atau periksa refund</button>
+              <button class="queue-button" type="button" data-aftercare-action="complaint-review" hidden>Mulai tinjau komplain</button>
+              <button class="queue-button queue-button--primary" type="button" data-aftercare-action="complaint-decision" hidden>Catat keputusan komplain</button>
+              <button class="queue-button" type="button" data-aftercare-action="complaint-replacement" hidden>Selesaikan pengiriman pengganti</button>
             </div>
             <p id="detail-aftercare-summary" hidden></p>
+            <article id="detail-complaint-summary" class="staff-complaint-summary" hidden>
+              <header class="staff-complaint-header">
+                <div>
+                  <h3>Tiket komplain</h3>
+                  <p id="detail-complaint-ticket"></p>
+                </div>
+                <span id="detail-complaint-status" class="queue-badge staff-complaint-badge"></span>
+              </header>
+              <div class="staff-complaint-layout">
+                <section class="staff-complaint-panel" aria-labelledby="staff-complaint-report">
+                  <h4 id="staff-complaint-report">Laporan pelanggan</h4>
+                  <p><strong id="detail-complaint-category"></strong></p>
+                  <p id="detail-complaint-description"></p>
+                  <p id="detail-complaint-appeal"></p>
+                  <div id="staff-complaint-evidence" class="staff-complaint-evidence" hidden>
+                    <p>Foto bukti</p>
+                    <ul id="detail-complaint-photos"></ul>
+                  </div>
+                </section>
+                <section class="staff-complaint-panel staff-complaint-response" aria-labelledby="staff-complaint-response">
+                  <h4 id="staff-complaint-response">Keputusan dan tindak lanjut</h4>
+                  <p id="detail-complaint-deadline"></p>
+                  <p id="detail-complaint-resolution"></p>
+                  <p id="detail-complaint-decision"></p>
+                  <p id="detail-complaint-next"></p>
+                </section>
+              </div>
+            </article>
           </section>
           <p id="detail-action-result" class="work-feedback" role="status" tabindex="-1" hidden></p>
           <nav id="detail-tabs" class="work-tabs" aria-label="Bagian detail pesanan">
@@ -723,6 +757,49 @@
     </form>
   </dialog>
 
+  <dialog id="staff-tracking-dialog" class="order-detail-dialog" aria-labelledby="staff-tracking-title">
+    <div class="order-detail-dialog-heading">
+      <h2 id="staff-tracking-title">Lacak Pengiriman</h2>
+      <form method="dialog">
+        <button type="submit" class="queue-button">Tutup</button>
+      </form>
+    </div>
+    <div class="order-detail-dialog-body staff-tracking-layout">
+      <section aria-labelledby="staff-tracking-summary">
+        <h3 id="staff-tracking-summary">Ringkasan pengiriman</h3>
+        <p id="staff-tracking-courier"></p>
+        <div class="staff-tracking-reference">
+          <strong id="staff-tracking-waybill"></strong>
+          <button id="copy-staff-waybill" type="button" class="queue-button" hidden>Salin resi</button>
+        </div>
+        <p id="staff-tracking-updated"></p>
+        <p id="staff-tracking-copy-result" role="status"></p>
+      </section>
+      <section aria-labelledby="staff-tracking-history">
+        <h3 id="staff-tracking-history">Riwayat Perjalanan Kurir</h3>
+        <p id="staff-tracking-status" class="queue-badge" hidden></p>
+        <p id="staff-tracking-message" role="status"></p>
+        <button id="retry-order-tracking" type="button" class="queue-button" hidden>Coba lagi</button>
+        <ol id="staff-tracking-events" class="staff-tracking-events"></ol>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="staff-aftercare-dialog" class="order-detail-dialog" aria-labelledby="staff-aftercare-title">
+    <div class="order-detail-dialog-heading">
+      <div>
+        <h2 id="staff-aftercare-title">Penanganan &amp; Penyelesaian</h2>
+        <p id="staff-aftercare-reference"></p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="queue-button">Tutup</button>
+      </form>
+    </div>
+    <div id="staff-aftercare-content" class="order-detail-dialog-body">
+      <p id="staff-aftercare-empty" hidden>Belum ada kasus yang tercatat untuk pesanan ini.</p>
+      <p id="staff-aftercare-result" class="work-feedback" role="status" tabindex="-1" hidden></p>
+    </div>
+    <div id="staff-aftercare-actions" class="order-detail-dialog-actions work-actions"></div>
+  </dialog>
   <dialog id="order-fulfillment-dialog" class="prepare-dialog fulfillment-dialog"
     aria-labelledby="order-fulfillment-title" aria-describedby="order-fulfillment-copy">
     <form>
@@ -745,7 +822,7 @@
         <input name="recipient" maxlength="100">
       </label>
       <label data-fulfillment-field="amount" hidden>
-        Nominal setoran (Rp)
+        <span id="order-amount-label">Nominal setoran (Rp)</span>
         <input name="amount" type="number" min="1" step="1">
       </label>
       <label data-fulfillment-field="evidence" hidden>
@@ -756,6 +833,30 @@
       <label data-fulfillment-field="reason" hidden>
         Alasan
         <textarea name="reason" minlength="5" maxlength="500" rows="3"></textarea>
+      </label>
+      <label data-fulfillment-field="resolution" hidden>
+        Resolusi komplain
+        <select name="resolution">
+          <option value="">Pilih resolusi</option>
+          <option value="replace">Kirim pengganti tanpa biaya</option>
+          <option value="partial">Ajukan refund sebagian</option>
+          <option value="full">Ajukan refund penuh</option>
+          <option value="reject">Tolak dengan alasan</option>
+        </select>
+      </label>
+      <label data-fulfillment-field="responsibility" hidden>
+        Pihak yang bertanggung jawab
+        <select name="responsibility">
+          <option value="BELUM_DITETAPKAN">Belum ditetapkan</option>
+          <option value="TOKO_PEMENUHAN">Toko</option>
+          <option value="KURIR_PENGIRIMAN">Kurir</option>
+          <option value="PELANGGAN">Pelanggan</option>
+          <option value="KEADAAN_LUAR_KENDALI">Keadaan di luar kendali</option>
+        </select>
+      </label>
+      <label data-fulfillment-field="item" hidden>
+        Item terdampak
+        <select name="item"></select>
       </label>
       <label data-fulfillment-field="unpacked" hidden>
         <input name="unpacked" type="checkbox">
@@ -836,6 +937,8 @@
     </li>
   </template>
   <script src="../../assets/js/shared/admin-audit-nav.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/shared/notification-popover.css">
+  <script src="../../assets/js/shared/notification-popover.js" defer></script>
   <script src="../../assets/js/shared/admin-settings-nav.js" defer></script>
 </body>
 </html>

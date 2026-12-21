@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Http\Controllers\Customer;
 
 use PDO;
+use RylvaGreen\Domain\BouquetCustomization\Services\BouquetOrders;
 use PDOException;
 use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Domain\Catalog\CartService;
@@ -46,7 +47,7 @@ final class CartController
       $owner = isset($_SESSION['accountId']) ? (int) $session->account()['id'] : null;
       $csrf = CsrfTokenManager::issue($_SESSION);
       $input = [];
-      if ($action !== 'read')
+      if (!in_array($action, ['read', 'bouquet-read'], true))
       {
         CsrfTokenManager::validate($request, $_SESSION, $this->settings['baseUrl']);
         if (strlen($request->body) > 32768)
@@ -58,6 +59,25 @@ final class CartController
       $session->close();
       $service = new CartService($this->connection);
       $checkoutAvailable = CheckoutController::available();
+      if (str_starts_with($action, 'bouquet-'))
+      {
+        if ($owner === null)
+        {
+          throw new HttpException(401, 'AUTHENTICATION_REQUIRED', 'Masuk sebagai pelanggan untuk meracik buket.');
+        }
+        $bouquets = new BouquetOrders($this->connection);
+        if ($action === 'bouquet-read')
+        {
+          return Response::json(['recipes' => $bouquets->configurations(), 'cart' => [...$service->read($owner), 'checkoutAvailable' => $checkoutAvailable]]);
+        }
+        if ($action === 'bouquet-quote')
+        {
+          $quote = $bouquets->quote($input, false);
+          return Response::json(['unitPrice' => $quote['unitPrice'], 'subtotal' => $quote['subtotal'], 'version' => $quote['version']]);
+        }
+        $result = $service->saveBouquet($owner, $input);
+        return Response::json([...$result, 'cart' => [...$result['cart'], 'checkoutAvailable' => $checkoutAvailable]]);
+      }
       if ($action === 'merge')
       {
         if ($owner === null)

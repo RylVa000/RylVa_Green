@@ -54,10 +54,12 @@ final class PaymentConfirmationAlgorithm
       }
       $this->write("UPDATE percobaan_pembayaran_pesanan SET status_percobaan = 'MENUNGGU'
         WHERE id = ? AND status_percobaan = 'DIBUAT' AND waktu_kedaluwarsa_percobaan > UTC_TIMESTAMP()", [$row['attempt_id']]);
+      $provider = json_decode($row['instruksi_pembayaran_json'] ?? '{}', true)['provider'] ?? null;
       $session = $this->gateway->createPayment([
         'orderReference' => $row['nomor_pesanan'], 'idempotencyKey' => self::key($row['nomor_pesanan']),
         'amountRupiah' => (int) $row['total_tagihan_rupiah'], 'method' => $row['metode_pembayaran_utama'],
         'expiresAt' => str_replace(' ', 'T', $row['waktu_batas_pembayaran']) . 'Z', 'currency' => 'IDR',
+        ...($provider !== null ? ['provider' => $provider] : []),
       ]);
       if ($session['providerReference'] !== $row['id_transaksi_gateway'])
       {
@@ -65,7 +67,7 @@ final class PaymentConfirmationAlgorithm
       }
       $this->write("UPDATE percobaan_pembayaran_pesanan SET instruksi_pembayaran_json = ?
         WHERE id = ? AND status_percobaan = 'MENUNGGU' AND waktu_kedaluwarsa_percobaan > UTC_TIMESTAMP()",
-        [json_encode(['paymentUrl' => $session['paymentUrl'], 'snapToken' => $session['snapToken']], JSON_THROW_ON_ERROR), $row['attempt_id']]);
+        [json_encode(['paymentUrl' => $session['paymentUrl'], 'snapToken' => $session['snapToken'], 'provider' => $provider], JSON_THROW_ON_ERROR), $row['attempt_id']]);
       return self::paymentUrl($this->ownedAttempt($owner, $order)['instruksi_pembayaran_json'], $this->gateway->mode());
     }
     finally
@@ -476,8 +478,8 @@ final class PaymentConfirmationAlgorithm
   {
     $reservations = $this->rows("SELECT r.* FROM reservasi_stok_pesanan r WHERE pesanan_id = ?
       AND status_reservasi = 'ACTIVE' AND waktu_kedaluwarsa > UTC_TIMESTAMP() ORDER BY produk_id, id", [$id]);
-    $itemCount = (int) $this->rows('SELECT COUNT(*) AS total FROM item_pesanan WHERE pesanan_id = ?', [$id])[0]['total'];
-    if ($itemCount === 0 || count($reservations) !== $itemCount)
+    $itemCount = (int) $this->rows("SELECT COUNT(*) AS total FROM item_pesanan WHERE pesanan_id = ? AND jenis_produk_snapshot <> 'BUKET_KUSTOM'", [$id])[0]['total'];
+    if (count($reservations) !== $itemCount || ($itemCount === 0 && !$this->rows("SELECT id FROM produksi_buket_pesanan WHERE pesanan_id = ? LIMIT 1", [$id])))
     {
       return false;
     }

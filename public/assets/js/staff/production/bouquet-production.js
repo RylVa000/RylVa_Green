@@ -8,7 +8,60 @@ let bouquetState = readBouquetState();
 let bouquetSaving = false;
 let bouquetDirty = false;
 let bouquetDraft = null;
-let bouquetLoadState = "full";
+const bouquetLive = document.documentElement.dataset.backendEnabled === "true";
+const bouquetClient = bouquetLive ? window.RylvaBackend?.channel("/staff/auth/config") : null;
+let bouquetProducts = [];
+let bouquetDefaultLocation = "";
+let bouquetLoadState = bouquetLive ? "loading" : "full";
+if (bouquetLive)
+{
+  bouquetRecipes.length = 0;
+  bouquetJobs.length = 0;
+  productionMaterials.length = 0;
+  materialLedger.length = 0;
+  materialAllocations.length = 0;
+  document.querySelector(".product-preview-controls").hidden = true;
+  document.querySelector(".queue-footer p:last-child").textContent = "Data produksi toko";
+}
+
+async function bReadLive()
+{
+  try
+  {
+    const result = await bouquetClient.request("/api/staff/bouquets");
+    bouquetRecipes.splice(0, bouquetRecipes.length, ...result.recipes);
+    bouquetJobs.splice(0, bouquetJobs.length, ...result.jobs);
+    productionMaterials.splice(0, productionMaterials.length, ...result.materials);
+    materialLedger.splice(0, materialLedger.length, ...result.ledger);
+    materialAllocations.splice(0, materialAllocations.length, ...result.allocations);
+    bouquetProducts = result.products;
+    bouquetDefaultLocation = String(result.locations.find((location) => location.status === "AKTIF")?.id ?? "");
+    materialSnapshot = result.today;
+    bouquetState.role = window.RylvaStaffSession.account?.role === "SUPERADMIN" ? "superadmin" : "admin";
+    bouquetLoadState = "full";
+  }
+  catch (error)
+  {
+    bouquetLoadState = "error";
+    throw error;
+  }
+}
+
+async function bLoadLive()
+{
+  bouquetLoadState = "loading";
+  renderBouquetPage();
+  try
+  {
+    await window.RylvaStaffSession.ready;
+    await bReadLive();
+  }
+  catch (error)
+  {
+    bouquetLoadState = "error";
+  }
+  renderBouquetPage();
+}
 let bouquetSequence = 100;
 let bouquetConfirmAction = null;
 let bouquetLastTrigger = null;
@@ -67,7 +120,7 @@ function bMaterial(id)
 
 function bFactor(material)
 {
-  return material.unit === "meter" ? 100 : 1;
+  return bouquetLive || material.unit === "meter" ? 100 : 1;
 }
 
 function bReadUnits(value, material)
@@ -87,8 +140,17 @@ function bRemaining(allocation)
   return Math.max(0, allocation.units - allocation.consumed - allocation.released);
 }
 
-function bAvailable(material, batchId = null)
+function bAvailable(material, batchId = null, locationId = bouquetDefaultLocation)
 {
+  if (bouquetLive)
+  {
+    const balance = material.balances?.[locationId];
+    if (!material.active || !balance)
+    {
+      return 0;
+    }
+    return batchId === null ? balance.available : (balance.batches?.[batchId]?.available ?? 0);
+  }
   const validBatch = (id) => !material.batches.find((batch) => batch.id === id && batch.expires < materialSnapshot);
   const balance = materialLedger
     .filter((entry) => entry.materialId === material.id && entry.locationId === "pusat"
@@ -103,7 +165,7 @@ function bAvailable(material, batchId = null)
 
 function bJobAllocations(job)
 {
-  return materialAllocations.filter((entry) => entry.jobId === job.id && entry.locationId === "pusat");
+  return materialAllocations.filter((entry) => entry.jobId === job.id && entry.locationId === (bouquetLive ? job.locationId : "pusat"));
 }
 
 function bShortages(job)
@@ -117,7 +179,7 @@ function bShortages(job)
     const material = bMaterial(need.materialId);
     const own = bJobAllocations(job).filter((entry) => entry.materialId === need.materialId);
     const covered = own.reduce((sum, entry) => sum + bRemaining(entry) + entry.consumed, 0);
-    return { ...need, material, missing: Math.max(0, need.units - covered - bAvailable(material)) };
+    return { ...need, material, missing: Math.max(0, need.units - covered - bAvailable(material, null, job.locationId)) };
   }).filter((need) => need.missing > 0);
 }
 
@@ -142,7 +204,7 @@ function bConsumed(job, materialId)
 function bCanFinish(job)
 {
   return job.status === "preparing" && !job.issue
-    && job.needs.every((need) => bConsumed(job, need.materialId) === need.units);
+    && (bouquetLive ? !bShortages(job).length && job.needs.length > 0 : job.needs.every((need) => bConsumed(job, need.materialId) === need.units));
 }
 
 function bAllocationPlan(job)
@@ -175,7 +237,7 @@ function bAllocationPlan(job)
 
 function bActor()
 {
-  return bouquetState.role === "superadmin" ? "SuperAdmin RylVa" : "Admin RylVa";
+  return bouquetLive ? (window.RylvaStaffSession.account?.name || "Staf") : bouquetState.role === "superadmin" ? "SuperAdmin RylVa" : "Admin RylVa";
 }
 
 function bHistory(job, label, reason)
@@ -288,8 +350,10 @@ function bEmpty(title, text)
 
 function bOrderLink(job)
 {
-  const link = bNode("a", "queue-button", "Buka pesanan");
-  link.href = `../staff/orders-queue.html?role=${bouquetState.role}&tab=all&order=${job.orderId}`;
+  const link = bNode("a", "queue-button", job.status === "complete" ? "Kembali ke pesanan" : "Buka detail pesanan");
+  const params = new URLSearchParams({ role: bouquetState.role, tab: "all", order: job.orderId });
+  const path = "/pages/staff/orders-queue.html?" + params;
+  link.href = window.RylvaQueryRouting?.physicalUrl(path) || path;
   return link;
 }
 
@@ -391,8 +455,8 @@ function bRenderQueue()
   const jobs = (bouquetLoadState === "empty" ? [] : bouquetJobs).filter((job) =>
   {
     return (bouquetState.filter === "all" || bStage(job) === bouquetState.filter)
-      && [job.id, job.orderId, job.name, job.customer].join(" ").toLocaleLowerCase("id").includes(query);
-  }).sort((left, right) => left.deadline.localeCompare(right.deadline));
+      && [job.code || job.id, job.orderId, job.name, job.customer].join(" ").toLocaleLowerCase("id").includes(query);
+  }).sort((left, right) => (left.deadline || "9999").localeCompare(right.deadline || "9999"));
   const meta = bNode("div", "bouquet-list-meta");
   meta.append(bNode("p", "", `${jobs.length} pekerjaan ditemukan`));
   const clear = bButton("Hapus filter", "clear");
@@ -414,13 +478,13 @@ function bRenderQueue()
       const identity = bNode("div", "bouquet-stack");
       identity.append(
         bNode("strong", "", job.name),
-        bNode("span", "secondary-text", job.id),
+        bNode("span", "secondary-text", job.code || job.id),
         bNode("span", "", job.orderId)
       );
       const schedule = bNode("div", "bouquet-stack");
-      schedule.append(bNode("strong", "", "4 Nov 2026"), bNode("span", "", job.slot));
-      const minutes = Math.round((Date.parse(job.deadline) - Date.parse(bouquetSnapshot)) / 60000);
-      if (minutes < 120 && job.status !== "complete")
+      schedule.append(bNode("strong", "", bouquetLive ? (job.deadline ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(job.deadline)) : "Tanpa target waktu") : "4 Nov 2026"), bNode("span", "", job.slot));
+      const minutes = Math.round((Date.parse(job.deadline) - (bouquetLive ? Date.now() : Date.parse(bouquetSnapshot))) / 60000);
+      if (job.deadline && minutes < 120 && job.status !== "complete")
       {
         schedule.append(bBadge(`${minutes} menit ke awal slot`, "warning", "clock"));
       }
@@ -463,11 +527,11 @@ function bRenderJob(job)
     const used = bConsumed(job, material.id);
     const identity = bNode("div", "bouquet-stack");
     identity.append(bNode("strong", "", material.name), bMaterialLink(material));
-    return [identity, bQuantity(need.units, material), bQuantity(bAvailable(material), material),
+    return [identity, bQuantity(need.units, material), bQuantity(bAvailable(material, null, job.locationId), material),
       bQuantity(reserved, material), bQuantity(used, material)];
   });
   main.append(bTable(["Bahan", "Kebutuhan", "Stok bebas", "Alokasi", "Dipakai"], rows));
-  main.append(bNotice("Alokasi dan pemakaian pada halaman ini hanya simulasi di tab ini. Modul Bahan Produksi dan pesanan belum tersinkronisasi."));
+  main.append(bNotice(bouquetLive ? "Mulai merangkai mencadangkan bahan. Konfirmasi penyelesaian mencatat sisa bahan yang dipakai secara otomatis." : "Alokasi dan pemakaian pada halaman ini hanya simulasi di tab ini. Modul Bahan Produksi dan pesanan belum tersinkronisasi."));
   const history = bNode("section", "bouquet-job-history");
   history.append(bNode("h3", "", "Aktivitas produksi"));
   if (!job.history.length)
@@ -518,6 +582,10 @@ function bRenderJob(job)
     const start = bButton("Mulai merangkai", "start", true, { id: job.id });
     start.disabled = Boolean(shortage.length || job.issue);
     actions.append(start);
+    if (bouquetLive)
+    {
+      actions.append(bNode("p", "bouquet-help", "Mulai merangkai juga menandai pesanan sedang disiapkan jika pemenuhan belum dimulai."));
+    }
   }
   if (job.status === "preparing" && !job.issue)
   {
@@ -529,7 +597,7 @@ function bRenderJob(job)
     actions.append(consume, finish);
     if (!bCanFinish(job))
     {
-      actions.append(bNode("p", "bouquet-help", "Catat pemakaian seluruh kebutuhan sebelum menyelesaikan produksi."));
+      actions.append(bNode("p", "bouquet-help", bouquetLive ? "Pastikan kebutuhan bahan tercukupi sebelum menyelesaikan produksi." : "Catat pemakaian seluruh kebutuhan sebelum menyelesaikan produksi."));
     }
     if (bJobAllocations(job).every((entry) => entry.consumed === 0))
     {
@@ -543,6 +611,10 @@ function bRenderJob(job)
   else if (job.status !== "complete")
   {
     actions.append(bButton("Tandai kendala", "issue", false, { id: job.id }));
+  }
+  if (bouquetLive && job.status === "complete")
+  {
+    actions.append(bNode("p", "bouquet-help", "Kembali ke pesanan untuk memeriksa isi paket dan melanjutkan pengiriman setelah seluruh pekerjaan selesai."));
   }
   actions.append(bOrderLink(job));
   side.append(actions);
@@ -582,7 +654,7 @@ function renderBouquetPage()
   current.setAttribute("aria-current", "page");
   breadcrumb.append(current);
   document.getElementById("profile-name").textContent = bActor();
-  document.getElementById("preview-role").textContent = `Pratinjau ${bouquetState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
+  document.getElementById("preview-role").textContent = `${bouquetLive ? "" : "Pratinjau "}${bouquetState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
   document.getElementById("bouquet-profile").value = bouquetState.role;
   document.querySelectorAll("[data-superadmin-only]").forEach((node) => node.hidden = bouquetState.role !== "superadmin");
   document.querySelectorAll("[data-role-link]").forEach((link) =>
@@ -595,7 +667,7 @@ function renderBouquetPage()
   {
     const section = bEmpty(
       bouquetLoadState === "loading" ? "Memuat pekerjaan…" : "Data gagal dimuat",
-      "Muat ulang untuk kembali ke data contoh."
+      bouquetLive ? "Coba muat ulang data produksi." : "Muat ulang untuk kembali ke data contoh."
     );
     section.append(bButton("Muat ulang", "retry"));
     section.setAttribute("role", bouquetLoadState === "loading" ? "status" : "alert");
@@ -661,14 +733,17 @@ async function bCommit(container, mutation)
   controls.forEach((control) => control.disabled = true);
   try
   {
-    await new Promise((resolve) => setTimeout(resolve, 220));
+    if (!bouquetLive)
+    {
+      await new Promise((resolve) => setTimeout(resolve, 220));
+    }
     const fail = document.getElementById("bouquet-fail-save");
-    if (fail.checked)
+    if (!bouquetLive && fail.checked)
     {
       fail.checked = false;
       throw new Error("Gagal menyimpan. Isian tetap tersedia; coba lagi.");
     }
-    mutation();
+    await mutation();
     return true;
   }
   catch (error)
@@ -708,7 +783,7 @@ function bOpenJobAction(job, action)
     release: "Lepas alokasi pekerjaan?"
   };
   document.getElementById("bouquet-dialog-title").textContent = titles[action];
-  body.append(bNode("p", "", `${job.id} — ${job.name}`));
+  body.append(bNode("p", "", `${job.code || job.id} — ${job.name}`));
   const reason = bNode("textarea");
   reason.id = "bouquet-action-reason";
   reason.rows = 2;
@@ -748,22 +823,48 @@ function bOpenJobAction(job, action)
         `Sisa ${bQuantity(bRemaining(entry), material)}; batch ${entry.batchId || "tanpa batch"}.`
       ));
     });
-    body.append(bNotice("Konfirmasi ini mengurangi saldo fisik contoh dan sisa alokasi. Isi sebagian jika bahan belum seluruhnya dipakai."));
+    body.append(bNotice(bouquetLive ? "Konfirmasi mengurangi saldo fisik dan sisa alokasi. Isi sesuai bahan yang sudah dipakai." : "Konfirmasi ini mengurangi saldo fisik contoh dan sisa alokasi. Isi sebagian jika bahan belum seluruhnya dipakai."));
   }
   if (action === "start")
   {
-    body.append(bNotice("Mulai merangkai mengalokasikan bahan contoh yang tersedia. Saldo fisik baru berkurang saat Catat pemakaian."));
+    body.append(bNotice(bouquetLive ? "Bahan tersedia dicadangkan dengan prioritas kedaluwarsa terdekat. Saldo fisik berkurang saat penggunaan atau penyelesaian." : "Mulai merangkai mengalokasikan bahan contoh yang tersedia. Saldo fisik baru berkurang saat Catat pemakaian."));
   }
   if (action === "finish")
   {
-    body.append(bNotice("Produksi selesai tidak mengubah status pesanan, pembayaran, atau pengiriman."));
+    body.append(bNotice(bouquetLive ? "Konfirmasi seluruh kebutuhan telah dipakai dan rangkaian sudah diperiksa. Sisa pemakaian akan dicatat otomatis." : "Produksi selesai tidak mengubah status pesanan, pembayaran, atau pengiriman."));
   }
-  bouquetConfirmAction = () =>
+  let request = null;
+  bouquetConfirmAction = async () =>
   {
     const text = reason.value.trim();
     if (text.length < 5)
     {
       throw new Error("Tulis catatan tindakan minimal 5 karakter.");
+    }
+    if (bouquetLive)
+    {
+      const used = {};
+      for (const { entry, input, material } of quantities)
+      {
+        const units = bReadUnits(input.value, material);
+        if (!Number.isSafeInteger(units) || units < 0 || units > bRemaining(entry))
+        {
+          throw new Error("Jumlah pemakaian tidak valid.");
+        }
+        if (units > 0)
+        {
+          used[entry.id] = units;
+        }
+      }
+      const payload = { id: job.id, action, reason: text, quantities: used };
+      const fingerprint = JSON.stringify(payload);
+      if (request?.fingerprint !== fingerprint)
+      {
+        request = { fingerprint, key: crypto.randomUUID() };
+      }
+      await bouquetClient.request("/api/staff/bouquets/job", { ...payload, idempotencyKey: request.key });
+      await bReadLive();
+      return;
     }
     if (action === "start")
     {
@@ -870,7 +971,7 @@ document.getElementById("bouquet-dialog-form").addEventListener("submit", async 
     bouquetConfirmAction = null;
     bouquetDialog.close();
     renderBouquetPage();
-    bFeedback("Tindakan produksi tercatat pada pratinjau ini.");
+    bFeedback(bouquetLive ? "Tindakan produksi berhasil dicatat." : "Tindakan produksi tercatat pada pratinjau ini.");
   }
 });
 document.getElementById("bouquet-dialog-cancel").addEventListener("click", () =>
@@ -930,6 +1031,11 @@ document.addEventListener("click", (event) =>
   }
   else if (action === "retry")
   {
+    if (bouquetLive)
+    {
+      bLoadLive();
+      return;
+    }
     bouquetLoadState = "full";
     document.getElementById("bouquet-load-state").value = "full";
     renderBouquetPage();

@@ -97,6 +97,60 @@ if (in_array('--checkout', $argv, true))
       throw $error;
     }
   }
+  $settings = [
+    'APP_ENV' => 'staging',
+    'APP_BASE_URL' => 'https://uat.example.test',
+    'RYLVA_ORDER_UAT_HOST' => 'uat.example.test',
+    'RYLVA_ORDER_UAT_DB_NAME' => $fixture['database'],
+    'DB_NAME' => $fixture['database'],
+    'RYLVA_MIDTRANS_SANDBOX' => 'true',
+    'PAYMENT_ENABLED' => 'true',
+    'PAYMENT_MODE' => 'sandbox',
+    'BITESHIP_TEST_API_KEY' => 'biteship_test.shipping-fixture',
+  ];
+  $previous = [];
+  foreach ($settings as $key => $value)
+  {
+    $previous[$key] = getenv($key);
+    putenv($key . '=' . $value);
+  }
+  try
+  {
+    $codRequest = [...$request, 'method' => 'cod'];
+    $codQuote = $checkout->quote($owner, $codRequest);
+    $codServices = array_filter($codQuote['services'], static fn (array $service): bool => $service['cod']);
+    if (array_values(array_column($codServices, 'providerService')) !== ['CTC']
+      || $codQuote['shipping'] !== $quote['shipping'] || $codQuote['total'] !== $quote['total'])
+    {
+      throw new RuntimeException('Checkout must offer COD only for the configured Testing service, with the existing rate.');
+    }
+    try
+    {
+      $checkout->place($owner, ['checkout' => $codRequest, 'expires' => $codQuote['expires'],
+        'signature' => $codQuote['signature'], 'consent' => true], 'aabbccdd-1111-2222-3333-123456789001');
+      throw new RuntimeException('Checkout must reject COD for a service without COD support.');
+    }
+    catch (HttpException $error)
+    {
+      if ($error->errorCode !== 'CHECKOUT_CHANGED')
+      {
+        throw $error;
+      }
+    }
+    putenv('BITESHIP_TEST_API_KEY=biteship_live.shipping-fixture');
+    $withLiveKey = $checkout->quote($owner, $request);
+    if (in_array(true, array_column($withLiveKey['services'], 'cod'), true))
+    {
+      throw new RuntimeException('Checkout must not offer Testing COD with a live API key.');
+    }
+  }
+  finally
+  {
+    foreach ($previous as $key => $value)
+    {
+      putenv($value === false ? $key : $key . '=' . $value);
+    }
+  }
   putenv('SHIPPING_ORIGIN_LOCATION_ID=2147483647');
   try
   {

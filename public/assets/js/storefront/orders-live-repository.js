@@ -8,6 +8,17 @@
     return;
   }
 
+  function encodePhoto(file)
+  {
+    return new Promise((resolve, reject) =>
+    {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(Object.assign(new Error("Foto tidak dapat dibaca."), { code: "validation" }));
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function read(path, options)
   {
     try
@@ -57,19 +68,44 @@
     },
     async perform(action, payload, version)
     {
-      if (!["confirmReceipt", "cancel", "requestCancel"].includes(action))
+      if (!["confirmReceipt", "cancel", "requestCancel", "complain", "appeal"].includes(action))
       {
         throw Object.assign(new Error("Tindakan belum tersedia."), { code: "validation" });
       }
       try
       {
         const orderId = new URLSearchParams(location.search).get("orderId");
-        return action === "confirmReceipt" ? await backend.request("/api/orders/complete", { orderId, version })
-          : await backend.request("/api/orders/aftercare", { order: orderId, version, action, reason: payload.reason });
+        if (action === "confirmReceipt")
+        {
+          return await backend.request("/api/orders/complete", { orderId, version });
+        }
+        const request = { order: orderId, version, action };
+        if (action === "complain")
+        {
+          request.category = payload.category;
+          request.description = payload.description;
+          request.photos = [];
+          for (const file of payload.photos)
+          {
+            const evidence = await encodePhoto(file);
+            const { key, proof } = await backend.request("/api/orders/complaint-upload", { order: orderId, evidence });
+            request.photos.push({ key, proof });
+          }
+        }
+        else
+        {
+          request.reason = payload.reason;
+        }
+        return await backend.request("/api/orders/aftercare", request);
       }
       catch (error)
       {
-        error.code = ({ 401: "login", 403: "denied", 404: "notFound", 409: "conflict", 422: "validation" })[error.status] || error.code;
+        error.code = ({ 401: "login", 403: "denied", 404: "notFound", 409: "conflict", 413: "validation",
+          422: "validation", 429: "rateLimit" })[error.status] || error.code;
+        if (error.retryAt > Date.now())
+        {
+          error.retryAfter = Math.ceil((error.retryAt - Date.now()) / 1000);
+        }
         throw error;
       }
     }

@@ -222,6 +222,10 @@ window.RylvaCartLiveRepository = (() =>
     },
     mutate(lineId, quantity, revision)
     {
+      if (lineId.startsWith("bq-"))
+      {
+        return change(quantity === null ? "remove" : "set", { lineId }, quantity, revision);
+      }
       const [productId, variantId] = lineId.split("-");
       return change(quantity === null ? "remove" : "set", { productId, variantId: variantId === "0" ? null : variantId },
         quantity, revision);

@@ -22,8 +22,26 @@ window.RylvaCheckoutAdapter = (() =>
     wallet: { name: "E-Wallet", detail: "Pilih dompet digital saat membayar", image: "gopay.png" },
     va: { name: "Virtual Account", detail: "Bayar dengan nomor virtual account dari bank pilihan", image: "bca.png" },
     transfer: { name: "Transfer Bank", detail: "Mandiri Bill Payment", image: "mandiri.png" },
-    card: { name: "Kartu Kredit / Debit", detail: "Verifikasi mengikuti bank penerbit kartu" }
+    card: { name: "Kartu Kredit / Debit", detail: "Verifikasi mengikuti bank penerbit kartu", image: "card.svg" }
   };
+
+  const providerChannels =
+  {
+    va: { bca: "bca_va", bni: "bni_va", bri: "bri_va", permata: "permata_va", danamon: "danamon_va", bsi: "bsi_va" },
+    wallet: { gopay: "gopay", dana: "dana", ovo: "ovo", shopeepay: "shopeepay" }
+  };
+
+  function paymentOptions(id)
+  {
+    const method = { id, ...onlineMethods[id] };
+    if (providerChannels[id])
+    {
+      const catalog = window.RylvaPaymentProviderCatalog.providersFor(id);
+      method.providers = Object.entries(providerChannels[id]).map(([key, channel]) =>
+        ({ ...catalog.find((provider) => provider.id === key), id: channel }));
+    }
+    return method;
+  }
 
   function mapped(error)
   {
@@ -36,6 +54,7 @@ window.RylvaCheckoutAdapter = (() =>
     return {
       revision: context.revision, items: context.items.map(({ lineId, quantity, note }) => ({ lineId, quantity, note: note || "" })),
       addressId: context.addressId, date: context.date, slot: context.slot, serviceId: context.serviceId, method: context.method,
+      ...(context.paymentProviderId ? { provider: context.paymentProviderId } : {}),
       ...(context.destinationId ? { destination_id: context.destinationId } : {}),
       gift: context.gift.enabled ? { message: context.gift.message, from: context.gift.from, anonymous: context.gift.anonymous } : {}
     };
@@ -96,7 +115,7 @@ window.RylvaCheckoutAdapter = (() =>
         gift: { enabled: false, message: "", from: "", to: "", anonymous: false },
         services: [], methods: [
           ...(data.codAvailable !== false ? [{ id: "cod", name: "Bayar di tempat", detail: "Bayar saat pesanan diterima", image: "cod.png" }] : []),
-          ...availableMethods.map((id) => ({ id, ...onlineMethods[id] }))
+          ...availableMethods.map(paymentOptions)
         ],
         limits: { perProduct: data.cart.limits.perProduct, total: data.cart.limits.perOrder, addresses: data.addressLimit,
           gift: data.giftLimit, itemNote: 200 },
@@ -214,6 +233,7 @@ window.RylvaCheckoutAdapter = (() =>
 
   return {
     live: true, scenario: "normal", workbench: false, load, quote, createOrder, inspectIntent,
+    refreshSchedule: async () => (await channel.loadConfiguration({ force: true })).schedule,
     payment: (orderId, operation) => channel.request("/api/checkout/payment", { orderId, operation }),
     acceptQuote: (quote) => latestQuote = quote,
     readIntent, saveAddress, removeAddress, addressBook: () => account.addresses,

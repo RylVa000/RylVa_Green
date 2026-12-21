@@ -1,0 +1,39 @@
+html[data-backend-enabled="true"] .dashboard:not([data-dashboard-ready="true"]) > :not(#dashboard-data-notice)
+{
+  display: none;
+}
+
+.dashboard-metric-link
+{
+  display: inline-block;
+  text-decoration: none;
+  color: inherit;
+}
+
+.dashboard-metric-link:hover, .dashboard-metric-link:focus-visible
+{
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.dashboard-order-pagination
+{
+  display: flex;
+  gap: 10px;
+}
+
+.dashboard-order-pagination button:disabled
+{
+  opacity: .45;
+  cursor: default;
+}
+
+.dashboard .task-action, .dashboard .review-list a, .dashboard .restock-list a, .dashboard .order-number
+{
+  color: #375534;
+}
+
+.dashboard .urgent-task[hidden]
+{
+  display: none;
+}

@@ -6,12 +6,87 @@ const closureRoot = document.getElementById("closure-view");
 const closureDialog = document.getElementById("closure-dialog");
 const closureForm = document.getElementById("closure-form");
 const closureWeekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+const closureLive = document.documentElement.dataset.backendEnabled === "true";
+const closureClient = closureLive ? window.RylvaBackend?.channel("/staff/auth/config") : null;
+let closureSlots = [];
+let closureSchedule = {};
+let closureCapacityOverrides = {};
+let closureProfile = null;
+let closureLoadedMonth = "";
+let closureRequest = 0;
+let closureRequestedOrder = new URLSearchParams(location.search).get("order");
 let closureState = readClosureState();
-let closureLoadState = "full";
+let closureLoadState = closureLive ? "loading" : "full";
 let closureSaving = false;
 let closureDirty = false;
 let closureDialogContext = null;
 let closureRenderedToday = closureTodayKey();
+
+if (closureLive)
+{
+  closureDates.length = 0;
+  closureOrders.length = 0;
+  closureHistory.length = 0;
+  document.querySelector(".product-preview-controls").hidden = true;
+  document.querySelector(".queue-footer p:last-child").textContent = "Data kalender pengiriman toko";
+}
+
+async function closureLoad(focusSelector = "")
+{
+  const request = ++closureRequest;
+  const month = closureState.month;
+  closureLoadState = "loading";
+  let selectedOrder = null;
+  renderClosurePage();
+  try
+  {
+    await window.RylvaStaffSession.ready;
+    const query = new URLSearchParams({ month });
+    if (closureRequestedOrder)
+    {
+      query.set("order", closureRequestedOrder);
+    }
+    const result = await closureClient.request("/api/staff/calendar?" + query);
+    if (request !== closureRequest)
+    {
+      return;
+    }
+    closureDates.splice(0, closureDates.length, ...result.dates);
+    closureOrders.splice(0, closureOrders.length, ...result.orders);
+    closureHistory.splice(0, closureHistory.length, ...result.history);
+    closureSlots = result.slots;
+    closureSchedule = result.schedule;
+    closureCapacityOverrides = result.capacityOverrides ?? {};
+    closureProfile = result.actor;
+    selectedOrder = result.selectedOrder;
+    closureState.role = result.role === "SUPERADMIN" ? "superadmin" : "admin";
+    closureLoadedMonth = month;
+    closureLoadState = "full";
+  }
+  catch (error)
+  {
+    if (request !== closureRequest)
+    {
+      return;
+    }
+    closureLoadState = "error";
+    closureLoadedMonth = "";
+  }
+  renderClosurePage();
+  if (focusSelector)
+  {
+    closureRoot.querySelector(focusSelector)?.focus({ preventScroll: true });
+  }
+  if (closureLoadState === "full" && closureRequestedOrder)
+  {
+    const order = selectedOrder?.editable ? selectedOrder : closureOrders.find((entry) => entry.id === closureRequestedOrder && entry.editable);
+    closureRequestedOrder = null;
+    if (order)
+    {
+      openRescheduleDialog(order);
+    }
+  }
+}
 
 function closureTodayKey()
 {
@@ -142,7 +217,7 @@ function readClosureState()
     role: params.get("role") === "superadmin" ? "superadmin" : "admin",
     month: validMonth ? month : date.slice(0, 7),
     date,
-    view: ["calendar", "closed", "history"].includes(view) ? view : "calendar"
+    view: (closureLive ? ["calendar", "closed", "slots", "history"] : ["calendar", "closed", "history"]).includes(view) ? view : "calendar"
   };
 }
 
@@ -157,6 +232,11 @@ function closureNavigate(changes, focusSelector = "")
   Object.assign(closureState, changes);
   history.pushState({}, "", closureUrl());
   document.getElementById("closure-feedback").hidden = true;
+  if (closureLive && closureLoadedMonth !== closureState.month)
+  {
+    closureLoad(focusSelector);
+    return;
+  }
   renderClosurePage();
   if (focusSelector)
   {
@@ -166,6 +246,10 @@ function closureNavigate(changes, focusSelector = "")
 
 function closureActor()
 {
+  if (closureLive)
+  {
+    return closureProfile || "Staf";
+  }
   return closureState.role === "superadmin" ? "SuperAdmin RylVa" : "Admin RylVa";
 }
 
@@ -177,6 +261,11 @@ function closureAt(date)
 function closureOrdersAt(date)
 {
   return closureOrders.filter((order) => order.date === date);
+}
+
+function closureAffected(orders)
+{
+  return closureLive ? orders.filter((order) => order.affected) : orders;
 }
 
 function closureOrderLink(id, text = "Buka pesanan")
@@ -219,7 +308,7 @@ function closureRenderSummary()
     ? []
     : closureDates.filter((entry) => entry.date.startsWith(closureState.month));
   const monthOrders = closureOrders.filter((entry) => entry.date.startsWith(closureState.month));
-  const affected = monthOrders.filter((entry) => closureAt(entry.date));
+  const affected = closureAffected(monthOrders).filter((entry) => closureAt(entry.date));
   const summary = closureNode("section", "catalog-summary closure-summary");
   summary.setAttribute("aria-label", `Ringkasan ${closureMonthLabel(closureState.month)}`);
   [
@@ -252,7 +341,13 @@ function closureRenderTabs()
 {
   const tabs = closureNode("nav", "product-detail-tabs closure-tabs");
   tabs.setAttribute("aria-label", "Bagian kalender tutup");
-  [["calendar", "Kalender"], ["closed", "Tanggal tutup"], ["history", "Riwayat perubahan"]]
+  const items = [["calendar", "Kalender"], ["closed", "Tanggal tutup"]];
+  if (closureLive)
+  {
+    items.push(["slots", "Kapasitas slot"]);
+  }
+  items.push(["history", "Riwayat perubahan"]);
+  items
     .forEach(([view, label]) =>
     {
       const button = closureButton(label, "view", "", { view });
@@ -328,12 +423,13 @@ function closureRenderCalendar()
         const date = `${closureState.month}-${String(number).padStart(2, "0")}`;
         const count = closureOrdersAt(date).length;
         const closed = Boolean(closureAt(date));
+        const conflict = closed && closureAffected(closureOrdersAt(date)).length > 0;
         const button = closureButton("", "date", "closure-day", { date });
         button.tabIndex = date === closureState.date ? 0 : -1;
         button.setAttribute("aria-pressed", String(date === closureState.date));
         const dateLabel = `${closureFormatDate(date, true)}; `
           + `${closed ? "toko tutup" : "toko buka"}; ${count} pesanan`
-          + `${closed && count ? "; perlu ditangani" : ""}`
+          + `${conflict ? "; perlu ditangani" : ""}`
           + `${closureIsPast(date) ? "; tanggal lampau, hanya dapat dilihat" : ""}`
           + `${date === closureTodayKey() ? "; hari ini WIB" : ""}`;
         button.setAttribute("aria-label", dateLabel);
@@ -361,13 +457,13 @@ function closureRenderCalendar()
             closureIcon("orders"),
             closureNode("span", "", count)
           );
-          if (closed)
+          if (conflict)
           {
             orderCount.append(closureIcon("alert"));
           }
           button.append(orderCount);
         }
-        if (closed && count)
+        if (conflict)
         {
           button.classList.add("has-conflict");
         }
@@ -411,7 +507,17 @@ function closureOrderEntry(order, conflict)
   const top = closureNode("div", "closure-order-heading");
   const identity = closureNode("div", "closure-stack");
   identity.append(closureNode("strong", "", order.id), closureNode("span", "", order.customer));
-  top.append(identity, closureOrderLink(order.id, "Buka"));
+  if (closureLive && order.editable)
+  {
+    const actions = closureNode("div", "closure-actions");
+    actions.append(closureOrderLink(order.id, "Buka"));
+    actions.append(closureButton("Jadwalkan ulang", "reschedule", conflict ? "queue-button queue-button--primary" : "queue-button", { order: order.id }));
+    top.append(identity, actions);
+  }
+  else
+  {
+    top.append(identity, closureOrderLink(order.id, "Buka"));
+  }
   const details = closureNode("dl", "closure-order-details");
   [
     ["Jadwal", order.slot],
@@ -428,7 +534,7 @@ function closureOrderEntry(order, conflict)
     }
     else if (label === "Pembayaran")
     {
-      detail.append(closureBadge(value, value === "Berhasil" ? "success" : "info", value === "Berhasil" ? "check" : "clock"));
+      detail.append(closureBadge(value, value.startsWith("Berhasil") ? "success" : "info", value.startsWith("Berhasil") ? "check" : "clock"));
     }
     else if (label === "Pengiriman")
     {
@@ -469,7 +575,8 @@ function closureRenderDay()
   {
     panel.append(closureBadge("Tanggal lampau — hanya lihat", "neutral", "info"));
     panel.append(closureNotice(
-      `Tanggal sebelum ${closureFormatDate(closureTodayKey())} hanya dapat dilihat. Riwayat dan pesanan tetap tersedia.`
+      closureLive ? "Status tutup tanggal lampau hanya dapat dilihat. Pesanan yang belum diserahkan dan memenuhi syarat masih dapat dijadwalkan ulang."
+        : `Tanggal sebelum ${closureFormatDate(closureTodayKey())} hanya dapat dilihat. Riwayat dan pesanan tetap tersedia.`
     ));
   }
   if (closed)
@@ -477,9 +584,9 @@ function closureRenderDay()
     const reason = closureNode("div", "closure-reason");
     reason.append(closureNode("span", "secondary-text", "Keterangan"), closureNode("p", "", closed.reason));
     panel.append(reason);
-    if (orders.length)
+    if (closureAffected(orders).length)
     {
-      panel.append(closureNotice("Hubungi pelanggan dan tinjau jadwal melalui detail pesanan. Tidak ada jadwal yang dipindahkan otomatis.", "warning"));
+      panel.append(closureNotice(closureLive ? "Hubungi pelanggan dan sepakati jadwal pengganti. Gunakan Jadwalkan ulang pada pesanan yang dapat diubah." : "Hubungi pelanggan dan tinjau jadwal melalui detail pesanan. Tidak ada jadwal yang dipindahkan otomatis.", "warning"));
     }
   }
   else
@@ -507,10 +614,10 @@ function closureRenderDay()
   panel.append(orderHeading);
   if (!orders.length)
   {
-    panel.append(closureEmpty("Tidak ada pesanan terjadwal", "Belum ada pesanan contoh pada tanggal ini."));
+    panel.append(closureEmpty("Tidak ada pesanan terjadwal", closureLive ? "Belum ada pesanan pada tanggal ini." : "Belum ada pesanan contoh pada tanggal ini."));
   }
-  orders.forEach((order) => panel.append(closureOrderEntry(order, Boolean(closed))));
-  if (orders.length)
+  orders.forEach((order) => panel.append(closureOrderEntry(order, Boolean(closed) && (!closureLive || order.affected))));
+  if (orders.length && !closureLive)
   {
     panel.append(closureNode("p", "closure-sync-note", "Pesanan contoh tidak tersinkronisasi dengan perubahan di antrean."));
   }
@@ -532,11 +639,11 @@ function closureRenderClosed()
   {
     const row = closureNode("article", "closure-record");
     const info = closureNode("div", "closure-stack");
-    const count = closureOrdersAt(entry.date).length;
+    const count = closureAffected(closureOrdersAt(entry.date)).length;
     info.append(
       closureNode("h3", "", closureFormatDate(entry.date, true)),
       closureNode("p", "", entry.reason),
-      closureBadge(count ? `${count} pesanan perlu ditangani` : "Tidak ada pesanan terjadwal", count ? "warning" : "info", count ? "alert" : "info")
+      closureBadge(count ? `${count} pesanan perlu ditangani` : closureLive ? "Tidak ada pesanan terdampak" : "Tidak ada pesanan terjadwal", count ? "warning" : "info", count ? "alert" : "info")
     );
     const button = closureButton("Lihat tanggal", "date", "queue-button", { date: entry.date });
     row.append(info, button);
@@ -548,12 +655,12 @@ function closureRenderClosed()
 function closureRenderHistory()
 {
   const description = closureState.role === "superadmin"
-    ? "Perubahan yang dicatat oleh seluruh profil pratinjau."
+    ? closureLive ? "Perubahan yang dicatat oleh seluruh staf." : "Perubahan yang dicatat oleh seluruh profil pratinjau."
     : "Menampilkan perubahan yang dicatat oleh Admin ini.";
   const section = closurePanel("Riwayat perubahan", description);
   const history = (closureLoadState === "empty" ? [] : closureHistory)
     .filter((entry) => entry.date.startsWith(closureState.month)
-      && (closureState.role === "superadmin" || entry.actor === closureActor()))
+      && (closureLive || closureState.role === "superadmin" || entry.actor === closureActor()))
     .slice()
     .reverse();
   if (!history.length)
@@ -574,9 +681,54 @@ function closureRenderHistory()
     {
       item.append(closureNode("p", "", `Keterangan sebelumnya: ${entry.previousReason}`));
     }
+    if (entry.detail)
+    {
+      item.append(closureNode("p", "", entry.detail));
+    }
     list.append(item);
   });
   section.append(list);
+  closureRoot.append(section);
+}
+
+function closureRenderSlots()
+{
+  const section = closurePanel("Kapasitas slot pengiriman", "Setiap tanggal mengikuti kuota default harian, kecuali kapasitas khusus ditetapkan. Pesanan yang sudah terjadwal tetap tercatat.");
+  if (!closureSlots.length)
+  {
+    section.append(closureEmpty("Belum ada slot", "Konfigurasi slot pengiriman belum tersedia."));
+  }
+  const date = closureNode("input");
+  date.id = "closure-slot-date";
+  date.type = "date";
+  date.value = closureState.date;
+  date.addEventListener("change", () =>
+  {
+    if (closureValidDate(date.value))
+    {
+      closureNavigate({ date: date.value, month: date.value.slice(0, 7), view: "slots" }, "#closure-slot-date");
+    }
+  });
+  section.append(closureField("Periksa kapasitas tanggal", date));
+  if (closureAt(closureState.date))
+  {
+    section.append(closureNotice("Tanggal terpilih ditandai tutup. Tidak ada pemesanan baru pada tanggal ini.", "warning"));
+  }
+  closureSlots.forEach((slot) =>
+  {
+    const specific = closureCapacityOverrides[closureState.date]?.[slot.code];
+    const capacity = specific ?? slot.capacity;
+    const used = closureOrdersAt(closureState.date).filter((order) => order.perishable && order.slotCode === slot.code && order.status !== "Dibatalkan").length;
+    const remaining = closureAt(closureState.date) || !slot.active ? 0 : Math.max(0, capacity - used);
+    const row = closureNode("article", "closure-record");
+    const info = closureNode("div", "closure-stack");
+    info.append(closureNode("h3", "", slot.label), closureNode("p", "", `${capacity} kuota · ${used} terjadwal · ${remaining} tersisa`),
+      closureNode("p", "closure-help", specific === undefined ? "Mengikuti kuota default harian" : `Khusus tanggal ini · Default ${slot.capacity} pesanan`),
+      closureBadge(!slot.active ? "Tidak aktif" : closureAt(closureState.date) || capacity === 0 ? "Ditutup" : remaining ? "Tersedia" : "Penuh",
+        remaining ? "success" : "warning", remaining ? "check" : "alert"));
+    row.append(info, closureButton("Ubah kapasitas", "capacity", "queue-button", { code: slot.code }));
+    section.append(row);
+  });
   closureRoot.append(section);
 }
 
@@ -585,7 +737,7 @@ function renderClosurePage()
   closureRoot.replaceChildren();
   document.getElementById("closure-add").disabled = ["loading", "error"].includes(closureLoadState);
   document.getElementById("profile-name").textContent = closureActor();
-  document.getElementById("preview-role").textContent = `Pratinjau ${closureState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
+  document.getElementById("preview-role").textContent = `${closureLive ? "" : "Pratinjau "}${closureState.role === "superadmin" ? "SuperAdmin" : "Admin"}`;
   document.getElementById("closure-profile").value = closureState.role;
   document.querySelectorAll("[data-superadmin-only]").forEach((node) =>
   {
@@ -628,6 +780,10 @@ function renderClosurePage()
     {
       closureRenderClosed();
     }
+    else if (closureState.view === "slots")
+    {
+      closureRenderSlots();
+    }
     else
     {
       closureRenderHistory();
@@ -651,7 +807,7 @@ function closureField(label, input, help = "")
   return field;
 }
 
-function closureUpdateImpact()
+async function closureUpdateImpact()
 {
   const dateInput = document.getElementById("closure-form-date");
   const impact = document.getElementById("closure-form-impact");
@@ -663,12 +819,47 @@ function closureUpdateImpact()
   impact.replaceChildren();
   acknowledgement.hidden = true;
   acknowledgement.querySelector("input").checked = false;
+  const context = closureDialogContext;
+  const date = dateInput.value;
+  const submit = document.getElementById("closure-submit");
+  context.impactReady = false;
+  context.affected = [];
+  context.duplicate = false;
   if (!closureValidDate(dateInput.value))
   {
+    submit.disabled = closureLive;
     return;
   }
-  const orders = closureOrdersAt(dateInput.value);
-  if (closureDialogContext.action !== "reopen" && orders.length)
+  let orders = closureAffected(closureOrdersAt(date));
+  if (closureLive)
+  {
+    submit.disabled = true;
+    impact.append(closureNotice("Memeriksa pesanan terjadwal…"));
+    try
+    {
+      const data = await closureClient.request("/api/staff/calendar?month=" + encodeURIComponent(date.slice(0, 7)));
+      if (closureDialogContext !== context || dateInput.value !== date || !dateInput.isConnected)
+      {
+        return;
+      }
+      orders = closureAffected(data.orders.filter((order) => order.date === date));
+      context.duplicate = data.dates.some((entry) => entry.date === date);
+      impact.replaceChildren();
+    }
+    catch (error)
+    {
+      if (closureDialogContext === context && dateInput.value === date)
+      {
+        impact.replaceChildren(closureNotice(error.message || "Pesanan terdampak belum dapat diperiksa.", "warning"),
+          closureButton("Periksa ulang", "impact-retry"));
+      }
+      return;
+    }
+  }
+  context.affected = orders.map((order) => order.id);
+  context.impactReady = true;
+  submit.disabled = false;
+  if (context.action !== "reopen" && orders.length)
   {
     impact.append(closureNotice(`${orders.length} pesanan terjadwal. Hubungi pelanggan; jadwal tidak berubah otomatis.`, "warning"));
     const list = closureNode("ul", "closure-impact-list");
@@ -685,7 +876,7 @@ function closureUpdateImpact()
   {
     impact.append(closureNotice(closureDialogContext.action === "reopen"
       ? "Membuka tanggal tidak otomatis mengubah jadwal pesanan yang ada."
-      : "Tidak ada pesanan contoh yang terjadwal pada tanggal ini."));
+      : closureLive ? "Tidak ada pesanan terdampak pada tanggal ini." : "Tidak ada pesanan contoh yang terjadwal pada tanggal ini."));
   }
 }
 
@@ -712,15 +903,15 @@ function openClosureDialog(action, date)
     return;
   }
   closureDirty = false;
-  closureDialogContext = { action, originalDate: date, trigger: document.activeElement };
+  closureDialogContext = { action, originalDate: date, version: entry?.version ?? null, trigger: document.activeElement };
   document.getElementById("closure-dialog-title").textContent = action === "edit"
     ? "Edit keterangan tanggal tutup"
     : action === "reopen" ? "Buka kembali tanggal?" : "Tandai tanggal tutup";
   const body = document.getElementById("closure-dialog-body");
   body.replaceChildren();
   body.append(closureNode("p", "", action === "reopen"
-    ? "Setelah terintegrasi, tanggal dapat dipilih kembali sesuai aturan pengiriman."
-    : "Setelah terintegrasi, tanggal tutup tidak dapat dipilih untuk pengiriman. Pratinjau ini belum terhubung ke checkout."));
+    ? closureLive ? "Tanggal dapat dipilih kembali sesuai aturan pengiriman." : "Setelah terintegrasi, tanggal dapat dipilih kembali sesuai aturan pengiriman."
+    : closureLive ? "Tanggal tutup akan diblokir saat checkout. Pelanggan terdampak akan menerima pemberitahuan." : "Setelah terintegrasi, tanggal tutup tidak dapat dipilih untuk pengiriman. Pratinjau ini belum terhubung ke checkout."));
   const dateInput = closureNode("input");
   dateInput.id = "closure-form-date";
   dateInput.type = "date";
@@ -777,6 +968,197 @@ function openClosureDialog(action, date)
   }
 }
 
+function closureActionDialog(action, title, description)
+{
+  closureDirty = false;
+  closureDialogContext = { action, trigger: document.activeElement };
+  document.getElementById("closure-dialog-title").textContent = title;
+  const body = document.getElementById("closure-dialog-body");
+  body.replaceChildren(closureNode("p", "", description));
+  const submit = document.getElementById("closure-submit");
+  submit.textContent = "Simpan";
+  submit.disabled = false;
+  return body;
+}
+
+function closureActionError(body)
+{
+  const error = closureNode("p", "closure-error");
+  error.id = "closure-form-error";
+  error.setAttribute("role", "alert");
+  error.tabIndex = -1;
+  error.hidden = true;
+  body.append(error);
+}
+
+function openCapacityDialog(slot)
+{
+  const date = closureState.date;
+  const specific = closureCapacityOverrides[date]?.[slot.code];
+  const current = specific ?? slot.capacity;
+  const body = closureActionDialog("capacity", "Ubah kapasitas slot", slot.label + " · " + closureFormatDate(date));
+  closureDialogContext.slot = slot;
+  closureDialogContext.date = date;
+  const scope = closureNode("select");
+  scope.id = "closure-form-capacity-scope";
+  const future = date >= (closureSchedule.today || closureTodayKey());
+  const dateOption = new Option("Khusus " + closureFormatDate(date), "date");
+  dateOption.disabled = !future;
+  scope.append(dateOption, new Option("Kuota default setiap hari", "default"));
+  if (specific !== undefined && future)
+  {
+    scope.append(new Option("Kembalikan tanggal ini ke default", "reset"));
+  }
+  scope.value = future ? "date" : "default";
+  const capacity = closureNode("input");
+  capacity.id = "closure-form-capacity";
+  capacity.type = "number";
+  capacity.min = "0";
+  capacity.max = "10000";
+  capacity.step = "1";
+  capacity.value = String(future ? current : slot.capacity);
+  capacity.required = true;
+  scope.addEventListener("change", () =>
+  {
+    capacity.disabled = scope.value === "reset";
+    capacity.value = String(scope.value === "date" ? current : slot.capacity);
+  });
+  const reason = closureNode("textarea");
+  reason.id = "closure-form-reason";
+  reason.rows = 3;
+  reason.maxLength = 250;
+  body.append(closureField("Berlaku untuk", scope),
+    closureField("Kapasitas pesanan", capacity, "Isi 0 untuk menutup pemesanan baru sesuai cakupan yang dipilih."),
+    closureField("Alasan perubahan", reason, "Tulis 3–250 karakter."));
+  closureActionError(body);
+  closureDialog.showModal();
+  capacity.focus();
+}
+
+function closureWibMinute()
+{
+  return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
+}
+
+function openRescheduleDialog(order)
+{
+  if (!order.editable)
+  {
+    return;
+  }
+  const body = closureActionDialog("reschedule", order.date ? "Jadwalkan ulang pengiriman" : "Atur jadwal pengiriman", `${order.id} — ${order.customer}`);
+  closureDialogContext.order = order;
+  const current = order.date ? closureFormatDate(order.date) + " · " + order.slot : "Belum ada tanggal pengiriman";
+  body.append(closureNotice(`Jadwal saat ini ${current}. Kurir ${order.courier}, ongkir Rp ${order.shippingCost.toLocaleString("id-ID")}.`));
+  body.append(closureNode("p", "closure-sync-note", "Gunakan jika pelanggan menyetujui jadwal baru sebelum paket diserahkan ke kurir."));
+  const date = closureNode("input");
+  date.id = "closure-form-date";
+  date.type = "date";
+  const today = closureSchedule.today || closureTodayKey();
+  date.min = closureKey(new Date(closureDate(today).getTime() + (order.perishable ? 0 : closureSchedule.lead?.durableDays ?? 1) * 86400000));
+  date.max = closureKey(new Date(closureDate(today).getTime() + (closureSchedule.days ?? 30) * 86400000));
+  date.value = order.date && order.date >= date.min && order.date <= date.max ? order.date : date.min;
+  date.required = true;
+  body.append(closureField("Tanggal pengiriman baru", date));
+  const slot = closureNode("select");
+  slot.id = "closure-form-slot";
+  const availability = closureNode("p", "closure-help");
+  availability.id = "closure-reschedule-help";
+  if (order.perishable)
+  {
+    body.append(closureField("Slot pengiriman (WIB)", slot));
+  }
+  body.append(availability);
+  const updateOptions = () =>
+  {
+    const selected = slot.value || order.slotCode || "";
+    const closed = closureSchedule.closedDates?.includes(date.value);
+    slot.replaceChildren(new Option("Pilih slot", ""));
+    closureSlots.filter((entry) => entry.active).forEach((entry) =>
+    {
+      const remaining = closureSchedule.availability?.[date.value]?.[entry.code];
+      const ready = Math.ceil((Date.now() + (order.leadHours ?? closureSchedule.lead?.perishableHours ?? 4) * 3600000) / 900000) * 900000;
+      const pickup = Math.max(ready, Date.parse(`${date.value}T${entry.start}:00+07:00`));
+      const expired = pickup >= Date.parse(`${date.value}T${entry.end}:00+07:00`);
+      const capacity = closureSchedule.capacityByDate?.[date.value]?.[entry.code] ?? entry.capacity;
+      const tooLateForCourier = order.durationMinutes && pickup + order.durationMinutes * 60000
+        >= Date.parse(`${date.value}T00:00:00+07:00`) + 86400000;
+      const own = order.date === date.value && order.slotCode === entry.code;
+      const option = new Option(`${entry.label}${remaining === undefined ? "" : ` · ${remaining} tersisa`}`, entry.code);
+      option.disabled = Boolean(closed || expired || tooLateForCourier || capacity === 0 || (remaining === 0 && !own));
+      slot.append(option);
+    });
+    slot.value = selected;
+    availability.textContent = closed ? "Toko tutup pada tanggal ini. Pilih tanggal lain." : "Tanggal dan slot akan diperiksa ulang saat disimpan.";
+  };
+  date.addEventListener("input", updateOptions);
+  updateOptions();
+  const channel = closureNode("select");
+  channel.id = "closure-form-channel";
+  channel.append(new Option("Pilih kanal komunikasi", ""));
+  ["Email", "Telepon", "WhatsApp", "Tatap muka"].forEach((value) => channel.append(new Option(value, value)));
+  const agreedAt = closureNode("input");
+  agreedAt.id = "closure-form-agreed-at";
+  agreedAt.type = "datetime-local";
+  agreedAt.value = closureWibMinute();
+  agreedAt.max = closureWibMinute();
+  const reason = closureNode("textarea");
+  reason.id = "closure-form-reason";
+  reason.rows = 3;
+  reason.maxLength = 250;
+  const acknowledge = closureNode("label", "product-check closure-acknowledgement");
+  const checkbox = closureNode("input");
+  checkbox.id = "closure-form-ack";
+  checkbox.type = "checkbox";
+  acknowledge.append(checkbox, closureNode("span", "", "Pelanggan sudah menyetujui jadwal ini. Layanan kurir dan ongkir tetap sama."));
+  body.append(closureField("Kanal kesepakatan pelanggan", channel), closureField("Waktu kesepakatan (WIB)", agreedAt),
+    closureField("Alasan penjadwalan ulang", reason, "Tulis 5–250 karakter."), acknowledge);
+  closureActionError(body);
+  closureDialog.showModal();
+  date.focus();
+}
+
+async function closureSaveLive(action, input, error)
+{
+  closureSaving = true;
+  closureForm.setAttribute("aria-busy", "true");
+  const controls = [...closureForm.querySelectorAll("button, input, textarea, select")];
+  const wasDisabled = controls.map((control) => control.disabled);
+  controls.forEach((control) => control.disabled = true);
+  try
+  {
+    const result = await closureClient.request("/api/staff/calendar/" + action, input);
+    if (result.date)
+    {
+      closureState.date = result.date;
+      closureState.month = result.date.slice(0, 7);
+      closureState.view = "calendar";
+    }
+    history.replaceState({}, "", closureUrl());
+    closureDirty = false;
+    closureDialog.close();
+    await closureLoad();
+    closureFeedback(action === "reschedule" ? "Jadwal pesanan diperbarui. Konfirmasi kepada pelanggan telah diantrekan."
+      : action === "capacity" ? "Kapasitas slot berhasil disimpan." : action === "reopen" ? "Tanggal berhasil dibuka kembali." : "Tanggal tutup berhasil disimpan.");
+  }
+  catch (failure)
+  {
+    error.textContent = failure.message || "Perubahan belum dapat dikonfirmasi.";
+    error.hidden = false;
+    error.focus();
+    if (["add", "edit"].includes(action) && failure.code === "CALENDAR_CONFLICT")
+    {
+      closureUpdateImpact();
+    }
+  }
+  finally
+  {
+    controls.forEach((control, index) => control.disabled = wasDisabled[index]);
+    closureSaving = false;
+    closureForm.removeAttribute("aria-busy");
+  }
+}
+
 function closeClosureDialog()
 {
   if (closureSaving)
@@ -799,6 +1181,49 @@ closureForm.addEventListener("submit", async (event) =>
     return;
   }
   const action = closureDialogContext.action;
+  if (closureLive && ["reschedule", "capacity"].includes(action))
+  {
+    const error = document.getElementById("closure-form-error");
+    const reason = document.getElementById("closure-form-reason").value.trim();
+    error.hidden = true;
+    if (action === "capacity")
+    {
+      const field = document.getElementById("closure-form-capacity");
+      const scope = document.getElementById("closure-form-capacity-scope").value;
+      const value = scope === "reset" ? null : Number(field.value);
+      if ((scope !== "reset" && (field.value === "" || !Number.isInteger(value) || value < 0 || value > 10000))
+        || reason.length < 3 || reason.length > 250)
+      {
+        error.textContent = "Isi kapasitas 0–10.000 dan alasan perubahan 3–250 karakter.";
+        error.hidden = false;
+        error.focus();
+        return;
+      }
+      const slot = closureDialogContext.slot;
+      const date = closureDialogContext.date;
+      const expectedCapacity = scope === "default" ? slot.capacity : closureCapacityOverrides[date]?.[slot.code] ?? slot.capacity;
+      await closureSaveLive(action, { code: slot.code, capacity: value, expectedCapacity, reason,
+        ...(scope === "default" ? {} : { date }) }, error);
+      return;
+    }
+    const order = closureDialogContext.order;
+    const dateInput = document.getElementById("closure-form-date");
+    const date = dateInput.value;
+    const slot = document.getElementById("closure-form-slot");
+    const channel = document.getElementById("closure-form-channel").value;
+    const agreedAt = document.getElementById("closure-form-agreed-at").value;
+    const agreed = document.getElementById("closure-form-ack").checked;
+    if (!closureValidDate(date) || date < dateInput.min || date > dateInput.max || closureSchedule.closedDates?.includes(date)
+      || (order.perishable && (!slot?.value || slot.selectedOptions[0]?.disabled)) || !channel || !agreedAt || !agreed || reason.length < 5 || reason.length > 250)
+    {
+      error.textContent = "Pilih jadwal yang tersedia dan lengkapi alasan serta persetujuan pelanggan.";
+      error.hidden = false;
+      error.focus();
+      return;
+    }
+    await closureSaveLive(action, { order: order.id, version: order.version, date, slot: order.perishable ? slot.value : "", reason, channel, agreedAt, agreed }, error);
+    return;
+  }
   const dateInput = document.getElementById("closure-form-date");
   const reasonInput = document.getElementById("closure-form-reason");
   const acknowledge = document.getElementById("closure-form-ack");
@@ -817,7 +1242,7 @@ closureForm.addEventListener("submit", async (event) =>
     invalid = dateInput;
     message = "Tanggal lampau hanya dapat dilihat. Pilih hari ini atau tanggal berikutnya.";
   }
-  else if (action === "add" && closureAt(date))
+  else if (action === "add" && (closureLive ? closureDialogContext.duplicate : closureAt(date)))
   {
     invalid = dateInput;
     message = "Tanggal ini sudah ditandai tutup. Buka tanggalnya untuk mengubah keterangan.";
@@ -827,7 +1252,12 @@ closureForm.addEventListener("submit", async (event) =>
     invalid = reasonInput;
     message = "Tulis keterangan atau alasan antara 3 dan 250 karakter.";
   }
-  else if (action !== "reopen" && closureOrdersAt(date).length && !acknowledge.checked)
+  else if (closureLive && !closureDialogContext.impactReady)
+  {
+    invalid = dateInput;
+    message = "Tunggu pemeriksaan pesanan terdampak.";
+  }
+  else if (action !== "reopen" && (closureLive ? closureDialogContext.affected.length : closureOrdersAt(date).length) && !acknowledge.checked)
   {
     invalid = acknowledge;
     message = "Konfirmasi bahwa pesanan terdampak akan ditindaklanjuti.";
@@ -842,6 +1272,12 @@ closureForm.addEventListener("submit", async (event) =>
     return;
   }
   error.hidden = true;
+  if (closureLive)
+  {
+    await closureSaveLive(action, { date, reason, version: closureDialogContext.version,
+      affected: closureDialogContext.affected, acknowledged: acknowledge.checked }, error);
+    return;
+  }
   closureSaving = true;
   closureForm.setAttribute("aria-busy", "true");
   const controls = [...closureForm.querySelectorAll("button, input, textarea")];
@@ -922,6 +1358,7 @@ closureForm.addEventListener("submit", async (event) =>
 });
 
 document.getElementById("closure-cancel").addEventListener("click", closeClosureDialog);
+closureForm.addEventListener("input", () => closureDirty = true);
 closureDialog.addEventListener("cancel", (event) =>
 {
   event.preventDefault();
@@ -962,7 +1399,7 @@ document.addEventListener("click", (event) =>
   }
   else if (action === "affected")
   {
-    const first = closureOrders.find((order) => order.date.startsWith(closureState.month) && closureAt(order.date));
+    const first = closureAffected(closureOrders).find((order) => order.date.startsWith(closureState.month) && closureAt(order.date));
     if (first)
     {
       closureNavigate({ date: first.date, view: "calendar" }, "#closure-date-detail h2");
@@ -971,9 +1408,34 @@ document.addEventListener("click", (event) =>
   }
   else if (action === "retry")
   {
+    if (closureLive)
+    {
+      closureLoad();
+      return;
+    }
     closureLoadState = "full";
     document.getElementById("closure-load-state").value = "full";
     renderClosurePage();
+  }
+  else if (action === "impact-retry")
+  {
+    closureUpdateImpact();
+  }
+  else if (action === "capacity")
+  {
+    const slot = closureSlots.find((entry) => entry.code === button.dataset.code);
+    if (slot)
+    {
+      openCapacityDialog(slot);
+    }
+  }
+  else if (action === "reschedule")
+  {
+    const order = closureOrders.find((entry) => entry.id === button.dataset.order);
+    if (order)
+    {
+      openRescheduleDialog(order);
+    }
   }
   else
   {
@@ -1016,16 +1478,37 @@ window.addEventListener("beforeunload", (event) =>
 window.addEventListener("popstate", () =>
 {
   closureState = readClosureState();
-  renderClosurePage();
+  if (closureLive && closureLoadedMonth !== closureState.month)
+  {
+    closureLoad();
+  }
+  else
+  {
+    renderClosurePage();
+  }
 });
 window.addEventListener("resize", closureUpdateScrollHint);
-renderClosurePage();
+if (closureLive)
+{
+  closureLoad();
+}
+else
+{
+  renderClosurePage();
+}
 setInterval(() =>
 {
   const today = closureTodayKey();
   if (today !== closureRenderedToday)
   {
     closureRenderedToday = today;
-    renderClosurePage();
+    if (closureLive && !closureDialog.open)
+    {
+      closureLoad();
+    }
+    else
+    {
+      renderClosurePage();
+    }
   }
 }, 60000);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Http\Controllers\Auth;
 
 use RylvaGreen\Config\AppConfig;
+use RylvaGreen\Config\IntegrationConfiguration;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Captcha\TurnstileVerifier;
 use RylvaGreen\Infrastructure\Database\DatabaseConnection;
@@ -34,10 +35,14 @@ final class AuthControllerFactory
     $settings['baseUrl'] = AppConfig::get('APP_BASE_URL');
     $settings['previousAppKey'] = AppConfig::get('APP_KEY_PREVIOUS');
     $settings['googleAvailable'] = false;
-    if (AppConfig::boolean('GOOGLE_ENABLED'))
+    try
     {
-      $integrations = require dirname(__DIR__, 4) . '/config/integrations.php';
-      $settings['googleAvailable'] = $integrations['google']['enabled'] && $settings['policyVersion'] !== '';
+      $settings['googleAvailable'] = $settings['policyVersion'] !== '' && AppConfig::boolean('GOOGLE_ENABLED')
+        && IntegrationConfiguration::googleFromEnvironment()['enabled'];
+    }
+    catch (\InvalidArgumentException | \RuntimeException)
+    {
+      // Login dengan kata sandi tetap tersedia ketika konfigurasi opsional Google tidak valid.
     }
     if ($settings['appKey'] === '' || strlen($settings['sessionSecret']) < 32)
     {

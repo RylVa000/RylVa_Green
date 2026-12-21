@@ -170,6 +170,10 @@ final class ProductRepository
       $count += (int) $this->rows('SELECT COUNT(*) AS count FROM `' . $foreignKey['tableName'] . '` WHERE `'
         . $foreignKey['columnName'] . '` = ?', [$id])[0]['count'];
     }
+    $target = $table === 'produk' ? 'id_objek_target = ?' : "JSON_UNQUOTE(JSON_EXTRACT(usulan_perubahan_json, '$.input.variantId')) = ?";
+    $count += (int) $this->rows("SELECT COUNT(*) AS count FROM persetujuan_operasi_sensitif
+      WHERE jenis_operasi = 'PENYESUAIAN_STOK_DI_ATAS_P23' AND jenis_objek_target = 'produk'
+        AND status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA' AND $target", [$id])[0]['count'];
     return $count;
   }
 

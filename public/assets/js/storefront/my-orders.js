@@ -217,6 +217,7 @@
     }
     const key = window.crypto.randomUUID();
     const item = snapshot.items[0];
+    const complaintStatus = snapshot.complaintStatus || snapshot.complaint?.status;
     const searchTerm = data.query.q || "";
     const matchedItem = searchTerm ? snapshot.items.find((entry) => entry.name.toLocaleLowerCase("id-ID").includes(searchTerm.toLocaleLowerCase("id-ID"))) : null;
     const valid = knownStatuses.includes(snapshot.orderStatus)
@@ -232,9 +233,18 @@
       primaryPage = "payment.html";
       secondary = orderLink(snapshot, "Lihat Detail Pesanan", "order-detail.html", key);
     }
-    else if (snapshot.handling || snapshot.complaint || snapshot.refunds?.length)
+    else if (complaintStatus)
     {
-      primaryLabel = snapshot.complaint ? "Lihat Komplain" : (snapshot.refunds?.length ? "Lihat Refund" : "Lihat Penanganan");
+      primaryLabel = "Lihat Komplain";
+      primaryIntent = "case";
+      if (["Dikirim", "Terkirim"].includes(snapshot.orderStatus))
+      {
+        secondary = orderLink(snapshot, "Lacak", "order-detail.html", key, false, "tracking");
+      }
+    }
+    else if (snapshot.handling || snapshot.refunds?.length)
+    {
+      primaryLabel = snapshot.refunds?.length ? "Lihat Refund" : "Lihat Penanganan";
     }
     else if (snapshot.orderStatus === "Dikirim")
     {
@@ -272,15 +282,14 @@
       note = Date.parse(snapshot.expiresAt) > serverTime() ? "Bayar sebelum " + date(snapshot.expiresAt)
         : "Batas waktu pembayaran tercapai. Periksa status pembayaran sebelum melanjutkan.";
     }
-    if (snapshot.orderStatus === "Terkirim" && !snapshot.complaint && snapshot.complaintDeadline)
+    if (snapshot.orderStatus === "Terkirim" && !complaintStatus && snapshot.complaintDeadline)
     {
       note = Date.parse(snapshot.complaintDeadline) > serverTime()
         ? "Periksa paket Anda. Batas komplain " + date(snapshot.complaintDeadline)
         : "Jendela komplain berakhir. Perbarui status pesanan untuk memeriksa hasilnya.";
     }
-    const caseStatus = snapshot.complaint ? "Komplain: " + snapshot.complaint.status
-      : (snapshot.refunds?.length ? "Refund: " + snapshot.refunds[0].status
-        : (snapshot.cancellationRequest ? "Pembatalan: " + snapshot.cancellationRequest.status : ""));
+    const caseStatus = snapshot.refunds?.length ? "Refund: " + snapshot.refunds[0].status
+      : (snapshot.cancellationRequest ? "Pembatalan: " + snapshot.cancellationRequest.status : "");
     const handlingLabels =
     {
       "PH-01": "Ketersediaan produk sedang ditinjau.",
@@ -297,10 +306,15 @@
           <h2>${escapeHtml(snapshot.orderNo)}</h2>
           <time datetime="${escapeHtml(snapshot.createdAt)}">${date(snapshot.createdAt)}</time>
         </div>
-        <span class="badge${positive ? " badge-positive" : ""}" data-status="${escapeHtml(snapshot.orderStatus)}">
-          ${icon(positive ? "check" : (snapshot.orderStatus === "Dikirim" ? "truck" : "clock"))}
-          ${escapeHtml(knownStatuses.includes(snapshot.orderStatus) ? snapshot.orderStatus : "Status perlu diperiksa")}
-        </span>
+        <div class="order-card-badges">
+          <span class="badge${positive ? " badge-positive" : ""}" data-status="${escapeHtml(snapshot.orderStatus)}">
+            ${icon(positive ? "check" : (snapshot.orderStatus === "Dikirim" ? "truck" : "clock"))}
+            ${escapeHtml(knownStatuses.includes(snapshot.orderStatus) ? snapshot.orderStatus : "Status perlu diperiksa")}
+          </span>
+          ${complaintStatus ? `<span class="badge customer-complaint-badge" data-status="${escapeHtml(complaintStatus)}">
+            Komplain · ${escapeHtml(complaintStatus)}
+          </span>` : ""}
+        </div>
       </header>
       <div class="order-card-body">
         <div class="order-card-product">

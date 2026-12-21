@@ -5,10 +5,16 @@
   const root = document.getElementById("order-root");
   const dialog = document.getElementById("payment-dialog");
   const dialogContent = document.getElementById("dialog-content");
+  const trackingTabs = document.getElementById("tracking-tabs");
+  const trackingTabButtons = Array.from(trackingTabs.querySelectorAll('[role="tab"]'));
   const feedback = document.getElementById("order-feedback");
   const connection = document.getElementById("order-connection");
   const query = new URLSearchParams(window.location.search);
   const adapter = window.RylvaOrderDetailAdapter || window.RylvaOrderDetailPreview.createAdapter();
+  if (!adapter.isPreview)
+  {
+    document.getElementById("storefront-preview-note")?.setAttribute("hidden", "");
+  }
   const dateFormatter = new Intl.DateTimeFormat("id-ID",
   {
     day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
@@ -44,7 +50,7 @@
     validation: "Isian belum dapat diterima. Periksa alasan, kategori dan bukti yang diperlukan.",
     document: "Bukti pelunasan belum dapat dimuat. Coba lagi tanpa mengulangi pembayaran."
   };
-  const trackLabel = "Periksa Status Kurir";
+  const { carrierLocationLabel, carrierTimestamp } = window.RylvaCarrierTimeline;
   let snapshot = null;
   let reading = false;
   let busy = false;
@@ -204,6 +210,19 @@
     </span>`;
   }
 
+  function complaintBadge(status)
+  {
+    return `<span class="badge customer-complaint-badge" data-status="${escapeHtml(status)}">
+      ${status === "Disetujui" ? icon("check") : ""}
+      Komplain · ${escapeHtml(status)}
+    </span>`;
+  }
+
+  function highlightComplaint(status)
+  {
+    return ["Disetujui", "Selesai", "Lewat Tenggat"].includes(status);
+  }
+
   function nextStep()
   {
     if (!adapter.isPreview && snapshot.orderStatus === "Menunggu Pembayaran")
@@ -214,9 +233,17 @@
     {
       return ["Riwayat hanya dapat dilihat", "Data historis ini tidak menyediakan tindakan perubahan.", null];
     }
+    if (snapshot.complaint?.status === "Disetujui")
+    {
+      return ["Keputusan komplain tersedia", "Buka Lihat Komplain untuk membaca keputusan toko dan memantau tindak lanjutnya.", null];
+    }
+    if (snapshot.complaint?.status === "Lewat Tenggat")
+    {
+      return ["Komplain diteruskan ke penanggung jawab toko", "Pesanan tetap terbuka sampai komplain selesai ditangani.", null];
+    }
     if (snapshot.complaint && snapshot.complaint.status !== "Selesai")
     {
-      return ["Komplain sedang ditangani", "Baca status dan keputusan komplain di bawah. Penyelesaian otomatis ditunda selama komplain terbuka.", can("appeal") ? "appeal" : null];
+      return ["Komplain sedang ditangani", "Penyelesaian otomatis ditunda selama komplain terbuka. Buka Lihat Komplain untuk memantau perkembangannya.", can("appeal") ? "appeal" : null];
     }
     if (snapshot.handling)
     {
@@ -228,11 +255,14 @@
       "Siap Diproses": ["Pesanan siap diproses", "Toko akan menyiapkan produk sesuai pesanan dan jadwal pengiriman.", null],
       "Sedang Disiapkan": ["Pesanan sedang disiapkan", "Produk sedang diperiksa dan dikemas. Pembatalan pada tahap ini memerlukan keputusan toko.", null],
       "Dikirim": ["Pesanan dalam perjalanan", "Pantau pengiriman. Konfirmasi diterima hanya setelah Anda menerima dan memeriksa paket.", "confirmReceipt"],
-      "Terkirim": ["Periksa paket Anda", "Ajukan komplain sebelum " + date(snapshot.complaintDeadline) + ". Konfirmasi diterima akan menutup hak komplain.", "confirmReceipt"],
+      "Terkirim": ["Periksa paket Anda", snapshot.allowedActions?.complain
+        ? "Ajukan komplain sebelum " + date(snapshot.complaintDeadline) + ". Konfirmasi diterima akan menutup hak komplain."
+        : "Jika ada masalah dengan paket, buka Bantuan sebelum menyelesaikan pesanan.", "confirmReceipt"],
       "Selesai": ["Pesanan selesai", "Terima kasih. Pengajuan komplain tidak lagi tersedia setelah pesanan selesai.", null],
       "Dibatalkan": ["Pesanan dibatalkan", "Periksa informasi pembayaran dan refund secara terpisah. Pembatalan tidak berarti dana telah kembali.", null]
     };
-    if (snapshot.orderStatus === "Terkirim" && Date.parse(snapshot.complaintDeadline) <= serverTime())
+    if (snapshot.orderStatus === "Terkirim" && snapshot.allowedActions?.complain
+      && Date.parse(snapshot.complaintDeadline) <= serverTime())
     {
       return ["Jendela komplain telah berakhir", "Perbarui status untuk melihat hasil penyelesaian pesanan dari sistem.", "confirmReceipt"];
     }
@@ -293,8 +323,7 @@
     {
       return "";
     }
-    return `<section class="detail-section" id="order-cases" aria-labelledby="cases-heading" tabindex="-1">
-      <h2 id="cases-heading">Penanganan &amp; Penyelesaian</h2>
+    return `<section class="detail-section detail-case-content" id="order-cases" aria-label="Rincian penanganan">
       ${snapshot.handling ? `<div class="detail-record">
         <h3>Perlu penanganan · ${escapeHtml(snapshot.handling.code)}</h3>
         <p>${escapeHtml(snapshot.handling.description)}</p>
@@ -306,15 +335,7 @@
         <p>Alasan: ${escapeHtml(cancellation.reason)}</p>
         <p>${escapeHtml(cancellation.decision || "Menunggu keputusan toko. Pesanan belum otomatis dibatalkan.")}</p>
       </div>` : ""}
-      ${complaint ? `<div class="detail-record" id="complaint-record">
-        <h3>Komplain · ${escapeHtml(complaint.status)}</h3>
-        <p><strong>${escapeHtml(complaint.category)}</strong></p>
-        <p>${escapeHtml(complaint.description)}</p>
-        ${complaint.photos?.length ? `<p>Bukti: ${complaint.photos.map((photo) => escapeHtml(photo.name)).join(", ")}</p>` : ""}
-        <p>${escapeHtml(complaint.decision || "Toko meninjau laporan Anda. Target respons pertama maksimum 24 jam sejak pengajuan.")}</p>
-        ${complaint.appealReason ? `<p>Alasan banding: ${escapeHtml(complaint.appealReason)}</p>` : ""}
-        ${can("appeal") ? `<p>Banding satu kali sebelum ${date(complaint.appealDeadline)}. Gunakan tombol Ajukan Banding di area tindakan.</p>` : (complaint.status === "Ditolak" ? "<p>Banding tidak tersedia karena sudah digunakan atau batas waktunya berakhir.</p>" : "")}
-      </div>` : ""}
+      ${complaint ? renderComplaint(complaint) : ""}
       ${refunds.map((refund) => `<div class="detail-record">
         <h3>Refund · ${escapeHtml(refund.status)}</h3>
         <p><strong>${money(refund.amount)}</strong> · ${escapeHtml(refund.reason)}</p>
@@ -322,6 +343,63 @@
         ${refund.approvedAt ? `<p>Disetujui: ${date(refund.approvedAt)}</p>` : ""}
       </div>`).join("\n")}
     </section>`;
+  }
+
+  function renderComplaint(complaint)
+  {
+    const messages =
+    {
+      "Diajukan": complaint.deadline ? "Menunggu respons toko hingga " + date(complaint.deadline) + "." : "Menunggu respons toko.",
+      "Dalam Tinjauan": "Toko sedang meninjau laporan Anda. Keputusan akan ditampilkan di sini setelah tersedia.",
+      "Banding Ditinjau": "Toko sedang meninjau banding Anda. Keputusan akhir akan ditampilkan di sini.",
+      "Lewat Tenggat": "Tenggat respons terlewati. Komplain Anda telah diteruskan ke penanggung jawab toko.",
+    };
+    const pending = Object.hasOwn(messages, complaint.status);
+    const response = pending ? messages[complaint.status] : complaint.decision;
+    return `<article id="complaint-record" class="complaint-overview">
+      <header class="complaint-overview-header">
+        <div>
+          <h3>Komplain pesanan</h3>
+          ${complaint.number ? `<p>No. tiket <strong>${escapeHtml(complaint.number)}</strong></p>` : ""}
+        </div>
+        ${highlightComplaint(complaint.status) ? "" : complaintBadge(complaint.status)}
+      </header>
+      <div class="complaint-overview-grid">
+        <section class="complaint-overview-panel" aria-labelledby="complaint-report-heading">
+          <h4 id="complaint-report-heading">Laporan Anda</h4>
+          <p><strong>${escapeHtml(complaint.category)}</strong></p>
+          <p>${escapeHtml(complaint.description)}</p>
+          ${complaint.appealReason ? `<p><strong>Alasan banding</strong><br>${escapeHtml(complaint.appealReason)}</p>` : ""}
+          ${complaint.photos?.length ? `<div class="complaint-evidence">
+            <p>Foto bukti</p>
+            <ul>${complaint.photos.map(complaintPhotoLink).join("")}</ul>
+          </div>` : ""}
+        </section>
+        <section class="complaint-overview-panel complaint-response" aria-labelledby="complaint-response-heading">
+          <h4 id="complaint-response-heading">${icon(pending ? "clock" : "check")} ${pending ? "Respons toko" : "Keputusan toko"}</h4>
+          ${!pending && complaint.resolution ? `<p><strong>${escapeHtml(complaint.resolution)}</strong></p>` : ""}
+          ${response ? `<p>${escapeHtml(response)}</p>` : ""}
+          ${can("appeal") ? `<p>Banding satu kali sebelum ${date(complaint.appealDeadline)}.</p>
+            ${button("Ajukan Banding", "appeal", true, busy)}` : ""}
+        </section>
+      </div>
+    </article>`;
+  }
+
+  function complaintPhotoLink(photo)
+  {
+    if (!photo.id)
+    {
+      return `<li>${escapeHtml(photo.name)}</li>`;
+    }
+    const path = "/api/orders/complaint-photo?id=" + encodeURIComponent(photo.id);
+    const url = window.RylvaQueryRouting?.physicalUrl(path) || path;
+    return `<li>
+      <a href="${escapeHtml(url)}" target="_blank" rel="noopener" aria-label="Perbesar ${escapeHtml(photo.name)}">
+        <img src="${escapeHtml(url)}" alt="" data-complaint-preview>
+        <span>${escapeHtml(photo.name)}</span>
+      </a>
+    </li>`;
   }
 
   function renderActions(primary, disabled)
@@ -335,7 +413,8 @@
         ${button("Lacak", "track", true, busy)}
         ${button("Bantuan", "help", true, busy)}
         ${can("complain") ? button("Ajukan Komplain", "complain", true, disabled) : ""}
-        ${snapshot.complaint ? button("Lihat Komplain", "view-case", true, busy) : ""}
+        ${snapshot.complaint || snapshot.handling || snapshot.cancellationRequest || snapshot.refunds?.length
+          ? button(snapshot.complaint ? "Lihat Komplain" : "Lihat Penanganan", "view-case", true, busy) : ""}
       </div>
       ${can("confirmReceipt") ? `<p class="detail-action-note">Periksa paket terlebih dahulu. Menyelesaikan pesanan akan menutup hak mengajukan komplain.</p>` : ""}
       ${can("cancel") || can("requestCancel") ? `<div class="detail-action-secondary">
@@ -358,6 +437,8 @@
       return;
     }
     const [title, description, primary] = nextStep();
+    const complaintStatus = snapshot.complaint?.status;
+    const showComplaintAtTop = highlightComplaint(complaintStatus);
     const disabled = reading || busy || uncertain || stale || navigator.onLine === false;
     const trackingUrl = safeUrl(snapshot.trackingUrl);
     const recipient = snapshot.recipient;
@@ -381,6 +462,7 @@
     root.setAttribute("aria-busy", String(reading));
     root.innerHTML = `<div class="detail-layout">
       <section class="detail-section detail-summary" aria-labelledby="status-heading">
+        ${showComplaintAtTop ? `<div class="detail-complaint-headline">${complaintBadge(complaintStatus)}</div>` : ""}
         <h2 id="status-heading">${escapeHtml(snapshot.orderStatus === "Terkirim" && !snapshot.complaint ? "Tiba di tujuan" : title)}</h2>
         <dl class="detail-meta">
           ${field("No. Pesanan", `<span class="detail-order-reference">
@@ -393,7 +475,10 @@
         <div class="status-badges">
           ${statusBadge("Pesanan", snapshot.orderStatus)}
           ${statusBadge("Pembayaran", snapshot.paymentStatus)}
-          ${statusBadge("Pengiriman", snapshot.shippingStatus)}
+          <span class="shipping-complaint-status">
+            ${statusBadge("Pengiriman", snapshot.shippingStatus)}
+            ${complaintStatus && !showComplaintAtTop ? complaintBadge(complaintStatus) : ""}
+          </span>
         </div>
         <p class="detail-status-description">${escapeHtml(description)}</p>
         ${snapshot.isCod && snapshot.paymentStatus === "Menunggu" ? `<p class="detail-warning">COD belum lunas. Bayar saat paket diterima. Konfirmasi penerimaan tidak menandai uang telah diterima toko.</p>` : ""}
@@ -427,6 +512,7 @@
             </address>` : "Alamat penerima belum tersedia. Perbarui informasi pesanan.")}
             ${field("Jadwal kirim", deliveryDate(snapshot.deliveryDate) + "<br>" + escapeHtml(snapshot.deliverySlot || "Slot belum tersedia"))}
           </dl>
+          ${snapshot.scheduleClosed ? '<p class="detail-warning">Toko tutup pada jadwal pengiriman ini. Toko akan menghubungi Anda untuk menyepakati jadwal pengganti.</p>' : ""}
           ${trackingUrl ? `<a class="button button-secondary summary-link" href="${trackingUrl}" target="_blank" rel="noopener noreferrer">Lacak Pengiriman</a>` : ""}
           <p class="detail-policy">Perubahan alamat atau jadwal harus diminta kepada toko sebelum dikirim dan mengikuti ketentuan layanan. Data pesanan tidak dapat diubah sendiri di halaman ini.</p>
         </section>
@@ -457,7 +543,6 @@
               ${button("Periksa Status Pembayaran", "sandbox-refresh", true, disabled)}
             </div>` : ""}
         </section>
-        ${renderCases()}
         ${renderHistory()}
       </div>
     </div>`;
@@ -596,9 +681,12 @@
     }
   }
 
-  function openDialog(title, content)
+  function openDialog(title, content, complaintStatus = null)
   {
-    dialog.classList.toggle("detail-tracking-dialog", title === "Lacak Pengiriman");
+    const isTracking = title === "Lacak Pengiriman";
+    dialog.classList.toggle("detail-tracking-dialog", isTracking);
+    dialog.classList.toggle("detail-case-dialog", title === "Penanganan & Penyelesaian");
+    trackingTabs.hidden = !isTracking;
     trigger = document.activeElement;
     activeAction = null;
     dirty = false;
@@ -607,15 +695,48 @@
     requestKey = null;
     formValidationAttempted = false;
     dialogRevision += 1;
-    document.getElementById("dialog-title").textContent = title;
+    const heading = document.getElementById("dialog-title");
+    heading.textContent = title;
+    dialog.querySelector(".dialog-complaint-headline")?.remove();
+    if (highlightComplaint(complaintStatus))
+    {
+      heading.insertAdjacentHTML("beforebegin",
+        `<div class="dialog-complaint-headline">${complaintBadge(complaintStatus)}</div>`);
+    }
     dialogContent.innerHTML = content;
+    if (isTracking)
+    {
+      selectTrackingTab(trackingTabButtons[0]);
+    }
     if (!dialog.open)
     {
       dialog.showModal();
     }
     dialog.scrollTop = 0;
     const firstInput = dialogContent.querySelector("select, textarea, input");
-    (firstInput || document.getElementById("dialog-title")).focus();
+    (firstInput || heading).focus();
+  }
+
+  function showCases()
+  {
+    const content = renderCases();
+    if (content)
+    {
+      openDialog("Penanganan & Penyelesaian", content
+        + `<div class="dialog-actions">${button("Tutup", "close")}</div>`, snapshot.complaint?.status);
+    }
+  }
+
+  function selectTrackingTab(activeTab)
+  {
+    for (const tab of trackingTabButtons)
+    {
+      const selected = tab === activeTab;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    dialog.scrollTop = 0;
   }
 
   function requestClose()
@@ -649,6 +770,23 @@
     <div class="dialog-actions">${button("Tutup Panduan", "close")}</div>`);
   }
 
+  function trackingOrderHistory(events)
+  {
+    return `
+      <h2 id="tracking-history-heading">Riwayat Status Pesanan Internal</h2>
+      <div class="tracking-current-status">
+        ${statusBadge("Pengiriman menurut toko", snapshot.shippingStatus)}
+      </div>
+      ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li${(event.isCurrent ?? index === 0) ? ' aria-current="step"' : ""}>
+        <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
+        <span class="tracking-point" aria-hidden="true"></span>
+        <div>
+          <h3>${escapeHtml(event.title)}</h3>
+          <p>${escapeHtml(event.detail)}</p>
+        </div>
+      </li>`).join("\n")}</ol>` : "<p>Riwayat pesanan belum tersedia.</p>"}`;
+  }
+
   function showTracking()
   {
     if (!snapshot)
@@ -658,18 +796,19 @@
     const trackingUrl = safeUrl(snapshot.trackingUrl);
     const events = Array.isArray(snapshot.history) ? snapshot.history : [];
     const dispatched = events.find((event) => event.title === "Diserahkan ke kurir");
-    const canTrack = snapshot.liveTracking && snapshot.trackingCourier && snapshot.trackingNumber;
-    const key = canTrack ? JSON.stringify([snapshot.orderId, snapshot.trackingCourier, snapshot.trackingNumber]) : null;
-    const startTracking = key !== null && carrierView?.key !== key;
-    if (startTracking)
+    const biteship = snapshot.trackingProvider === "biteship";
+    const canTrack = snapshot.liveTracking && (biteship || (snapshot.trackingCourier && snapshot.trackingNumber));
+    const key = canTrack ? JSON.stringify([snapshot.orderId, snapshot.trackingProvider, snapshot.trackingCourier, snapshot.trackingNumber]) : null;
+    if (key !== null && carrierView?.key !== key)
     {
-      carrierView = { key, pending: false, message: "", status: null, history: [] };
+      carrierView = { key, pending: false, message: "", history: [], data: null, nextAttempt: 0,
+        handoffAt: carrierTimestamp(dispatched?.at || snapshot.createdAt) };
     }
     else if (!canTrack)
     {
       carrierView = null;
     }
-    const missingTracking = snapshot.trackingNumber
+    const missingTracking = snapshot.trackingNumber || biteship
       ? "Pelacakan otomatis belum tersedia untuk layanan kurir ini."
       : "Riwayat kurir akan tersedia setelah paket diserahkan dan nomor resi tercatat.";
     const photoEndpoint = "/api/orders/handoff-photo?orderId=" + encodeURIComponent(snapshot.orderId);
@@ -678,25 +817,36 @@
     openDialog("Lacak Pengiriman", `<div class="tracking-layout">
       <section class="tracking-information" aria-label="Informasi pengiriman">
         <dl class="detail-fields">
-          ${field("Kurir", escapeHtml(snapshot.courierName || "Belum tersedia"))}
+          ${field("Kurir", `<span id="tracker-courier">${escapeHtml(snapshot.courierName || "Belum tersedia")}</span>`)}
           ${field("Jadwal Kirim", deliveryDate(snapshot.deliveryDate))}
         </dl>
         <div class="tracking-info-block">
           <p>Nomor Resi</p>
-          ${trackingNumber()}
+          <div id="tracker-waybill">${biteship ? "Menunggu nomor resi dari kurir." : trackingNumber()}</div>
         </div>
+        ${biteship ? `<div class="tracking-info-block">
+          <p>Asal Pengiriman</p>
+          <strong id="tracker-origin">Alamat asal belum tersedia</strong>
+        </div>` : ""}
         <div class="tracking-info-block">
           <p>Tanggal Dikirim</p>
           <strong>${dispatched ? date(dispatched.at) : "Belum diserahkan ke kurir"}</strong>
         </div>
         <div class="tracking-info-block">
-          <p>Penerima</p>
+          <p>Tujuan Pengiriman</p>
           <strong>${escapeHtml(snapshot.recipient?.name || "Belum tersedia")}</strong>
-          <p>${escapeHtml(snapshot.recipient?.address || "Alamat belum tersedia")}</p>
+          <p id="tracker-destination">${escapeHtml(snapshot.recipient?.address || "Alamat belum tersedia")}</p>
         </div>
         ${snapshot.handoffPhotoAvailable ? `<div class="tracking-info-block">
-          <h3>Foto bukti penyerahan kurir</h3>
-          <a class="tracking-proof" href="${photoUrl}" target="_blank" rel="noopener" aria-label="Perbesar foto bukti penyerahan kurir di tab baru">
+          <h3>Bukti paket diserahkan ke kurir</h3>
+          <p>Foto diunggah oleh toko saat paket diserahkan ke kurir.</p>
+          <a
+            class="tracking-proof"
+            href="${photoUrl}"
+            target="_blank"
+            rel="noopener"
+            aria-label="Perbesar foto serah terima paket dari toko ke kurir di tab baru"
+          >
             <img src="${photoUrl}" alt="" loading="lazy">
             <span>Perbesar foto</span>
           </a>
@@ -705,115 +855,161 @@
         ${trackingUrl ? `<a class="button button-secondary" href="${trackingUrl}" target="_blank" rel="noopener noreferrer">Buka Pelacakan Kurir</a>` : ""}
       </section>
       <div class="tracking-activity">
-        <section class="tracking-carrier" aria-labelledby="tracking-carrier-heading">
-          <h2 id="tracking-carrier-heading">Riwayat Perjalanan Kurir (BinderByte)</h2>
+        <section
+          id="tracking-carrier-panel"
+          class="tracking-carrier"
+          role="tabpanel"
+          aria-labelledby="tracking-carrier-tab"
+          tabindex="0"
+        >
+          <h2 id="tracking-carrier-heading">Riwayat Perjalanan Kurir</h2>
           <div id="tracker-provider-status" class="tracking-carrier-status" role="status" hidden></div>
-          <ol id="tracker-provider-history" class="tracking-timeline" hidden></ol>
-          ${canTrack ? button(trackLabel, "track-live") : ""}
+          <p id="tracker-provider-updated" class="tracking-updated" hidden></p>
           <p id="tracker-provider-note" class="tracking-service-note" role="status" ${canTrack ? "hidden" : ""}>${canTrack ? "" : escapeHtml(missingTracking)}</p>
-        </section>
-        <section aria-labelledby="tracking-history-heading">
-          <h2 id="tracking-history-heading">Riwayat Status Pesanan Internal</h2>
-          <div class="tracking-current-status">
-            ${statusBadge("Pengiriman menurut toko", snapshot.shippingStatus)}
+          <div id="tracker-provider-loading" class="tracking-skeleton" aria-hidden="true" hidden>
+            <span></span>
+            <span></span>
+            <span></span>
           </div>
-          ${events.length ? `<ol class="tracking-timeline">${events.map((event, index) => `<li${(event.isCurrent ?? index === 0) ? ' aria-current="step"' : ""}>
-            <time datetime="${escapeHtml(event.at)}">${date(event.at)}</time>
-            <span class="tracking-point" aria-hidden="true"></span>
-            <div>
-              <h3>${escapeHtml(event.title)}</h3>
-              <p>${escapeHtml(event.detail)}</p>
-            </div>
-          </li>`).join("\n")}</ol>` : "<p>Riwayat pesanan belum tersedia.</p>"}
+          <ol id="tracker-provider-history" class="tracking-timeline" hidden></ol>
+        </section>
+        <section
+          id="tracking-order-panel"
+          role="tabpanel"
+          aria-labelledby="tracking-order-tab"
+          tabindex="0"
+          hidden
+        >
+          ${trackingOrderHistory(events)}
         </section>
       </div>
     </div>
     <div class="dialog-actions">${button("Tutup", "close")}</div>`);
-    if (startTracking)
-    {
-      refreshCarrier();
-    }
-    else if (canTrack)
+    if (canTrack)
     {
       renderCarrier();
+      refreshCarrier(biteship);
     }
   }
 
   function renderCarrier()
   {
-    const control = dialogContent.querySelector('[data-order-action="track-live"]');
-    if (!dialog.open || !control || !carrierView)
+    const timeline = document.getElementById("tracker-provider-history");
+    if (!dialog.open || !timeline || !carrierView)
     {
       return;
     }
-    const { pending, message, status, history } = carrierView;
+    const { pending, message, history, data } = carrierView;
+    const status = data?.carrierStatus;
     const note = document.getElementById("tracker-provider-note");
     const badge = document.getElementById("tracker-provider-status");
-    const timeline = document.getElementById("tracker-provider-history");
-    control.disabled = pending;
-    control.textContent = pending ? "Memeriksa…" : trackLabel;
-    control.setAttribute("aria-busy", String(pending));
-    note.textContent = pending ? "Memeriksa status kurir…" : message;
+    const updated = document.getElementById("tracker-provider-updated");
+    const skeleton = document.getElementById("tracker-provider-loading");
+    skeleton.hidden = !pending || history.length > 0;
+    timeline.setAttribute("aria-busy", String(pending));
+    note.textContent = pending ? "Memuat riwayat kurir…" : message;
     note.hidden = !note.textContent;
     const labels =
     {
-      PENDING: "Menunggu pembaruan", DELIVERED: "Terkirim / Delivered", RETURNED: "Dikembalikan",
+      PENDING: "Menunggu pembaruan", DELIVERED: "Paket Telah Diterima", RETURNED: "Dikembalikan",
       ON_PROCESS: "Dalam pengiriman", IN_TRANSIT: "Dalam pengiriman", ON_DELIVERY: "Sedang diantar",
       OUT_FOR_DELIVERY: "Sedang diantar", PICKED_UP: "Paket dijemput"
     };
-    const delivered = status === "DELIVERED";
-    badge.hidden = !status;
-    badge.innerHTML = status ? `<span class="badge${delivered ? " badge-positive" : ""}">
-      ${icon(delivered ? "check" : (status === "PENDING" ? "clock" : "truck"))}
-      ${escapeHtml(labels[status.replace(/[ -]+/g, "_")] || status.replace(/[_-]+/g, " "))}
+    const label = data?.statusLabel || (status && (labels[status.replace(/[ -]+/g, "_")] || status.replace(/[_-]+/g, " ")));
+    const tones = ["blue", "yellow", "orange", "light-green", "green", "red"];
+    const tone = tones.includes(data?.statusTone) ? data.statusTone : (status === "DELIVERED" ? "green" : "neutral");
+    badge.hidden = !label;
+    badge.innerHTML = label ? `<span class="badge tracking-status-badge" data-tone="${tone}">
+      ${icon(tone === "green" ? "check" : (tone === "red" || tone === "orange" ? "alert" : "truck"))}
+      ${escapeHtml(label)}
     </span>` : "";
+    const lastUpdate = carrierTimestamp(data?.updatedAt || history[0]?.date);
+    updated.hidden = !Number.isFinite(lastUpdate);
+    updated.textContent = updated.hidden ? "" : "Pembaruan terakhir " + carrierDate(lastUpdate);
+    if (data?.courierName)
+    {
+      document.getElementById("tracker-courier").textContent = data.courierName;
+    }
+    if (data?.waybill)
+    {
+      document.getElementById("tracker-waybill").innerHTML = trackingNumber(data.waybill);
+    }
+    for (const field of ["origin", "destination"])
+    {
+      const element = document.getElementById("tracker-" + field);
+      if (element && data?.[field])
+      {
+        element.textContent = data[field];
+      }
+    }
     timeline.hidden = history.length === 0;
     timeline.innerHTML = history.map((event, index) => `<li${index === 0 ? ' aria-current="step"' : ""}>
-      <time>${escapeHtml(event.date || "Waktu belum tersedia")}</time>
+      <time>${escapeHtml(carrierDate(carrierTimestamp(event.date)))}</time>
       <span class="tracking-point" aria-hidden="true"></span>
       <div>
-        <h3>${escapeHtml(event.description || "Pembaruan kurir")}</h3>
-        ${event.location ? `<p>${escapeHtml(event.location)}</p>` : ""}
+        <h3>${escapeHtml(carrierLocationLabel(event.description || "Pembaruan kurir"))}</h3>
+        ${event.location ? `<p>${escapeHtml(carrierLocationLabel(event.location))}</p>` : ""}
       </div>
     </li>`).join("\n");
   }
 
-  async function refreshCarrier()
+  function carrierDate(timestamp)
+  {
+    return Number.isFinite(timestamp)
+      ? date(new Date(timestamp).toISOString()).replace(/(\d{2})\.(\d{2}) WIB$/, "$1:$2 WIB")
+      : "Waktu belum tersedia";
+  }
+
+  async function refreshCarrier(biteship)
   {
     const view = carrierView;
-    if (!view || view.pending)
+    if (!view || view.pending || Date.now() < view.nextAttempt)
     {
-      return;
-    }
-    const [orderId, courier, waybill] = JSON.parse(view.key);
-    if (snapshot.orderId !== orderId || snapshot.trackingNumber !== waybill || snapshot.trackingCourier !== courier)
-    {
-      showTracking();
       return;
     }
     view.pending = true;
     renderCarrier();
     try
     {
-      const params = new URLSearchParams({ action: "track", waybill, courier });
+      const params = new URLSearchParams(biteship
+        ? { action: "track-biteship", order_id: snapshot.orderId }
+        : { action: "track", waybill: snapshot.trackingNumber, courier: snapshot.trackingCourier, order_id: snapshot.orderId });
       const result = await window.RylvaBackend.request("/api_shipping.php?" + params);
       if (!Array.isArray(result.data?.history))
       {
         throw new Error("Riwayat perjalanan kurir belum dapat dibaca. Coba lagi nanti.");
       }
-      view.status = typeof result.data.carrierStatus === "string" ? result.data.carrierStatus : null;
-      view.history = result.data.history;
-      view.message = result.source === "pending" ? result.message : "";
+      view.data = result.data;
+      view.history = result.data.history.filter((event) => event && typeof event === "object")
+        .sort((first, second) => (carrierTimestamp(second.date) || 0) - (carrierTimestamp(first.date) || 0));
+      view.message = result.source === "pending" ? result.message : (result.data.message || "");
+      const reportedAt = carrierTimestamp(result.data.updatedAt || view.history[0]?.date);
+      const olderWaybill = result.data.deliveryState === "older_waybill"
+        || (Number.isFinite(reportedAt) && reportedAt < view.handoffAt);
+      if (olderWaybill)
+      {
+        view.data = { ...view.data, carrierStatus: null, statusLabel: null };
+        view.message = "Riwayat resi ini tercatat sebelum pesanan diserahkan ke kurir. Hubungi toko untuk memeriksa nomor resi.";
+      }
+      else if (result.data.deliveryState === "unconfirmed")
+      {
+        view.data = { ...view.data, carrierStatus: null, statusLabel: null };
+        view.message = "Waktu penerimaan belum dapat dicocokkan dengan pesanan ini. Hubungi toko jika paket sudah tiba.";
+      }
+      else if (result.data.deliveryState === "recorded" && carrierView === view && snapshot.orderStatus === "Dikirim")
+      {
+        const loaded = await load();
+        const panel = document.getElementById("tracking-order-panel");
+        if (loaded && carrierView === view && dialog.open && panel)
+        {
+          panel.innerHTML = trackingOrderHistory(Array.isArray(snapshot.history) ? snapshot.history : []);
+        }
+      }
       if (!view.message && !view.history.length)
       {
-        view.message = result.source === "database_final" && !view.status
+        view.message = result.source === "database_final" && !view.data.carrierStatus
           ? "Status pengiriman sudah dicatat oleh toko. Riwayat dari kurir belum tersedia."
           : "Kurir belum menyediakan riwayat untuk resi ini.";
-      }
-      else if (!view.message)
-      {
-        view.message = result.source === "api" ? "Status kurir diperbarui."
-          : "Menampilkan riwayat kurir yang terakhir tercatat.";
       }
     }
     catch (error)
@@ -823,6 +1019,7 @@
     finally
     {
       view.pending = false;
+      view.nextAttempt = Date.now() + 30000;
       if (carrierView === view)
       {
         renderCarrier();
@@ -831,11 +1028,17 @@
   }
 
 
-  function trackingNumber()
+  function trackingNumber(waybill = snapshot.trackingProvider === "biteship" ? null : snapshot.trackingNumber)
   {
-    return snapshot.trackingNumber ? `<span class="detail-tracking-number">
-      <strong>${escapeHtml(snapshot.trackingNumber)}</strong>
-      <button type="button" class="icon-button" data-order-action="copy-tracking" aria-label="Salin nomor resi">${icon("copy")}</button>
+    return waybill ? `<span class="detail-tracking-number">
+      <strong>${escapeHtml(waybill)}</strong>
+      <button
+        type="button"
+        class="icon-button"
+        data-order-action="copy-tracking"
+        data-waybill="${escapeHtml(waybill)}"
+        aria-label="Salin nomor resi"
+      >${icon("copy")}</button>
     </span>` : "Belum tersedia. Resi muncul setelah paket diserahkan ke kurir.";
   }
 
@@ -877,13 +1080,16 @@
     }
     if (action === "complain")
     {
-      const categories = window.RylvaOrderDetailPreview.categories.filter((category) => category !== "Terlambat lebih dari 2 jam" || snapshot.hasPerishable);
+      const categories = snapshot.complaintForm ? Object.entries(snapshot.complaintForm.categories)
+        : window.RylvaOrderDetailPreview.categories.filter((category) => category !== "Terlambat lebih dari 2 jam"
+          || snapshot.hasPerishable).map((category) => [category, category]);
+      const limits = complaintLimits();
       content = `<p>Ajukan sebelum ${date(snapshot.complaintDeadline)}. Pesanan tidak diselesaikan otomatis selama komplain terbuka.</p>
         <div class="detail-input-group">
           <label for="complaint-category">Kategori (wajib)</label>
           <select id="complaint-category" name="category" aria-describedby="category-error">
             <option value="">Pilih kategori</option>
-            ${categories.map((category) => `<option>${escapeHtml(category)}</option>`).join("\n")}
+            ${categories.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("\n")}
           </select>
           <p class="detail-field-error" id="category-error"></p>
         </div>
@@ -893,9 +1099,9 @@
           <p class="detail-field-error" id="description-error"></p>
         </div>
         <div class="detail-input-group">
-          <label for="complaint-photos" id="photos-label">Foto bukti (wajib, 2–5 foto)</label>
+          <label for="complaint-photos" id="photos-label">Foto bukti (${limits.min}–${limits.max} foto)</label>
           <input id="complaint-photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="photos-help photos-error">
-          <small id="photos-help">JPEG, PNG atau WebP. Maksimal 5 MB per foto dan 4000 × 4000 px. Kategori Tidak diterima tidak wajib foto.</small>
+          <small id="photos-help">JPEG, PNG atau WebP. Maksimal ${limits.sizeMb} MB per foto dan ${limits.dimensionPx} × ${limits.dimensionPx} px. Kategori Tidak diterima boleh tanpa foto.</small>
           <ul id="selected-photos" class="detail-file-list"></ul>
           <div id="clear-photos-control" hidden>${button("Hapus Foto Terpilih", "clear-photos", true)}</div>
           <p class="detail-field-error" id="photos-error"></p>
@@ -928,6 +1134,11 @@
     document.getElementById(errorId).textContent = message;
   }
 
+  function complaintLimits()
+  {
+    return snapshot.complaintForm || { min: 2, max: 5, sizeMb: 5, dimensionPx: 4000 };
+  }
+
   async function validatePhotos(input)
   {
     const revision = dialogRevision;
@@ -937,22 +1148,23 @@
     files = [];
     fieldError(input.id, "");
     const selected = Array.from(input.files);
-    let message = selected.length > 5 ? "Pilih maksimal 5 foto." : "";
-    for (const file of selected.slice(0, 5))
+    const limits = complaintLimits();
+    let message = selected.length > limits.max ? `Pilih maksimal ${limits.max} foto.` : "";
+    for (const file of selected.slice(0, limits.max))
     {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > limits.sizeMb * 1024 * 1024)
       {
-        message = "Gunakan JPEG, PNG atau WebP dengan ukuran maksimal 5 MB per foto.";
+        message = `Gunakan JPEG, PNG atau WebP dengan ukuran maksimal ${limits.sizeMb} MB per foto.`;
         break;
       }
       try
       {
         const bitmap = await createImageBitmap(file);
-        const tooLarge = bitmap.width > 4000 || bitmap.height > 4000;
+        const tooLarge = bitmap.width > limits.dimensionPx || bitmap.height > limits.dimensionPx;
         bitmap.close();
         if (tooLarge)
         {
-          message = "Dimensi foto maksimal 4000 × 4000 px.";
+          message = `Dimensi foto maksimal ${limits.dimensionPx} × ${limits.dimensionPx} px.`;
           break;
         }
       }
@@ -995,8 +1207,10 @@
     {
       fieldError("complaint-category", payload.category ? "" : "Pilih kategori masalah.");
       fieldError("complaint-description", payload.description.trim() ? "" : "Jelaskan masalah yang Anda alami.");
-      const photoMessage = photoValidationError || (payload.category !== "Tidak diterima" && files.length < 2
-        ? "Lampirkan minimal 2 foto yang dapat dibaca." : "");
+      const { min } = complaintLimits();
+      const optionalPhotos = ["TIDAK_DITERIMA", "Tidak diterima"].includes(payload.category);
+      const photoMessage = photoValidationError || (!optionalPhotos && files.length < min
+        ? `Lampirkan minimal ${min} foto yang dapat dibaca.` : "");
       fieldError("complaint-photos", photoMessage);
       invalid = !payload.category || !payload.description.trim() || Boolean(photoMessage);
     }
@@ -1080,7 +1294,7 @@
         retryUntil = Date.now() + (error.retryAfter || 30) * 1000;
         uncertain = true;
       }
-      errorRegion.textContent = errors[error.code] || errors.service;
+      errorRegion.textContent = (error.code === "validation" && error.message) || errors[error.code] || errors.service;
       formValidationAttempted = false;
       if (error.code === "rateLimit")
       {
@@ -1271,15 +1485,9 @@
     {
       showTracking();
     }
-    else if (action === "track-live")
-    {
-      await refreshCarrier();
-    }
     else if (action === "view-case")
     {
-      const caseSection = document.getElementById("order-cases");
-      caseSection?.scrollIntoView({ block: "start", behavior: "instant" });
-      caseSection?.focus({ preventScroll: true });
+      showCases();
     }
     else if (action === "copy-order")
     {
@@ -1287,7 +1495,7 @@
     }
     else if (action === "copy-tracking")
     {
-      await copyValue(snapshot.trackingNumber);
+      await copyValue(control.dataset.waybill);
     }
     else if (Object.hasOwn(actionLabels, action))
     {
@@ -1295,9 +1503,42 @@
     }
   });
 
+  trackingTabs.addEventListener("click", (event) =>
+  {
+    const tab = event.target.closest('[role="tab"]');
+    if (tab)
+    {
+      selectTrackingTab(tab);
+    }
+  });
+  trackingTabs.addEventListener("keydown", (event) =>
+  {
+    const index = trackingTabButtons.indexOf(event.target);
+    const lastIndex = trackingTabButtons.length - 1;
+    const nextIndex =
+    {
+      ArrowLeft: index === 0 ? lastIndex : index - 1,
+      ArrowRight: index === lastIndex ? 0 : index + 1,
+      Home: 0,
+      End: lastIndex
+    }[event.key];
+    if (nextIndex === undefined)
+    {
+      return;
+    }
+    event.preventDefault();
+    const tab = trackingTabButtons[nextIndex];
+    selectTrackingTab(tab);
+    tab.focus({ preventScroll: true });
+  });
+
   dialog.addEventListener("submit", submit);
   dialog.addEventListener("error", (event) =>
   {
+    if (event.target.matches?.("[data-complaint-preview]"))
+    {
+      event.target.hidden = true;
+    }
     const proof = event.target.closest?.(".tracking-proof");
     if (proof)
     {
@@ -1336,6 +1577,7 @@
     files = [];
     validatingFiles = false;
     dialogRevision += 1;
+    trackingTabs.hidden = true;
     dialogContent.replaceChildren();
     if (trigger?.isConnected && !trigger.disabled)
     {
@@ -1397,6 +1639,10 @@
     else if (loaded && query.get("intent") === "help")
     {
       help();
+    }
+    else if (loaded && query.get("intent") === "case")
+    {
+      showCases();
     }
     else if (loaded && query.get("intent") === "paymentDetails")
     {

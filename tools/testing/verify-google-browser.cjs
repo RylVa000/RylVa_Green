@@ -122,7 +122,7 @@ async function verify()
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     browser = await runtime.launch({ headless: true, pipe: true });
-    const open = async (code) =>
+    const open = async (code, remember = false) =>
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
@@ -180,6 +180,13 @@ async function verify()
       });
       await page.goto(route(htmlPath));
       await page.waitForSelector('[data-auth-action="google"]');
+      await page.waitForSelector("#auth-remember");
+      check(!await page.$eval("#auth-remember", (element) => element.checked),
+        "Remembered browser sign-in always requires a customer opt-in");
+      if (remember)
+      {
+        await page.click("#auth-remember");
+      }
       await page.click('[data-auth-action="google"]');
       await page.waitForFunction(() => new URL(location.href).searchParams.has("google")
         || new URL(location.href).searchParams.has("googleResult"));
@@ -199,7 +206,7 @@ async function verify()
       }
       await page.setViewport({ width: 1440, height: 1000 });
     };
-    let { context, page } = await open("browser-new");
+    let { context, page } = await open("browser-new", true);
     await page.waitForSelector("#google-consent");
     check(await page.$eval(".auth-preview-note", (element) => element.hidden), "The live Google flow never presents prototype controls");
     await capture(page, "google-consent");
@@ -211,6 +218,31 @@ async function verify()
     await Promise.all([page.waitForNavigation(), page.click("#google-form [type='submit']")]);
     check(new URL(page.url()).searchParams.get("route") === "/pages/customer/account.html", "Successful Google signup preserves query routing to the customer account");
     await page.waitForSelector('[data-account-action="profile"]');
+    const rememberedCookie = (await page.cookies()).find((cookie) => cookie.name === "__Host-rg_remember");
+    check(rememberedCookie?.httpOnly && rememberedCookie.secure && rememberedCookie.expires > Date.now() / 1000 + 13 * 86400,
+      "Google login through the browser sets a secure persistent device cookie");
+    const secondTab = await context.newPage();
+    await secondTab.setRequestInterception(true);
+    secondTab.on("request", (request) =>
+    {
+      if (new URL(request.url()).origin === origin || request.url().startsWith("data:"))
+      {
+        request.continue();
+      }
+      else
+      {
+        request.abort();
+      }
+    });
+    await page.deleteCookie({ name: "__Host-rg_sid", url: origin });
+    await Promise.all([page.reload(), secondTab.goto(route("/pages/customer/account.html"))]);
+    await Promise.all([
+      page.waitForSelector('[data-account-action="profile"]'),
+      secondTab.waitForSelector('[data-account-action="profile"]')
+    ]);
+    check((await page.cookies()).some((cookie) => cookie.name === "__Host-rg_remember" && cookie.value !== rememberedCookie.value),
+      "Two restored browser tabs recover after losing their session cookie and rotate their remembered device token");
+    await secondTab.close();
     check(await page.$$eval('[data-account-action="refresh"]', (elements) => elements.length === 0),
       "A healthy customer profile has no routine manual refresh controls");
     check(await page.$$eval('[data-account-action="profile"]', (elements) => elements.length === 1),

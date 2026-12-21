@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace RylvaGreen\Domain\Orders;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
+use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Domain\Audit\Services\AuditLogService;
 use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
@@ -12,6 +15,10 @@ use RylvaGreen\Http\HttpException;
 
 final class OrderFulfillment
 {
+  private const AUTO_COMPLETE_ELIGIBLE = "o.status_pesanan = 'TERKIRIM'
+    AND (o.waktu_batas_jendela_komplain <= UTC_TIMESTAMP()
+      OR EXISTS (SELECT 1 FROM komplain k WHERE k.pesanan_id = o.id AND k.status_komplain = 'SELESAI'))
+    AND NOT EXISTS (SELECT 1 FROM komplain k WHERE k.pesanan_id = o.id AND k.status_komplain <> 'SELESAI')";
   private const STAFF_TRANSITIONS = [
     'prepare' => ['SIAP_DIPROSES', 'SEDANG_DISIAPKAN', 'T_07', 'Pesanan mulai disiapkan.'],
     'handoff' => ['SEDANG_DISIAPKAN', 'DIKIRIM', 'T_09', 'Paket diserahkan kepada kurir.'],
@@ -62,16 +69,29 @@ final class OrderFulfillment
       {
         $this->conflict();
       }
-      if ($action === 'prepare' || $action === 'handoff')
-      {
-        $this->requirePaidOrCommittedCod($order);
-      }
       if ($action === 'prepare')
       {
-        $this->write('UPDATE pesanan SET waktu_mulai_disiapkan = UTC_TIMESTAMP() WHERE id = ?', [$id]);
+        $this->recordPreparation($order, $actor, $audit);
+        return;
       }
-      elseif ($action === 'handoff')
+      if ($action === 'handoff')
       {
+        $this->requirePaidOrCommittedCod($order);
+        $calendar = new DeliverySchedule($connection);
+        if ($order['tanggal_pengiriman'] && $calendar->closed($order['tanggal_pengiriman']))
+        {
+          throw new HttpException(409, 'CALENDAR_CONFLICT', 'Tanggal pengiriman ditandai tutup. Jadwalkan ulang pesanan melalui Kalender Tutup.');
+        }
+        if ($calendar->closed(DeliverySchedule::now()->format('Y-m-d')))
+        {
+          throw new HttpException(409, 'CALENDAR_CONFLICT', 'Toko tutup hari ini. Penyerahan ke kurir dapat dilanjutkan pada hari operasional.');
+        }
+        if ($this->read("SELECT i.id FROM item_pesanan i LEFT JOIN produksi_buket_pesanan j ON j.item_pesanan_id = i.id
+          WHERE i.pesanan_id = ? AND i.jenis_produk_snapshot = 'BUKET_KUSTOM'
+          AND (j.id IS NULL OR j.status_produksi_buket <> 'SELESAI_DIRANGKAI') LIMIT 1", [$id]))
+        {
+          throw new HttpException(409, 'BOUQUET_PRODUCTION_PENDING', 'Selesaikan produksi buket sebelum menyerahkan paket ke kurir.');
+        }
         $bookWithBiteship = ($input['bookWithBiteship'] ?? false) === true;
         $tracking = $bookWithBiteship ? null : TaxonomyInput::text($input, 'tracking', 3, 150);
         if ($shipment['status_pengiriman'] !== 'BELUM_DISERAHKAN' || !$shipment['nama_layanan_kurir'])
@@ -90,6 +110,15 @@ final class OrderFulfillment
         $this->write("UPDATE pengiriman SET status_pengiriman = 'DALAM_PENGIRIMAN', nomor_resi_atau_referensi = ?,
           kode_kurir = ?, diserahkan_oleh_akun_id = ?, waktu_diserahkan_ke_kurir = UTC_TIMESTAMP(),
           kunci_foto_serah_utama = ? WHERE id = ?", [$tracking, $courier, $actorId, $photo, $shipment['id']]);
+        if ($booking !== null && AppConfig::boolean('SHIPPING_TRACKING_ENABLED'))
+        {
+          $trackingReference = json_encode([
+            'biteshipOrderId' => $booking['orderId'],
+            'biteshipTrackingId' => $booking['trackingId'],
+          ], JSON_THROW_ON_ERROR);
+          $this->write('UPDATE pengiriman SET riwayat_pelacakan_json = ?, terakhir_dilacak_pada = NULL WHERE id = ?',
+            [$trackingReference, $shipment['id']]);
+        }
         $this->write('UPDATE pesanan SET waktu_dikirim = UTC_TIMESTAMP() WHERE id = ?', [$id]);
         $this->shippingPhoto((int) $shipment['id'], $photo, 'BUKTI_SERAH_KE_KURIR', $actorId);
       }
@@ -118,6 +147,34 @@ final class OrderFulfillment
     return $reference;
   }
 
+  public function prepareForProduction(int $orderId, array $actor, callable $audit): void
+  {
+    $order = $this->order('id = ?', [$orderId]);
+    if ($order['status_pesanan'] === 'SIAP_DIPROSES')
+    {
+      if (!$this->read('SELECT id FROM pengiriman WHERE pesanan_id = ? LIMIT 1 FOR UPDATE', [$orderId]))
+      {
+        $this->conflict();
+      }
+      $this->recordPreparation($order, $actor, $audit);
+    }
+  }
+
+  private function recordPreparation(array $order, array $actor, callable $audit): void
+  {
+    $this->requirePaidOrCommittedCod($order);
+    [$before, $target, $transition, $reason] = self::STAFF_TRANSITIONS['prepare'];
+    $id = (int) $order['id'];
+    $actorId = (int) $actor['id'];
+    $this->write('UPDATE pesanan SET waktu_mulai_disiapkan = UTC_TIMESTAMP(), status_pesanan = ?,
+      versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?', [$target, $id]);
+    OrderHistory::append($this->connection, $id, $transition, $before, $target, $order['status_pembayaran'],
+      $actor['peran'], $actorId, $reason);
+    $audit(['actorId' => $actorId, 'role' => $actor['peran'], 'action' => 'ORDER_FULFILLMENT_UPDATED',
+      'objectType' => 'pesanan', 'objectId' => (string) $id, 'before' => ['status' => $before],
+      'after' => ['status' => $target, 'payment' => $order['status_pembayaran']], 'reason' => $reason]);
+  }
+
   public function complete(int $owner, array $input): string
   {
     TaxonomyInput::fields($input, ['orderId', 'version']);
@@ -132,17 +189,133 @@ final class OrderFulfillment
       {
         $this->conflict();
       }
-      $this->write("UPDATE pesanan SET status_pesanan = 'SELESAI', waktu_selesai = UTC_TIMESTAMP(),
-        versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?", [$id]);
-      $this->write('UPDATE produk p JOIN (SELECT produk_id, SUM(kuantitas) AS quantity FROM item_pesanan
-        WHERE pesanan_id = ? GROUP BY produk_id) i ON i.produk_id = p.id
-        SET p.jumlah_unit_terjual = p.jumlah_unit_terjual + i.quantity', [$id]);
       $reason = 'Pelanggan mengonfirmasi paket diterima.';
-      OrderHistory::append($connection, $id, 'T_13', 'TERKIRIM', 'SELESAI', $order['status_pembayaran'], 'PELANGGAN', $owner, $reason);
+      $this->finish($order, 'PELANGGAN', $owner, $reason);
       $audit(['actorId' => $owner, 'role' => 'CUSTOMER', 'action' => 'ORDER_RECEIPT_CONFIRMED',
         'objectType' => 'pesanan', 'objectId' => (string) $id, 'after' => ['status' => 'SELESAI'], 'reason' => $reason]);
     });
     return (string) $id;
+  }
+
+  public function completeExpired(int $limit = 30): int
+  {
+    $limit = max(1, min($limit, 50));
+    $ids = $this->connection->query('SELECT o.id FROM pesanan o WHERE ' . self::AUTO_COMPLETE_ELIGIBLE
+      . " ORDER BY o.waktu_batas_jendela_komplain, o.id LIMIT $limit")->fetchAll(PDO::FETCH_COLUMN);
+    $completed = 0;
+    foreach ($ids as $id)
+    {
+      $completed += (int) (new AuditLogService($this->connection))->run(
+        fn (PDO $db, callable $audit): bool => $this->completeExpiredOrder((int) $id, $audit)
+      );
+    }
+    return $completed;
+  }
+
+  public function completeExpiredOrder(int $id, callable $audit): bool
+  {
+    if (!$this->connection->inTransaction())
+    {
+      throw new \LogicException('Penyelesaian otomatis memerlukan transaksi audit.');
+    }
+    $order = $this->order('id = ?', [$id]);
+    if (!$this->read('SELECT o.id FROM pesanan o WHERE o.id = ? AND ' . self::AUTO_COMPLETE_ELIGIBLE, [$id]))
+    {
+      return false;
+    }
+    $reason = 'Pesanan selesai setelah jendela komplain berakhir atau komplain ditutup.';
+    $this->finish($order, 'SISTEM', null, $reason);
+    $audit(['actorType' => 'SISTEM', 'role' => 'SYSTEM', 'action' => 'ORDER_AUTO_COMPLETED',
+      'objectType' => 'pesanan', 'objectId' => (string) $id, 'before' => ['status' => 'TERKIRIM'],
+      'after' => ['status' => 'SELESAI'], 'reason' => $reason]);
+    return true;
+  }
+
+  private function finish(array $order, string $actor, ?int $actorId, string $reason): void
+  {
+    $id = (int) $order['id'];
+    $this->write("UPDATE pesanan SET status_pesanan = 'SELESAI', waktu_selesai = UTC_TIMESTAMP(),
+      versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?", [$id]);
+    $this->write('UPDATE produk p JOIN (SELECT produk_id, SUM(kuantitas) AS quantity FROM item_pesanan
+      WHERE pesanan_id = ? GROUP BY produk_id) i ON i.produk_id = p.id
+      SET p.jumlah_unit_terjual = p.jumlah_unit_terjual + i.quantity', [$id]);
+    OrderHistory::append($this->connection, $id, 'T_13', 'TERKIRIM', 'SELESAI', $order['status_pembayaran'], $actor, $actorId, $reason);
+  }
+
+  public function syncTrackingDelivery(int $owner, int $id, ?string $waybill, ?int $expectedShipmentId = null): string
+  {
+    return (new AuditLogService($this->connection))->run(function (PDO $connection, callable $audit) use
+      ($owner, $id, $waybill, $expectedShipmentId): string
+    {
+      $order = $this->order('id = ? AND akun_pengguna_id = ?', [$id, $owner]);
+      if (in_array($order['status_pesanan'], ['TERKIRIM', 'SELESAI'], true))
+      {
+        return 'recorded';
+      }
+      if ($order['status_pesanan'] !== 'DIKIRIM')
+      {
+        return 'unconfirmed';
+      }
+      $shipment = $this->read('SELECT id, kode_kurir, nomor_resi_atau_referensi, status_pengiriman,
+        waktu_diserahkan_ke_kurir, status_pelacakan_terakhir, riwayat_pelacakan_json FROM pengiriman WHERE pesanan_id = ?
+        ORDER BY nomor_urut_pengiriman DESC, id DESC LIMIT 1 FOR UPDATE', [$id]);
+      $biteship = ($shipment['kode_kurir'] ?? null) === 'BITESHIP_TEST';
+      if (($shipment['status_pengiriman'] ?? null) !== 'DALAM_PENGIRIMAN'
+        || ($expectedShipmentId !== null && $expectedShipmentId !== (int) $shipment['id'])
+        || ($biteship ? $waybill !== null : $waybill !== $shipment['nomor_resi_atau_referensi'])
+        || strtoupper((string) $shipment['status_pelacakan_terakhir']) !== 'DELIVERED')
+      {
+        return 'unconfirmed';
+      }
+
+      $cached = json_decode($shipment['riwayat_pelacakan_json'] ?? '[]', true);
+      $dates = $biteship ? [$cached['tracking']['updatedAt'] ?? null]
+        : array_column(is_array($cached) ? $cached : [], 'date');
+      $deliveredAt = null;
+      foreach ($dates as $value)
+      {
+        if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})?$/D', $value))
+        {
+          continue;
+        }
+        try
+        {
+          $parsed = new DateTimeImmutable($value, new DateTimeZone('Asia/Jakarta'));
+        }
+        catch (\Exception)
+        {
+          continue;
+        }
+        if (!DateTimeImmutable::getLastErrors())
+        {
+          $deliveredAt = max($deliveredAt ?? 0, $parsed->getTimestamp());
+        }
+      }
+      $handoffAt = strtotime(($shipment['waktu_diserahkan_ke_kurir'] ?? '') . ' UTC');
+      if ($shipment['waktu_diserahkan_ke_kurir'] === null || $handoffAt === false
+        || $deliveredAt === null || $deliveredAt > time())
+      {
+        return 'unconfirmed';
+      }
+      if ($deliveredAt < $handoffAt)
+      {
+        return 'older_waybill';
+      }
+
+      $time = gmdate('Y-m-d H:i:s', $deliveredAt);
+      $hours = (int) (new SystemParameterStore($connection))->value('P-11')['hours'];
+      $this->write("UPDATE pengiriman SET status_pengiriman = 'TERKIRIM', waktu_terkirim = ? WHERE id = ?",
+        [$time, $shipment['id']]);
+      $this->write("UPDATE pesanan SET status_pesanan = 'TERKIRIM', waktu_terkirim = ?,
+        waktu_batas_jendela_komplain = TIMESTAMPADD(HOUR, ?, ?),
+        versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?", [$time, $hours, $time, $id]);
+      $reason = 'Status terkirim diverifikasi dari sistem kurir.';
+      OrderHistory::append($connection, $id, 'T_12', 'DIKIRIM', 'TERKIRIM', $order['status_pembayaran'], 'KURIR', null, $reason);
+      $audit(['actorType' => 'KURIR', 'role' => 'GATEWAY', 'action' => 'ORDER_TRACKING_DELIVERED',
+        'objectType' => 'pesanan', 'objectId' => (string) $id, 'before' => ['status' => 'DIKIRIM'],
+        'after' => ['status' => 'TERKIRIM', 'shipmentId' => (int) $shipment['id']], 'reason' => $reason]);
+      return 'recorded';
+    });
   }
 
   private function confirmCod(array $order, array $shipment, array $input, int $actorId): void
@@ -177,8 +350,11 @@ final class OrderFulfillment
     $ledgerType = $cod ? 'KOMIT_COD' : 'PENJUALAN';
     if ((!$cod && $order['status_pembayaran'] !== 'BERHASIL')
       || ($cod && !in_array($order['status_pembayaran'], ['MENUNGGU', 'BERHASIL'], true))
-      || !$this->read("SELECT id FROM riwayat_perubahan_stok_produk WHERE jenis_referensi = 'PESANAN'
-        AND referensi_id = ? AND jenis_mutasi_stok = ? LIMIT 1", [$id, $ledgerType])
+      || ($this->read("SELECT id FROM item_pesanan WHERE pesanan_id = ? AND jenis_produk_snapshot <> 'BUKET_KUSTOM' LIMIT 1", [$id])
+        && !$this->read("SELECT id FROM riwayat_perubahan_stok_produk WHERE jenis_referensi = 'PESANAN'
+          AND referensi_id = ? AND jenis_mutasi_stok = ? LIMIT 1", [$id, $ledgerType]))
+      || (!$this->read("SELECT id FROM item_pesanan WHERE pesanan_id = ? AND jenis_produk_snapshot <> 'BUKET_KUSTOM' LIMIT 1", [$id])
+        && !$this->read("SELECT id FROM produksi_buket_pesanan WHERE pesanan_id = ? LIMIT 1", [$id]))
       || $this->read("SELECT id FROM permintaan_pembatalan WHERE pesanan_id = ? AND status_permintaan = 'DIAJUKAN' LIMIT 1", [$id]))
     {
       $this->conflict();

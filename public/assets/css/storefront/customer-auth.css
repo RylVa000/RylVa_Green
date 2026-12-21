@@ -630,6 +630,32 @@ html[data-auth-arrival]::after
   font-size: 14px;
 }
 
+.auth-login-options
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+}
+
+.auth-remember-option
+{
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: var(--space-xs);
+  font-size: 14px;
+}
+
+.auth-remember-option input
+{
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
 .auth-submit
 {
   margin-top: var(--space-lg);

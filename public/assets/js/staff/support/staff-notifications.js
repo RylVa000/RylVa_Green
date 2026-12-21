@@ -2,6 +2,12 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    document.querySelector(".product-preview-controls")?.setAttribute("hidden", "");
+    window.RylvaNotificationCenter?.mount(document.getElementById("support-root"), true);
+    return;
+  }
   const hub = window.staffHub;
   const { node, button, badge, link, banner } = hub;
   const categories =

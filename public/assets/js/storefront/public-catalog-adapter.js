@@ -124,10 +124,11 @@
     });
   }
   applyMetadata({ categories: [] });
-  const adapter = { request, applyMetadata, categoryUrl, groups, isLiveCatalog: true, commerceAvailable: false,
+  const adapter = { request, applyMetadata, categoryUrl, groups, isLiveCatalog: true, commerceAvailable: Boolean(liveCart),
     readCart: liveCart ? liveCart.load : unavailable,
     remove: liveCart ? (lineId) => liveCart.mutate(lineId, null) : unavailable,
-    add: unavailable, inspect: unavailable, quote: unavailable,
+    add: liveCart ? (productId, variantId = null) => liveCart.add(productId, variantId, 1) : unavailable,
+    inspect: unavailable, quote: unavailable,
     async load()
     {
       const [data, cart] = await Promise.all([request("/api/catalog?limit=12"), liveCart?.load().catch(() => null)]);

@@ -516,7 +516,8 @@ function renderAttentionHooks()
 {
   if (liveOrders)
   {
-    const overdue = livePage?.overdue;
+    const overdueComplaint = livePage?.overdueComplaint;
+    const overdue = overdueComplaint || livePage?.overdue;
     const morning = livePage?.morning;
     const overdueHook = document.getElementById("overdue-hook");
     const deliveryHook = document.getElementById("delivery-hook");
@@ -526,7 +527,7 @@ function renderAttentionHooks()
     overdueHook.closest(".priority-hook").classList.toggle("priority-hook--inactive", !overdue);
     deliveryHook.closest(".priority-hook").classList.toggle("priority-hook--inactive", !morning?.count);
     setText("case-hook-title", overdue
-      ? `${overdue.count} kasus melewati tenggat`
+      ? `${overdue.count} ${overdueComplaint ? "komplain lewat tenggat" : "kasus melewati tenggat"}`
       : livePage ? "Tidak ada kasus lewat tenggat" : "Status tenggat belum tersedia");
     setText("case-hook-copy", overdue ? [overdue.id, overdue.code].filter(Boolean).join(" · ") : "");
     const minutes = morning?.end ? getRemainingMinutes(morning.end) : null;
@@ -584,6 +585,37 @@ function renderCounts(filteredOrders)
   });
 }
 
+function productionBadge(order)
+{
+  const production = order.production;
+  if (!production)
+  {
+    return null;
+  }
+  if (order.status === "cancelled")
+  {
+    return { label: "Buket · Dibatalkan", tone: "info" };
+  }
+  if (order.status === "waiting")
+  {
+    return { label: "Buket · Menunggu bayar", tone: "info" };
+  }
+  if (production.completed === production.total)
+  {
+    return { label: "Produksi selesai", tone: "success" };
+  }
+  if (production.attention)
+  {
+    return { label: "Produksi perlu ditangani", tone: "warning" };
+  }
+  if (production.started || production.completed)
+  {
+    const label = production.total === 1 ? "Sedang diproduksi" : `Produksi berjalan · ${production.completed}/${production.total} selesai`;
+    return { label, tone: "info" };
+  }
+  return { label: "Menunggu produksi", tone: "info" };
+}
+
 function createOrderRow(order)
 {
   const fragment = documentNodes.rowTemplate.content.cloneNode(true);
@@ -599,7 +631,22 @@ function createOrderRow(order)
   setField(fragment, "createdTime", `Dibuat ${formatTime(order.createdAt)}`);
   setField(fragment, "deliveryDay", dayLabel);
   setField(fragment, "slotLabel", liveOrders ? order.slotLabel || "Tanpa slot terjadwal" : `${slot.label}, ${slot.hours}`);
+  if (order.scheduleClosed)
+  {
+    const badge = document.createElement("span");
+    badge.className = "queue-badge queue-badge--warning";
+    badge.textContent = "Tanggal tutup";
+    fragment.querySelector('[data-field="slotLabel"]').after(badge);
+  }
   setField(fragment, "orderStatus", orderStatusLabels[order.status]);
+  const production = productionBadge(order);
+  if (production)
+  {
+    const badge = document.createElement("span");
+    badge.className = `queue-badge queue-badge--${production.tone}`;
+    badge.textContent = production.label;
+    fragment.querySelector('[data-field="orderStatus"]').after(badge);
+  }
   setField(fragment, "paymentStatus", paymentStatusLabels[order.payment]);
   setField(fragment, "method", order.method === "COD"
     ? order.payment === "unpaid" ? "COD / UNPAID" : "COD"
@@ -612,11 +659,16 @@ function createOrderRow(order)
   urgencyNode.hidden = !urgency;
   urgencyNode.textContent = urgency;
 
-  if (order.caseInfo)
+  if (order.caseInfo || order.complaintOpen || order.complaintOverdue)
   {
     const caseNode = fragment.querySelector('[data-field="caseSummary"]');
     caseNode.hidden = false;
-    caseNode.textContent = `${order.caseInfo.code}: ${order.caseInfo.title}`;
+    caseNode.textContent = order.caseInfo ? `${order.caseInfo.code}: ${order.caseInfo.title}` : "Komplain terbuka";
+    if (order.complaintOverdue)
+    {
+      caseNode.textContent = "Lewat Tenggat";
+      caseNode.className = "queue-badge queue-badge--warning";
+    }
     fragment.querySelector('[data-field="orderStatus"]').classList.add("queue-badge--warning");
   }
 
@@ -779,10 +831,28 @@ function renderDetail(order)
     : liveOrders ? "Harga mengikuti rincian yang tercatat saat pesanan dibuat."
     : "Pembayaran contoh terverifikasi. Harga mengikuti snapshot saat pesanan dibuat.");
 
-  const urgency = getUrgency(order);
+  const urgency = order.complaint?.status === "Lewat Tenggat" ? "Lewat Tenggat" : getUrgency(order);
   setText("detail-urgency", urgency || (liveOrders ? orderStatusLabels[order.status]
     : order.stockCommitted ? "Stok sudah dialokasikan" : "Alokasi stok belum dikomit"));
-  document.getElementById("detail-urgency").className = `queue-badge ${urgency ? "queue-badge--warning" : "queue-badge--info"}`;
+  const urgencyBadge = document.getElementById("detail-urgency");
+  urgencyBadge.className = `queue-badge ${urgency ? "queue-badge--warning" : "queue-badge--info"}`;
+  document.getElementById("detail-production-status")?.remove();
+  const productionStatus = productionBadge(order);
+  if (productionStatus)
+  {
+    if (!urgencyBadge.parentElement.classList.contains("work-actions"))
+    {
+      const group = document.createElement("div");
+      group.className = "work-actions";
+      urgencyBadge.before(group);
+      group.append(urgencyBadge);
+    }
+    const badge = document.createElement("span");
+    badge.id = "detail-production-status";
+    badge.className = `queue-badge queue-badge--${productionStatus.tone}`;
+    badge.textContent = productionStatus.label;
+    urgencyBadge.after(badge);
+  }
   document.getElementById("detail-case").hidden = !order.caseInfo;
 
   if (order.caseInfo)
@@ -821,7 +891,8 @@ function renderDetail(order)
   setText("greeting-text", order.greeting);
 
   const history = liveOrders ? order.history.map((event) =>
-    ({ label: event.title, actor: event.actor, time: event.at, isCurrent: event.isCurrent })) :
+    ({ label: event.title, actor: event.actor, time: event.at, isCurrent: event.isCurrent,
+      detail: event.title === "Jadwal pengiriman diperbarui" ? event.detail : null })) :
   [
     { label: "Pesanan dibuat", actor: "Pelanggan", time: order.createdAt },
     {
@@ -842,6 +913,13 @@ function renderDetail(order)
     }
     setField(fragment, "label", event.label);
     setField(fragment, "actor", event.actor);
+    if (event.detail)
+    {
+      const description = document.createElement("span");
+      description.className = "secondary-text";
+      description.textContent = event.detail;
+      fragment.querySelector('[data-field="actor"]').after(description);
+    }
     setField(fragment, "time", `${formatTime(event.time)} WIB`);
     fragment.querySelector("time").dateTime = event.time;
     return fragment;
@@ -850,7 +928,9 @@ function renderDetail(order)
   document.getElementById("prepare-button").hidden = liveOrders ? !order.workflowAvailable || order.status !== "ready" : !canPrepare;
   if (liveOrders)
   {
-    document.getElementById("handoff-order").hidden = !order.workflowAvailable || order.status !== "preparing";
+    const production = order.production;
+    const productionPending = Boolean(production && production.completed < production.total);
+    document.getElementById("handoff-order").hidden = !order.workflowAvailable || order.status !== "preparing" || productionPending || order.scheduleClosed;
     document.getElementById("deliver-order").hidden = !order.workflowAvailable || order.status !== "shipping";
     document.getElementById("confirm-cod").hidden = !order.workflowAvailable || order.method !== "COD" || order.payment !== "unpaid"
       || !["delivered", "complete"].includes(order.status);
@@ -876,19 +956,145 @@ function renderDetail(order)
     const summary = document.getElementById("detail-aftercare-summary");
     summary.textContent = messages.join(" · ");
     summary.hidden = messages.length === 0;
+    renderLiveComplaint(order.complaint, order.aftercare?.["complaint-replacement"]);
     for (const control of document.querySelectorAll("[data-aftercare-action]"))
     {
       control.hidden = !order.aftercare?.[control.dataset.aftercareAction];
     }
+    document.getElementById("open-order-tracking").hidden = !order.trackingAvailable;
+    document.getElementById("open-order-aftercare").hidden = !order.complaint && !messages.length
+      && !Object.values(order.aftercare || {}).some(Boolean);
+    document.getElementById("staff-aftercare-empty").hidden = Boolean(order.complaint || messages.length);
+    setText("staff-aftercare-reference", order.id);
+    document.dispatchEvent(new Event("orders:detail-rendered"));
   }
-  setText("detail-action-copy", liveOrders ? "Gunakan ringkasan ini untuk memeriksa pesanan yang tercatat." : canPrepare
+  setText("detail-action-copy", liveOrders ? (order.complaint
+    ? "Komplain · " + order.complaint.status
+    : order.status === "shipping" && order.trackingAvailable
+      ? "Status kedatangan yang terverifikasi dari kurir akan dicatat otomatis."
+      : "") : canPrepare
     ? "Periksa varian, jumlah, dan kartu ucapan. Persiapan akan mencatat waktu mulai dan penanggung jawab."
     : order.status === "attention" ? "Selesaikan kasus terlebih dahulu. Pemenuhan ditahan sampai prasyarat terpenuhi."
     : order.status === "preparing" ? "Pesanan sedang disiapkan. Penyerahan ke kurir memerlukan layanan, resi, waktu serah, dan foto paket untuk produk Mudah Layu."
     : order.status === "shipping" ? "Paket sudah diserahkan. Pantau pelacakan dan catat bukti jika pengiriman terkendala."
     : "Pesanan telah selesai. Riwayat tetap tersimpan.");
+  const previousProductionLink = document.getElementById("open-bouquet-production");
+  previousProductionLink?.remove();
+  document.getElementById("prepare-button").classList.add("queue-button--primary");
+  if (liveOrders && order.production && order.status !== "cancelled" && order.status !== "waiting")
+  {
+    const production = order.production;
+    const pending = production.completed < production.total;
+    if (["ready", "preparing"].includes(order.status) && !order.complaint)
+    {
+      setText("detail-action-copy", pending
+        ? `${production.completed} dari ${production.total} pekerjaan buket selesai. Buka produksi untuk merangkai dan mencatat bahan sebelum penyerahan ke kurir.`
+        : "Seluruh pekerjaan buket selesai. Siapkan dan periksa seluruh isi paket sebelum menyerahkannya ke kurir.");
+    }
+    if (production.jobIds.length && (order.payment === "paid" || order.method === "COD"))
+    {
+      const link = document.createElement("a");
+      const primary = pending && !order.scheduleClosed && order.cancellationRequest?.status !== "Diajukan" && ["ready", "preparing"].includes(order.status);
+      link.id = "open-bouquet-production";
+      link.className = `queue-button${primary ? " queue-button--primary" : ""}`;
+      link.textContent = pending ? "Buka produksi buket" : "Lihat hasil produksi";
+      const params = new URLSearchParams({ role: state.role, workspace: "production" });
+      if (production.jobIds.length === 1)
+      {
+        params.set("job", production.jobIds[0]);
+      }
+      else
+      {
+        params.set("search", order.id);
+      }
+      const path = "/pages/staff/bouquet-production.html?" + params;
+      link.href = window.RylvaQueryRouting?.physicalUrl(path) || path;
+      document.getElementById("detail-action-buttons").append(link);
+      if (primary)
+      {
+        document.getElementById("prepare-button").classList.remove("queue-button--primary");
+      }
+    }
+  }
+  document.getElementById("open-delivery-calendar")?.remove();
+  if (liveOrders && (order.scheduleClosed || ["ready", "preparing"].includes(order.status)))
+  {
+    const link = document.createElement("a");
+    link.id = "open-delivery-calendar";
+    link.className = `queue-button${order.scheduleClosed ? " queue-button--primary" : ""}`;
+    link.textContent = order.scheduleClosed ? "Jadwalkan ulang pengiriman" : order.deliveryDay ? "Kelola jadwal" : "Atur jadwal pengiriman";
+    const params = new URLSearchParams({ role: state.role, order: order.id });
+    if (order.deliveryDay)
+    {
+      params.set("date", order.deliveryDay);
+    }
+    const path = "/pages/staff/closure-calendar.html?" + params;
+    link.href = window.RylvaQueryRouting?.physicalUrl(path) || path;
+    document.getElementById("detail-action-buttons").append(link);
+    if (order.scheduleClosed)
+    {
+      setText("detail-action-copy", "Tanggal pengiriman ditandai tutup. Sepakati jadwal pengganti dengan pelanggan sebelum menyerahkan paket ke kurir.");
+      document.getElementById("prepare-button").classList.remove("queue-button--primary");
+    }
+  }
   document.getElementById("detail-action-result").hidden = !order.wasSimulated;
   setText("detail-action-result", "Status contoh menjadi Sedang Disiapkan. Pembayaran tetap mengikuti status sebelumnya.");
+}
+
+function renderLiveComplaint(complaint, replacementPending)
+{
+  const panel = document.getElementById("detail-complaint-summary");
+  panel.hidden = !complaint;
+  if (!complaint)
+  {
+    return;
+  }
+  setText("detail-complaint-ticket", complaint.number);
+  setText("detail-complaint-status", complaint.status);
+  setText("detail-complaint-category", complaint.category);
+  setText("detail-complaint-description", complaint.description);
+  setText("detail-complaint-deadline", ["Diajukan", "Lewat Tenggat"].includes(complaint.status) && complaint.deadline
+    ? "Tenggat respons " + formatDate(complaint.deadline) + ", " + formatTime(complaint.deadline) + " WIB" : "");
+  const awaitingDecision = ["Diajukan", "Dalam Tinjauan", "Banding Ditinjau", "Lewat Tenggat"].includes(complaint.status);
+  setText("detail-complaint-resolution", awaitingDecision ? "" : complaint.resolution || "");
+  setText("detail-complaint-decision", awaitingDecision ? "" : complaint.decision || "");
+  setText("detail-complaint-appeal", complaint.appealReason ? "Alasan banding · " + complaint.appealReason : "");
+  const nextSteps =
+  {
+    Diajukan: "Periksa laporan dan foto bukti sebelum mencatat keputusan.",
+    "Dalam Tinjauan": "Pelanggan menunggu keputusan. Isi keputusan akan tampil di akun pelanggan setelah disimpan.",
+    "Banding Ditinjau": "SuperAdmin dapat mencatat keputusan akhir atas banding pelanggan.",
+    "Lewat Tenggat": "Tenggat respons sudah lewat. SuperAdmin menangani tiket ini dan penyelesaian pesanan tetap ditahan.",
+    Selesai: "Tiket sudah ditutup. Pesanan yang masih Terkirim akan diproses oleh penyelesaian otomatis.",
+  };
+  setText("detail-complaint-next", replacementPending
+    ? "Catat penyelesaian setelah pengiriman pengganti selesai." : nextSteps[complaint.status] || "");
+  const photos = document.getElementById("detail-complaint-photos");
+  const evidence = complaint.photos || [];
+  document.getElementById("staff-complaint-evidence").hidden = evidence.length === 0;
+  photos.replaceChildren(...evidence.map((photo) =>
+  {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    const path = "/api/staff/orders/complaint-photo?id=" + encodeURIComponent(photo.id);
+    link.href = window.RylvaQueryRouting?.physicalUrl(path) || path;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.setAttribute("aria-label", "Perbesar " + photo.name);
+    const thumbnail = document.createElement("img");
+    thumbnail.alt = "";
+    thumbnail.loading = "lazy";
+    thumbnail.addEventListener("error", () =>
+    {
+      thumbnail.hidden = true;
+    }, { once: true });
+    thumbnail.src = link.href;
+    const caption = document.createElement("span");
+    caption.textContent = photo.name;
+    link.append(thumbnail, caption);
+    item.append(link);
+    return item;
+  }));
 }
 
 function syncControls()
@@ -1069,24 +1275,32 @@ function setMobileMenu(isOpen)
   (isOpen ? documentNodes.menuClose : documentNodes.menuOpen).focus();
 }
 
+function applySearch()
+{
+  state.query = documentNodes.search.value;
+  if (liveOrders && /^KP-[A-Z0-9-]*$/i.test(state.query.trim()))
+  {
+    state.tab = "all";
+    for (const filter of ["stage", "day", "slot", "payment", "shipping"])
+    {
+      state[filter] = "all";
+    }
+  }
+  state.page = 1;
+  updateView();
+}
+
 document.getElementById("search-form").addEventListener("submit", (event) =>
 {
   event.preventDefault();
   clearTimeout(searchTimer);
-  state.query = documentNodes.search.value;
-  state.page = 1;
-  updateView();
+  applySearch();
 });
 
 documentNodes.search.addEventListener("input", () =>
 {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() =>
-  {
-    state.query = documentNodes.search.value;
-    state.page = 1;
-    updateView();
-  }, 180);
+  searchTimer = setTimeout(applySearch, 180);
 });
 
 documentNodes.filtersToggle.addEventListener("click", () =>
@@ -1322,6 +1536,11 @@ setText("profile-name", state.role === "superadmin" ? "SuperAdmin RylVa" : "Admi
 documentNodes.sidebar.inert = window.innerWidth < 1024;
 if (liveOrders)
 {
+  document.getElementById("detail-view").classList.add("live-order-detail");
+  const aftercareContent = document.getElementById("staff-aftercare-content");
+  aftercareContent.prepend(document.getElementById("detail-complaint-summary"));
+  aftercareContent.append(document.getElementById("detail-aftercare-summary"));
+  document.getElementById("staff-aftercare-actions").append(...document.querySelectorAll("[data-aftercare-action]"));
   const stage = document.getElementById("stage-filter");
   stage.add(new Option(orderStatusLabels.waiting, "waiting"), 1);
   documentNodes.search.maxLength = 100;
@@ -1344,6 +1563,12 @@ if (liveOrders)
   {
     const target = document.getElementById(sections[control.dataset.detailTab]);
     control.disabled = !target || control.dataset.detailTab === "case";
+    if (control.dataset.detailTab === "aftercare")
+    {
+      control.disabled = false;
+      control.addEventListener("click", () => document.getElementById("open-order-aftercare").click());
+      continue;
+    }
     control.addEventListener("click", () =>
     {
       document.querySelector("[data-detail-tab][aria-current]")?.removeAttribute("aria-current");

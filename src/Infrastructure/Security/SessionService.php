@@ -35,11 +35,15 @@ final class SessionService
     {
       throw new HttpException(503, 'SESSION_UNAVAILABLE', 'Sesi belum dapat dimuat. Silakan coba lagi.');
     }
+    if ($this->channel === 'PELANGGAN' && !isset($_SESSION['accountId']))
+    {
+      (new RememberedCustomerSession($this->connection))->restore($this->handler);
+    }
     $_SESSION['issuedAt'] ??= time();
     CsrfTokenManager::issue($_SESSION);
   }
 
-  public function authenticate(array $account, bool $mfaVerified = false): void
+  public function authenticate(array $account, bool $mfaVerified = false, bool $remember = false): void
   {
     $this->start();
     if (($this->channel === 'PELANGGAN' && $account['peran'] !== 'CUSTOMER')
@@ -55,6 +59,18 @@ final class SessionService
       'mfaVerified' => $mfaVerified, 'csrfToken' => bin2hex(random_bytes(32))];
     $this->close();
     $this->enforceConcurrentLimit($account);
+    if ($this->channel === 'PELANGGAN')
+    {
+      $device = new RememberedCustomerSession($this->connection);
+      if ($remember)
+      {
+        $device->remember();
+      }
+      else
+      {
+        $device->forget();
+      }
+    }
   }
 
   public function account(bool $requireMfa = true): array
@@ -85,6 +101,10 @@ final class SessionService
     $this->start();
     $_SESSION = [];
     session_destroy();
+    if ($this->channel === 'PELANGGAN')
+    {
+      (new RememberedCustomerSession($this->connection))->forget();
+    }
     setcookie(session_name(), '', ['expires' => 1, 'path' => '/', 'secure' => true, 'httponly' => true,
       'samesite' => $this->channel === 'STAF' ? 'Strict' : 'Lax']);
   }

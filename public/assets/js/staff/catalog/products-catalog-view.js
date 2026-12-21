@@ -173,7 +173,7 @@ window.RylvaProductsCatalogView = (() =>
     });
     return [row, expansion];
   }
-  function list({ template, data, state, imageUrl, onFilter, onSummary })
+  function list({ template, data, state, imageUrl, onFilter, onSummary, onWorkspace })
   {
     const view = template.querySelector("#catalog-view").cloneNode(true);
     const find = (selector) => view.querySelector(selector);
@@ -249,13 +249,12 @@ window.RylvaProductsCatalogView = (() =>
       control.dataset.productLive = action;
       control.disabled = disabled;
     }
-    view.querySelectorAll("[data-workspace]").forEach((control) => control.addEventListener("click", () =>
+    function activateWorkspace(workspace)
     {
-      const workspace = control.dataset.workspace;
       view.querySelectorAll("[data-workspace]").forEach((tab) =>
       {
-        tab.toggleAttribute("aria-current", tab === control);
-        if (tab === control)
+        tab.removeAttribute("aria-current");
+        if (tab.dataset.workspace === workspace)
         {
           tab.setAttribute("aria-current", "page");
         }
@@ -263,15 +262,14 @@ window.RylvaProductsCatalogView = (() =>
       find("#catalog-list-view").hidden = workspace !== "catalog";
       find("#movements-view").hidden = workspace !== "movements";
       find("#approvals-view").hidden = workspace !== "approvals";
-      if (workspace !== "catalog")
-      {
-        const container = find(workspace === "movements" ? "#movement-list" : "#approval-list");
-        container.replaceChildren(node("p", "product-help", "Layanan " + (workspace === "movements" ? "mutasi" : "persetujuan")
-          + " stok belum terhubung. Saldo tidak diubah dari halaman ini."));
-        const create = find('[data-action="new-movement"]');
-        create.disabled = true;
-      }
+    }
+    view.querySelectorAll("[data-workspace]").forEach((control) => control.addEventListener("click", () =>
+    {
+      activateWorkspace(control.dataset.workspace);
+      onWorkspace(control.dataset.workspace);
     }));
+    find('[data-action="new-movement"]').dataset.productLive = "new-movement";
+    activateWorkspace(state.workspace || "catalog");
     return view;
   }
   function facts(entries)

@@ -97,15 +97,17 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
     $minutes = (int) ceil($remaining / 60);
     $start = $expires->modify('-' . $minutes . ' minutes')->setTimezone(new DateTimeZone('Asia/Jakarta'));
     $reference = self::reference($order, $key);
-    $channels = match ($method)
+    $channels = self::channelsForMethod($method);
+    $provider = $request['provider'] ?? null;
+    if ($provider !== null)
     {
-      'QRIS' => ['other_qris'],
-      'E_WALLET' => ['gopay', 'shopeepay', 'ovo', 'dana'],
-      'TRANSFER_BANK' => ['echannel'],
-      'VIRTUAL_ACCOUNT' => ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'cimb_va', 'danamon_va', 'bsi_va'],
-      'KARTU_KREDIT_DEBIT' => ['credit_card'],
-    };
-    $fingerprint = hash('sha256', json_encode([$order, $amount, $method, $request['expiresAt'], 'IDR'], JSON_THROW_ON_ERROR));
+      if (!in_array($provider, $channels, true))
+      {
+        throw new IntegrationFailure('INVALID_REQUEST', 'Payment channel is not valid for the selected method.');
+      }
+      $channels = [$provider];
+    }
+    $fingerprint = hash('sha256', json_encode([$order, $amount, $method, $request['expiresAt'], 'IDR', $provider], JSON_THROW_ON_ERROR));
     return $this->idempotent('payment', $key, $fingerprint, function () use ($reference, $amount, $channels, $start, $minutes, $order, $method, $request): array
     {
       $result = $this->request('POST', 'snap', '/snap/v1/transactions', [
@@ -128,6 +130,19 @@ final class VendorPaymentGatewayAdapter implements PaymentGatewayInterface
         'currency' => 'IDR', 'method' => $method, 'status' => 'MENUNGGU', 'expiresAt' => $request['expiresAt'],
         'paymentUrl' => $url, 'snapToken' => $token];
     });
+  }
+
+  public static function channelsForMethod(string $method): array
+  {
+    return match ($method)
+    {
+      'QRIS' => ['other_qris'],
+      'E_WALLET' => ['gopay', 'shopeepay', 'ovo', 'dana'],
+      'TRANSFER_BANK' => ['echannel'],
+      'VIRTUAL_ACCOUNT' => ['bca_va', 'bni_va', 'bri_va', 'permata_va', 'cimb_va', 'danamon_va', 'bsi_va'],
+      'KARTU_KREDIT_DEBIT' => ['credit_card'],
+      default => [],
+    };
   }
 
   public function clientKey(): ?string

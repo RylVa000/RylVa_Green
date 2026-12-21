@@ -39,8 +39,7 @@
 
   function canBuy(product)
   {
-    return product.available && product.availableStock > 0
-      && Number.isSafeInteger(product.price) && product.price >= 0;
+    return window.RylvaProductCard.canBuy(product);
   }
 
   function card(product)
@@ -238,9 +237,9 @@
     });
     try
     {
-      cart = await repository.add(product.productId);
+      cart = await repository.add(product.productId, product.variantId ?? null);
       updateCartCount();
-      showMessage(cart.storageWarning || `${product.name} ditambahkan ke keranjang contoh.`);
+      showMessage(cart.storageWarning || `${product.name} ditambahkan ke keranjang${repository.isLiveCatalog ? "." : " contoh."}`);
     }
     catch (error)
     {

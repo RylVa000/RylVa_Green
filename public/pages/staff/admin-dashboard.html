@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="../../assets/css/shared/admin-controls.css">
   <script src="../../assets/js/shared/admin-controls.js" defer></script>
   <script src="../../assets/js/staff/dashboard/staff-dashboard-session.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/staff/dashboard/dashboard-live.css">
+  <script src="../../assets/js/staff/dashboard/staff-dashboard-live.js" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     if (window.tailwind)
@@ -1002,6 +1004,10 @@
 
     function renderOrders()
     {
+      if (document.documentElement.dataset.backendEnabled === 'true')
+      {
+        return;
+      }
       const searchQuery = (searchInput.value || '').trim().toLocaleLowerCase('id-ID');
       
       const visibleOrders = orders.map(function (order, index)
@@ -1267,6 +1273,8 @@
     });
   </script>
   <script src="../../assets/js/shared/admin-audit-nav.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/shared/notification-popover.css">
+  <script src="../../assets/js/shared/notification-popover.js" defer></script>
   <script src="../../assets/js/shared/admin-settings-nav.js" defer></script>
 </body>
 </html>

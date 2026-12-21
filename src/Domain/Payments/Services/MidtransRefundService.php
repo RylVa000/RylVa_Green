@@ -5,9 +5,11 @@ namespace RylvaGreen\Domain\Payments\Services;
 
 use PDO;
 use RylvaGreen\Domain\Audit\Services\AuditLogService;
+use RylvaGreen\Domain\Notifications\NotificationEvents;
 use RylvaGreen\Domain\Settings\SystemParameterStore;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Infrastructure\Integration\IntegrationFailure;
+use RylvaGreen\Infrastructure\Database\TransactionManager;
 use RylvaGreen\Infrastructure\Payment\VendorPaymentGatewayAdapter;
 
 final class MidtransRefundService
@@ -17,7 +19,7 @@ final class MidtransRefundService
   }
 
   // Checkout and aftercare already hold the order row and the audit transaction.
-  public function queue(array $order, int $products, int $shipping, string $cause, ?int $maker): void
+  public function queue(array $order, int $products, int $shipping, string $cause, ?int $maker, ?int $complaintId = null): void
   {
     $id = (int) $order['id'];
     $total = $products + $shipping;
@@ -36,14 +38,15 @@ final class MidtransRefundService
     $this->write('INSERT INTO pengembalian_dana
       (nomor_referensi_refund, pesanan_id, percobaan_pembayaran_pesanan_id, sebab_refund, nominal_refund_produk_rupiah,
         nominal_refund_ongkir_rupiah, total_nominal_refund_rupiah, status_refund, jenis_persetujuan, diajukan_oleh_akun_id,
-        dasar_atau_alasan_keputusan, waktu_disetujui)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        dasar_atau_alasan_keputusan, waktu_disetujui, komplain_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
         'RF-' . $order['nomor_pesanan'] . '-' . bin2hex(random_bytes(4)), $id, $attempt['id'], $cause,
         $products, $shipping, $total, $automatic ? 'DISETUJUI' : 'DIAJUKAN',
         $automatic ? 'OTOMATIS_SISTEM' : 'MANUAL_MAKER_CHECKER', $maker,
         $automatic ? 'Refund sesuai ketentuan pembatalan pesanan.' : 'Refund menunggu pemeriksaan staf kedua.',
-        $automatic ? gmdate('Y-m-d H:i:s') : null,
+        $automatic ? gmdate('Y-m-d H:i:s') : null, $complaintId,
       ]);
+    (new NotificationEvents($this->connection))->refund((int) $this->connection->lastInsertId());
     if ($automatic)
     {
       $this->write("UPDATE pesanan SET status_pembayaran = 'REFUND_DIPROSES' WHERE id = ?", [$id]);
@@ -71,6 +74,7 @@ final class MidtransRefundService
     {
       $this->write("UPDATE pesanan SET status_pembayaran = 'REFUND_DIPROSES' WHERE id = ?", [$orderId]);
     }
+    (new NotificationEvents($this->connection))->refund((int) $refund['id']);
   }
 
   public function poll(?int $orderId = null, int $limit = 4): int
@@ -123,6 +127,7 @@ final class MidtransRefundService
             referensi_refund_gateway = COALESCE(referensi_refund_gateway, ?),
             waktu_percobaan_berikutnya = TIMESTAMPADD(MINUTE, 5, UTC_TIMESTAMP()) WHERE id = ?",
             [VendorPaymentGatewayAdapter::refundKey($refund['nomor_referensi_refund']), $refund['id']]);
+          (new NotificationEvents($connection))->refund((int) $refund['id']);
           continue;
         }
         $id = (int) $refund['pesanan_id'];
@@ -138,6 +143,7 @@ final class MidtransRefundService
         $this->write('UPDATE pesanan SET total_dana_dikembalikan_rupiah = ?, status_pembayaran = ?,
           versi_kunci_optimis = versi_kunci_optimis + 1 WHERE id = ?',
           [$total, $total === $paid ? 'DIKEMBALIKAN_PENUH' : 'DIKEMBALIKAN_SEBAGIAN', $id]);
+        (new NotificationEvents($connection))->refund((int) $refund['id']);
         $audit(['actorType' => 'GATEWAY_PEMBAYARAN', 'role' => 'GATEWAY', 'action' => 'ORDER_REFUND_CONFIRMED',
           'objectType' => 'pesanan', 'objectId' => (string) $id, 'after' => ['refundAmount' => $entry['amount']],
           'reason' => 'Nominal dan pengenal refund dikonfirmasi Midtrans.']);
@@ -186,10 +192,18 @@ final class MidtransRefundService
           $this->manual($id);
           return;
         }
-        $claimed = $this->write("UPDATE pengembalian_dana r JOIN pesanan o ON o.id = r.pesanan_id
-          SET r.status_refund = 'DIPROSES', r.jumlah_percobaan_eksekusi = r.jumlah_percobaan_eksekusi + 1
-          WHERE r.id = ? AND r.status_refund IN ('DISETUJUI', 'DIPROSES') AND r.masuk_antrean_manual = 0
-            AND r.referensi_refund_gateway IS NULL AND o.status_pembayaran <> 'SENGKETA'", [$id]);
+        $claimed = (new TransactionManager($this->connection))->run(function () use ($id): int
+        {
+          $changed = $this->write("UPDATE pengembalian_dana r JOIN pesanan o ON o.id = r.pesanan_id
+            SET r.status_refund = 'DIPROSES', r.jumlah_percobaan_eksekusi = r.jumlah_percobaan_eksekusi + 1
+            WHERE r.id = ? AND r.status_refund IN ('DISETUJUI', 'DIPROSES') AND r.masuk_antrean_manual = 0
+              AND r.referensi_refund_gateway IS NULL AND o.status_pembayaran <> 'SENGKETA'", [$id]);
+          if ($changed === 1)
+          {
+            (new NotificationEvents($this->connection))->refund($id);
+          }
+          return $changed;
+        });
         if ($claimed !== 1)
         {
           return;
@@ -224,8 +238,15 @@ final class MidtransRefundService
 
   private function manual(int $id): void
   {
-    $this->write("UPDATE pengembalian_dana SET masuk_antrean_manual = 1, status_refund = 'GAGAL',
-      waktu_percobaan_berikutnya = NULL WHERE id = ? AND status_refund IN ('DISETUJUI', 'DIPROSES')", [$id]);
+    (new TransactionManager($this->connection))->run(function () use ($id): void
+    {
+      $changed = $this->write("UPDATE pengembalian_dana SET masuk_antrean_manual = 1, status_refund = 'GAGAL',
+        waktu_percobaan_berikutnya = NULL WHERE id = ? AND status_refund IN ('DISETUJUI', 'DIPROSES')", [$id]);
+      if ($changed === 1)
+      {
+        (new NotificationEvents($this->connection))->refund($id);
+      }
+    });
   }
 
   private function rows(string $sql, array $values): array

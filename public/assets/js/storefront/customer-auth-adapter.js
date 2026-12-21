@@ -65,7 +65,11 @@ window.RylvaCustomerAuthAdapter = (() =>
   {
     if (action === "google")
     {
-      return client.request("/auth/google/start", { returnTo: new URLSearchParams(location.search).get("returnTo") || "" });
+      return client.request("/auth/google/start",
+      {
+        returnTo: new URLSearchParams(location.search).get("returnTo") || "",
+        remember: values.remember === true
+      });
     }
     if (!Object.hasOwn(routes, action))
     {

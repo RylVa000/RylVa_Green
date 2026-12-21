@@ -144,7 +144,7 @@ async function verify()
       "A new product may leave the existing SKU field empty");
     await page.$eval("#product-category-" + seed.input.primaryCategory, (control) => control.click());
     await fill({ name: "Produk Admin ke Publik", description: "Produk disimpan melalui formulir PHP lokal.", status: "active",
-      skuName: "Produk Admin", skuSuffix: "RG",
+      skuName: "Produk Admin", skuSuffix: "RG", shippingNote: "Dikemas dengan bubble wrap tebal.",
       [variant + "-name"]: "50ml",
       [variant + "-price"]: 10000, [variant + "-salePrice"]: 8000,
       [variant + "-saleStart"]: wibDate(Date.now() - 86400000), [variant + "-saleEnd"]: wibDate(Date.now() + 86400000),
@@ -194,6 +194,9 @@ async function verify()
       && await checkPreview(preview)
       && await preview.$eval("#product-main-image", (element) => element.decode().then(() => element.naturalWidth > 0)),
       "The staff draft keeps shipping and purchase controls visible and read-only");
+    check(await preview.$eval(".product-labels", (element) => !element.textContent.includes("Pot nursery"))
+      && await preview.$eval(".product-packaging", (element) => element.textContent.includes("bubble wrap tebal")),
+      "The staff draft preserves packaging notes without adding an unrelated nursery pot badge");
     const draftUrl = preview.url();
     await preview.reload({ waitUntil: "domcontentloaded" });
     await preview.waitForSelector("#product-title");
@@ -846,7 +849,8 @@ async function verify()
     {
       image.loading = "eager";
       await image.decode();
-      return image.naturalWidth > 0 && image.parentElement.target === "_blank";
+      return image.naturalWidth > 0 && image.parentElement.target === "_blank"
+        && image.closest(".tracking-info-block").textContent.includes("Foto diunggah oleh toko saat paket diserahkan ke kurir");
     }), "The handoff upload appears in the customer tracking panel with a full-size photo link");
     const evidenceUrl = "/api/orders/handoff-photo?orderId=" + encodeURIComponent(replayedOrder.orderId);
     check((await fetch(origin + evidenceUrl)).status === 401
@@ -901,36 +905,42 @@ async function verify()
       await shopper.reload({ waitUntil: "domcontentloaded" });
       await shopper.waitForSelector('[data-order-action="track"]');
       await shopper.click('[data-order-action="track"]');
-      await shopper.waitForSelector("#tracker-provider-status:not([hidden]) .badge-positive");
+      await shopper.waitForSelector('#tracker-provider-status:not([hidden]) [data-tone="green"]');
       check(await shopper.$eval(".tracking-activity", (panel) =>
       {
         const carrier = panel.querySelector(".tracking-carrier");
-        const shop = panel.querySelector('section[aria-labelledby="tracking-history-heading"]');
-        return carrier.querySelector('[data-order-action="track-live"]').textContent.trim() === "Periksa Status Kurir"
-          && carrier.querySelector("#tracker-provider-status").textContent.includes("Terkirim / Delivered")
+        const shop = panel.querySelector("#tracking-order-panel");
+        return !carrier.hidden && shop.hidden
+          && !carrier.querySelector('[data-order-action="track-live"]')
+          && carrier.querySelector("#tracker-provider-status").textContent.includes("Paket Telah Diterima")
           && carrier.querySelector("#tracker-provider-history").textContent.includes("Paket diantar")
           && !shop.textContent.includes("Paket diantar") && carrier.nextElementSibling === shop;
       }), "BinderByte delivery badge and history stay separate from the internal order timeline");
+      await shopper.click("#tracking-order-tab");
+      check(await shopper.$eval("#tracking-order-panel", (shop) =>
+        !shop.hidden && document.getElementById("tracking-carrier-panel").hidden),
+      "Order history opens directly from the tracking tabs");
+      await shopper.click("#tracking-carrier-tab");
+      await shopper.keyboard.press("Escape");
+      await shopper.reload({ waitUntil: "domcontentloaded" });
+      await shopper.waitForSelector('[data-order-action="track"]');
       holdCarrierRequest = true;
       const trackingRequest = shopper.waitForRequest(isTrack);
-      await shopper.click('[data-order-action="track-live"]');
+      await shopper.click('[data-order-action="track"]');
       const trackingRetry = await trackingRequest;
       check(new URL(trackingRetry.url()).searchParams.get("courier") === "jnt",
-        "The refresh button sends the canonical J&T code to the tracking endpoint");
-      check(await shopper.$eval('[data-order-action="track-live"]', (control) =>
-        control.disabled && control.textContent === "Memeriksa…" && control.getAttribute("aria-busy") === "true"),
+        "Opening the dialog sends the canonical J&T code to the tracking endpoint");
+      check(await shopper.$eval("#tracker-provider-loading", (skeleton) =>
+        !skeleton.hidden && document.getElementById("tracker-provider-history").getAttribute("aria-busy") === "true"),
       "An in-progress tracking check displays a loading state");
       await trackingRetry.respond({ status: 503, contentType: "application/json", body: JSON.stringify({
         status: false, error: { code: "TRACKING_NOT_READY", message: "Resi belum terbaca di sistem kurir." },
       }) });
       holdCarrierRequest = false;
       await shopper.waitForFunction(() => document.getElementById("tracker-provider-note").textContent.includes("Resi belum terbaca"));
-      check(await shopper.$eval(".tracking-carrier", (carrier) =>
-      {
-        const control = carrier.querySelector('[data-order-action="track-live"]');
-        return !control.disabled && control.nextElementSibling.id === "tracker-provider-note"
-          && carrier.querySelector("#tracker-provider-history").textContent.includes("Paket diantar");
-      }), "A failed refresh explains the problem below the button and preserves the displayed history");
+      check(await shopper.$eval("#tracker-provider-loading", (skeleton) =>
+        skeleton.hidden && document.getElementById("tracker-provider-history").hidden),
+      "An automatic failed lookup explains the problem and hides the loading state");
       await shopper.keyboard.press("Escape");
     }
     const afterOrder = await fetch(origin + "/api/catalog/product?slug=produk-uji-keranjang").then((response) => response.json());
