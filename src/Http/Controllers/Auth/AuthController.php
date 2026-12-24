@@ -112,6 +112,10 @@ final class AuthController
       {
         return $this->recoverSuperAdmin($input, $session, $action);
       }
+      if ($channel === 'STAF' && in_array($action, ['lost-access-code', 'lost-access-request'], true))
+      {
+        return $this->recoverSuperAdminLostAccess($input, $session, $action);
+      }
       if ($action === 'mfa')
       {
         return $this->mfa($request, $input, $session);
@@ -304,6 +308,53 @@ final class AuthController
       AuthInput::text($input, 'code', 6, false), AuthInput::text($input, 'reason', 500));
     unset($_SESSION['staffRecoveryProof'], $_SESSION['pendingAccountId'], $_SESSION['pendingRole'],
       $_SESSION['pendingEmail'], $_SESSION['pendingExpiresAt']);
+    return Response::json(['outcome' => 'mfaRecoveryRequested', 'requestId' => $requestId, 'isPreview' => false]);
+  }
+
+  private function recoverSuperAdminLostAccess(array $input, SessionService $session, string $action): Response
+  {
+    $enrollment = new StaffEnrollmentService($this->connection, $this->crypto, $this->passwordPolicy,
+      $this->outbox, $this->settings['sessionSecret'], $this->settings['baseUrl']);
+    $service = new SuperAdminRecoveryService($this->connection, $enrollment, $this->outbox,
+      $this->settings['sessionSecret'], $this->settings['baseUrl']);
+    if ($action === 'lost-access-code')
+    {
+      $this->requireEmail();
+      $email = AuthInput::email($input);
+      $ip = ClientIpResolver::resolve();
+      $this->rate('RL-03', 'superadmin-lost-ip:' . $ip, 10, 3600);
+      $this->rate('RL-03', 'superadmin-lost-minute:' . $email, 1, 60);
+      $this->rate('RL-03', 'superadmin-lost-hour:' . $email, 3, 3600);
+      ($this->captcha)(AuthInput::text($input, 'captchaToken', 2048, false), 'staff-recovery');
+      $issued = $service->issueLostCredentials($email);
+      if ($issued !== null)
+      {
+        $_SESSION['staffLostAccessProof'] = $issued['proof'];
+        $this->dispatchMail($session, $issued['messageId']);
+      }
+      else
+      {
+        $_SESSION['staffLostAccessProof'] = [
+          'accountId' => 0,
+          'digest' => '',
+          'expiresAt' => time() + 300,
+          'attempts' => 0,
+          'identityProof' => 'NONE',
+        ];
+      }
+      return Response::json(['outcome' => 'lostAccessCodeSent', 'isPreview' => false]);
+    }
+    $this->rate('RL-03', 'superadmin-lost-submit:' . ClientIpResolver::resolve(), 15, 3600);
+    $proof = $_SESSION['staffLostAccessProof'] ?? [];
+    if (!is_array($proof) || (int) ($proof['expiresAt'] ?? 0) <= time() || (int) ($proof['attempts'] ?? 5) >= 5)
+    {
+      throw new HttpException(422, 'RECOVERY_PROOF_INVALID', 'Kode tidak sesuai atau kedaluwarsa. Minta kode verifikasi baru.');
+    }
+    $_SESSION['staffLostAccessProof']['attempts']++;
+    $code = AuthInput::text($input, 'code', 6, false);
+    $reason = AuthInput::text($input, 'reason', 500);
+    $requestId = $service->requestLostCredentials($proof, $code, $reason);
+    unset($_SESSION['staffLostAccessProof']);
     return Response::json(['outcome' => 'mfaRecoveryRequested', 'requestId' => $requestId, 'isPreview' => false]);
   }
 

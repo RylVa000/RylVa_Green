@@ -2,6 +2,10 @@
 
 (() =>
 {
+  if (document.documentElement.dataset.backendEnabled === "true" || !window.staffHub)
+  {
+    return;
+  }
   const hub = window.staffHub;
   const { node, link, banner } = hub;
   const destinations =

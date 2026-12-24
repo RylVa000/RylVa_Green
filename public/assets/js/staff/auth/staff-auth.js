@@ -34,7 +34,7 @@
     "activation-mfa", "activation-done", "expired", "unavailable", "demo-done",
     "reset-password", "reset-done", "backup-code", "blocked", "session-expired", "network-error",
     "credentials-error", "mfa-error", "activation-backup", "backup-used", "mfa-reset-pending", "authenticated",
-    "recovery-code", "recovery-request", "recovery-requested"
+    "recovery-code", "recovery-request", "recovery-requested", "lost-access-request"
   ];
   const state =
   {
@@ -288,9 +288,57 @@
 
   function renderRecovery()
   {
+    if (backend)
+    {
+      heading(
+        "Banding pemulihan akses SuperAdmin",
+        "Untuk SuperAdmin yang lupa kata sandi atau kehilangan kata sandi sekaligus autentikator. Pengajuan memerlukan kode email dan persetujuan SuperAdmin kedua.",
+        "login"
+      );
+      const recovery = form("lost-access-code", "Kirim kode verifikasi email");
+      recovery.element.append(
+        field("email", "Email SuperAdmin", "email", "Masukkan email akun SuperAdmin yang kehilangan akses.", "username"),
+        recovery.submit
+      );
+      const info = node("div", "auth-help-content");
+      info.append(
+        node("h2", "", "Untuk akun Admin"),
+        node("p", "", "Akun Admin tidak menggunakan formulir ini. Hubungi SuperAdmin melalui kanal internal untuk reset kata sandi & MFA di menu Akun Staf."),
+        node("h2", "", "Jika kedua SuperAdmin kehilangan akses"),
+        node("p", "", "Pemilik dapat menjalankan pemulihan darurat melalui CLI server privat (bin/staff-recovery.php) agar tautan aktivasi 24 jam dikirim ke email terdaftar.")
+      );
+      root.append(recovery.element, info);
+      return;
+    }
     heading("Lupa kata sandi?", "Masukkan email staf untuk melihat alur permintaan pemulihan.", "login");
     const recovery = form("recovery", "Lanjutkan");
     recovery.element.append(field("email", "Email staf", "email", "Gunakan email contoh.", "off"), recovery.submit);
+    root.append(recovery.element);
+  }
+
+  function renderLostAccessRequest()
+  {
+    heading(
+      "Ajukan banding ke SuperAdmin lain",
+      "Jika email terdaftar sebagai SuperAdmin aktif dan tersedia SuperAdmin cadangan, kode 6 digit (berlaku 5 menit) telah dikirim ke email Anda.",
+      "recovery"
+    );
+    const recovery = form("lost-access-request", "Ajukan banding ke SuperAdmin lain");
+    const reason = field(
+      "recovery-reason",
+      "Alasan pemulihan",
+      "text",
+      "Jelaskan kendala akses Anda (10–500 karakter). Jangan tuliskan kata sandi atau kunci autentikator.",
+      "off"
+    );
+    reason.querySelector("input").maxLength = 500;
+    reason.querySelector("input").placeholder = "Contoh: Lupa kata sandi dan perangkat autentikator hilang";
+    recovery.element.append(
+      field("code", "Kode konfirmasi email", "text", "Masukkan 6 digit kode dari email (berlaku 5 menit).", "one-time-code"),
+      reason,
+      recovery.submit,
+      button("Kirim ulang kode verifikasi", "recovery")
+    );
     root.append(recovery.element);
   }
 
@@ -321,10 +369,22 @@
       node("h2", "", "Belum menerima undangan"),
       node("p", "", "Hubungi SuperAdmin untuk memeriksa atau mengirim ulang undangan."),
       node("h2", "", "Tidak dapat menggunakan autentikator"),
-      node("p", "", "Admin dapat meminta bantuan SuperAdmin untuk verifikasi identitas dan reset MFA."),
+      node("p", "", "Admin dapat meminta bantuan SuperAdmin untuk verifikasi identitas dan reset MFA melalui menu Akun Staf."),
       node("h2", "", "Pemulihan SuperAdmin"),
-      node("p", "", "Gunakan kode cadangan. Jika tidak tersedia, hubungi SuperAdmin lain untuk prosedur pemulihan.")
+      node("p", "", backend
+        ? "Jika masih ingat kata sandi, gunakan kode cadangan 20 karakter atau ajukan pemulihan ke SuperAdmin kedua pada tahap MFA. Jika lupa kata sandi atau kehilangan kata sandi sekaligus autentikator, ajukan banding lewat menu Lupa kata sandi (verifikasi email + persetujuan SuperAdmin kedua), atau gunakan CLI server privat (bin/staff-recovery.php) jika kedua SuperAdmin terkunci."
+        : "Gunakan kode cadangan. Jika tidak tersedia, hubungi SuperAdmin lain untuk prosedur pemulihan.")
     );
+    if (backend)
+    {
+      const actions = node("div", "auth-form");
+      actions.append(
+        button("Ajukan banding hilang sandi / MFA SuperAdmin", "recovery"),
+        button("Kembali ke masuk", "login", "queue-button queue-button--primary")
+      );
+      root.append(section, actions);
+      return;
+    }
     root.append(section, button("Lupa kata sandi", "recovery"), button("Lihat proses pemulihan MFA", "mfa-reset-pending"));
   }
 
@@ -474,8 +534,9 @@
       recovery: renderRecovery,
       "recovery-code": renderSuperAdminRecovery,
       "recovery-request": renderSuperAdminRecoveryRequest,
+      "lost-access-request": renderLostAccessRequest,
       "recovery-requested": () => renderMessage("Permintaan pemulihan tercatat", "Persetujuan SuperAdmin lain diperlukan.",
-        "Hubungi pemegang akun SuperAdmin cadangan untuk memeriksa permintaan pada Manajemen Akun Staf. Akses operasional tetap memerlukan MFA; setelah disetujui, Anda menerima tautan aktivasi ulang.", "Kembali ke masuk", "login"),
+        "Hubungi pemegang akun SuperAdmin cadangan secara langsung untuk memverifikasi identitas Anda dan menyetujui permintaan pada menu Akun Staf atau Persetujuan Sensitif. Setelah disetujui, tautan aktivasi ulang 24 jam dikirim ke email terdaftar Anda.", "Kembali ke masuk", "login"),
       help: renderHelp,
       activation: renderActivation,
       "activation-mfa": renderActivationMfa,
@@ -811,7 +872,7 @@
     {
       return;
     }
-    const form = root.querySelector('[data-form="login"], [data-form="mfa"], [data-form="backup-code"]');
+    const form = root.querySelector('[data-form="login"], [data-form="mfa"], [data-form="backup-code"], [data-form="lost-access-code"]');
     if (!form)
     {
       return;
@@ -824,7 +885,12 @@
     }
     if (liveSettings)
     {
-      mountLiveCaptcha(form, form.dataset.form === "login" ? "staff-login" : "staff-mfa");
+      const captchaAction = form.dataset.form === "login"
+        ? "staff-login"
+        : form.dataset.form === "lost-access-code"
+          ? "staff-recovery"
+          : "staff-mfa";
+      mountLiveCaptcha(form, captchaAction);
     }
   }
 
@@ -883,12 +949,12 @@
       navigate("activation-done");
       return;
     }
-    if (!["login", "mfa", "backup-code", "activation", "activation-mfa", "recovery-code", "recovery-request"].includes(action))
+    if (!["login", "mfa", "backup-code", "activation", "activation-mfa", "recovery-code", "recovery-request", "lost-access-code", "lost-access-request"].includes(action))
     {
       liveFeedback("Alur ini belum tersedia. Hubungi SuperAdmin untuk bantuan akses.");
       return;
     }
-    const requiresCaptcha = ["login", "mfa", "backup-code"].includes(action);
+    const requiresCaptcha = ["login", "mfa", "backup-code", "lost-access-code"].includes(action);
     if (requiresCaptcha && !captchaWidget?.getToken())
     {
       liveFeedback("Selesaikan pemeriksaan keamanan terlebih dahulu, lalu masukkan kode terbaru bila diminta.");
@@ -912,7 +978,8 @@
     {
       liveSettings = await backend.loadConfiguration({ force: true });
       const values = action === "recovery-code" ? {}
-        : action === "recovery-request" ? { code: document.getElementById("code").value,
+        : action === "lost-access-code" ? { email: document.getElementById("email").value }
+        : (action === "recovery-request" || action === "lost-access-request") ? { code: document.getElementById("code").value,
           reason: document.getElementById("recovery-reason").value }
         : action === "activation"
         ? { token: activationToken, password: document.getElementById("new-password").value,
@@ -923,7 +990,7 @@
           method: action === "backup-code" ? "backup" : "totp" };
       values.captchaToken = captchaWidget?.getToken() || "";
       const endpoint = action === "activation" ? "enrollment-begin" : action === "activation-mfa"
-        ? "enrollment-complete" : ["login", "recovery-code", "recovery-request"].includes(action) ? action : "mfa";
+        ? "enrollment-complete" : ["login", "recovery-code", "recovery-request", "lost-access-code", "lost-access-request"].includes(action) ? action : "mfa";
       const result = await backend.request("/staff/auth/" + endpoint, values);
       if (version !== submissionVersion)
       {
@@ -939,6 +1006,10 @@
       if (result.outcome === "recoveryCodeQueued")
       {
         navigate("recovery-request");
+      }
+      else if (result.outcome === "lostAccessCodeSent")
+      {
+        navigate("lost-access-request");
       }
       else if (result.outcome === "mfaRecoveryRequested")
       {
@@ -974,11 +1045,16 @@
         return;
       }
       liveFeedback(error.message);
-      if (["login", "mfa", "backup-code"].includes(action)
+      if (["login", "mfa", "backup-code", "lost-access-code"].includes(action)
         && !captchaWidget
         && ["INVALID_CREDENTIALS", "MFA_INVALID", "CAPTCHA_REQUIRED"].includes(error.code))
       {
-        mountLiveCaptcha(form, action === "login" ? "staff-login" : "staff-mfa");
+        const retryAction = action === "login"
+          ? "staff-login"
+          : action === "lost-access-code"
+            ? "staff-recovery"
+            : "staff-mfa";
+        mountLiveCaptcha(form, retryAction);
       }
       captchaWidget?.reset();
       const code = form.querySelector("#code, #backup-code");

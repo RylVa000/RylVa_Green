@@ -17,6 +17,9 @@ use RylvaGreen\Infrastructure\Security\PasswordHasher;
  */
 final class SuperAdminRecoveryService
 {
+  public const PROOF_PASSWORD_AND_EMAIL = 'PASSWORD_AND_EMAIL';
+  public const PROOF_EMAIL_LOST_CREDENTIALS = 'EMAIL_ONLY_LOST_CREDENTIALS';
+
   private readonly AuditLogService $audit;
 
   public function __construct(
@@ -53,7 +56,135 @@ final class SuperAdminRecoveryService
       return ['messageId' => $messageId, 'proof' => [
         'accountId' => $accountId, 'digest' => $this->digest($accountId . ':' . $code),
         'expiresAt' => $expiresAt, 'attempts' => 0, 'revision' => $this->revision($account),
+        'identityProof' => self::PROOF_PASSWORD_AND_EMAIL,
       ]];
+    });
+  }
+
+  /**
+   * Menerbitkan kode konfirmasi 6 digit untuk SuperAdmin yang lupa kata sandi
+   * atau kehilangan kata sandi sekaligus autentikator, agar dapat mengajukan banding
+   * ke SuperAdmin kedua. Mengembalikan null bila akun tidak memenuhi syarat
+   * (anti-enumerasi email).
+   */
+  public function issueLostCredentials(string $email): ?array
+  {
+    $normalized = AuthInput::email(['email' => $email]);
+    return $this->audit->run(function (PDO $connection, callable $record) use ($normalized): ?array
+    {
+      $read = $connection->prepare("SELECT * FROM akun_pengguna
+        WHERE email = ? AND peran = 'SUPERADMIN' AND status_akun = 'AKTIF'
+          AND status_mfa_aktif = 1 LIMIT 1 FOR UPDATE");
+      $read->execute([$normalized]);
+      $account = $read->fetch(PDO::FETCH_ASSOC);
+      if (!$account || !$account['hash_kata_sandi'] || !$account['rahasia_mfa_terenkripsi'])
+      {
+        return null;
+      }
+      $accountId = (int) $account['id'];
+      $backupCheck = $connection->prepare("SELECT COUNT(*) FROM akun_pengguna WHERE id <> ?
+        AND peran = 'SUPERADMIN' AND status_akun = 'AKTIF' AND status_mfa_aktif = 1
+        AND hash_kata_sandi IS NOT NULL AND rahasia_mfa_terenkripsi IS NOT NULL");
+      $backupCheck->execute([$accountId]);
+      if ((int) $backupCheck->fetchColumn() < 1)
+      {
+        return null;
+      }
+      $code = (string) random_int(100000, 999999);
+      $expiresAt = time() + 300;
+      $subject = 'Konfirmasi banding pemulihan akses SuperAdmin';
+      $text = 'Kode konfirmasi Anda: ' . $code . '. Berlaku 5 menit. '
+        . 'Kode ini digunakan untuk mengajukan banding pemulihan akses (hilang kata sandi atau autentikator) '
+        . 'ke SuperAdmin lain. Kode ini belum mereset akun sampai SuperAdmin kedua memverifikasi identitas Anda dan menyetujuinya.';
+      $html = AccountEmailLayout::render(
+        'Banding pemulihan akses SuperAdmin',
+        $subject,
+        '<p>' . AccountEmailLayout::greeting($account['nama_lengkap']) . '</p><p>'
+          . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</p>',
+        'Jika Anda tidak mengajukan pemulihan akses, abaikan email ini, jangan bagikan kode, dan segera hubungi SuperAdmin lain.',
+        $this->baseUrl
+      );
+      $messageId = $this->outbox->enqueue(
+        $account,
+        'N_17',
+        $subject,
+        $text,
+        'superadmin-lost-access-' . bin2hex(random_bytes(16)),
+        expiresAt: $expiresAt,
+        htmlBody: $html
+      );
+      $record($this->entry($accountId, 'SUPERADMIN_RECOVERY_PROOF_QUEUED', [
+        'proof' => self::PROOF_EMAIL_LOST_CREDENTIALS,
+      ]));
+      return [
+        'messageId' => $messageId,
+        'proof' => [
+          'accountId' => $accountId,
+          'digest' => $this->digest('lost:' . $accountId . ':' . $code),
+          'expiresAt' => $expiresAt,
+          'attempts' => 0,
+          'revision' => $this->revision($account),
+          'identityProof' => self::PROOF_EMAIL_LOST_CREDENTIALS,
+        ],
+      ];
+    });
+  }
+
+  public function requestLostCredentials(array $proof, string $code, string $reason): int
+  {
+    $accountId = (int) ($proof['accountId'] ?? 0);
+    if (($proof['identityProof'] ?? '') !== self::PROOF_EMAIL_LOST_CREDENTIALS
+      || $accountId < 1
+      || ($proof['expiresAt'] ?? 0) <= time()
+      || ($proof['attempts'] ?? 5) > 5
+      || !preg_match('/^[0-9]{6}$/D', $code)
+      || !hash_equals((string) ($proof['digest'] ?? ''), $this->digest('lost:' . $accountId . ':' . $code)))
+    {
+      throw new HttpException(
+        422,
+        'RECOVERY_PROOF_INVALID',
+        'Kode tidak sesuai atau kedaluwarsa. Periksa kode dari email; setelah lima kesalahan, minta kode baru.'
+      );
+    }
+    $cleanReason = self::reason($reason);
+    return $this->audit->run(function (PDO $connection, callable $record) use ($accountId, $proof, $cleanReason): int
+    {
+      $account = $this->target($accountId);
+      $this->requireBackupOwner($accountId);
+      if (!hash_equals((string) ($proof['revision'] ?? ''), $this->revision($account)))
+      {
+        throw new HttpException(409, 'RECOVERY_STALE', 'Keamanan akun telah berubah. Minta kode baru untuk mengajukan banding.');
+      }
+      $expire = $connection->prepare("UPDATE persetujuan_operasi_sensitif SET status_persetujuan = 'KEDALUWARSA'
+        WHERE jenis_operasi = 'RESET_MFA_SUPERADMIN' AND id_objek_target = ?
+          AND status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA'
+          AND (dibuat_pada <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)
+            OR JSON_UNQUOTE(JSON_EXTRACT(usulan_perubahan_json, '$.revision')) <> ?)");
+      $expire->execute([$accountId, $this->revision($account)]);
+      $existing = $connection->prepare("SELECT id FROM persetujuan_operasi_sensitif
+        WHERE jenis_operasi = 'RESET_MFA_SUPERADMIN' AND id_objek_target = ?
+          AND status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA'
+          AND dibuat_pada > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) LIMIT 1 FOR UPDATE");
+      $existing->execute([$accountId]);
+      $id = $existing->fetchColumn();
+      if ($id !== false)
+      {
+        return (int) $id;
+      }
+      $insert = $connection->prepare("INSERT INTO persetujuan_operasi_sensitif
+        (jenis_operasi, jenis_objek_target, id_objek_target, pengaju_akun_id,
+         alasan_tertulis_pengajuan, usulan_perubahan_json)
+        VALUES ('RESET_MFA_SUPERADMIN', 'akun_pengguna', ?, ?, ?, ?)");
+      $insert->execute([$accountId, $accountId, $cleanReason, json_encode([
+        'identityProof' => self::PROOF_EMAIL_LOST_CREDENTIALS,
+        'revision' => $this->revision($account),
+      ], JSON_THROW_ON_ERROR)]);
+      $requestId = (int) $connection->lastInsertId();
+      $record($this->entry($accountId, 'SUPERADMIN_RECOVERY_REQUESTED', [
+        'requestId' => $requestId,
+        'identityProof' => self::PROOF_EMAIL_LOST_CREDENTIALS,
+      ]));
+      return $requestId;
     });
   }
 
@@ -107,7 +238,8 @@ final class SuperAdminRecoveryService
   public function pending(): array
   {
     $rows = $this->connection->query("SELECT p.id, p.id_objek_target AS accountId,
-        p.alasan_tertulis_pengajuan AS reason, p.dibuat_pada AS createdAt, a.nama_lengkap AS name
+        p.alasan_tertulis_pengajuan AS reason, p.dibuat_pada AS createdAt, a.nama_lengkap AS name,
+        JSON_UNQUOTE(JSON_EXTRACT(p.usulan_perubahan_json, '$.identityProof')) AS identityProof
       FROM persetujuan_operasi_sensitif p JOIN akun_pengguna a ON a.id = p.id_objek_target
       WHERE p.jenis_operasi = 'RESET_MFA_SUPERADMIN' AND p.jenis_objek_target = 'akun_pengguna'
         AND p.status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA'
@@ -115,6 +247,7 @@ final class SuperAdminRecoveryService
       ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
     return array_map(static fn (array $row): array => [
       ...$row, 'id' => (int) $row['id'], 'accountId' => (int) $row['accountId'],
+      'identityProof' => (string) ($row['identityProof'] ?? self::PROOF_PASSWORD_AND_EMAIL),
       'createdAt' => str_replace(' ', 'T', $row['createdAt']) . 'Z',
     ], $rows);
   }
@@ -178,7 +311,9 @@ final class SuperAdminRecoveryService
       }
       $account = $this->target($accountId);
       $proposal = json_decode($request['usulan_perubahan_json'], true, 16, JSON_THROW_ON_ERROR);
-      if ((int) $request['pengaju_akun_id'] !== $accountId || ($proposal['identityProof'] ?? '') !== 'PASSWORD_AND_EMAIL'
+      $proofMode = (string) ($proposal['identityProof'] ?? '');
+      if ((int) $request['pengaju_akun_id'] !== $accountId
+        || !in_array($proofMode, [self::PROOF_PASSWORD_AND_EMAIL, self::PROOF_EMAIL_LOST_CREDENTIALS], true)
         || !hash_equals($this->revision($account), (string) ($proposal['revision'] ?? '')))
       {
         throw new HttpException(409, 'RECOVERY_STALE', 'Keamanan akun telah berubah. Pemilik perlu mengajukan permintaan baru.');
@@ -205,7 +340,7 @@ final class SuperAdminRecoveryService
       $update->execute([$approve ? 'DISETUJUI_DAN_DIEKSEKUSI' : 'DITOLAK', $actor['id'], $reason,
         $approve ? gmdate('Y-m-d H:i:s') : null, $requestId]);
       $record($this->entry((int) $actor['id'], $approve ? 'SUPERADMIN_RECOVERY_APPROVED' : 'SUPERADMIN_RECOVERY_REJECTED',
-        ['requestId' => $requestId, 'accountId' => $accountId]));
+        ['requestId' => $requestId, 'accountId' => $accountId, 'identityProof' => $proofMode]));
       return ['requestId' => $requestId, 'messageId' => $messageId];
     });
   }

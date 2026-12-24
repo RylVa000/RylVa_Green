@@ -86,6 +86,9 @@ $routes = [];
 $routes[] = ['method' => 'GET', 'path' => '/api/staff/dashboard',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\Staff\AdminDashboardController($connection))->handle($request)];
+$routes[] = ['method' => 'GET', 'path' => '/api/staff/system-status',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\Staff\StaffSystemStatusController($connection))->handle($request)];
   $routes[] = ['method' => 'GET', 'path' => '/api/staff/operational-report',
     'handler' => static fn (Request $request): Response =>
       (new \RylvaGreen\Http\Controllers\Staff\OperationalReportController($connection))->handle($request)];
@@ -344,7 +347,7 @@ foreach ([['GET', '/api/staff/accounts', 'list'],
 }
 foreach (['PELANGGAN' => '/auth/', 'STAF' => '/staff/auth/'] as $channel => $prefix)
 {
-  $actions = $channel === 'STAF' ? ['login', 'mfa', 'logout', 'invite', 'enrollment-begin', 'enrollment-complete', 'recovery-code', 'recovery-request']
+  $actions = $channel === 'STAF' ? ['login', 'mfa', 'logout', 'invite', 'enrollment-begin', 'enrollment-complete', 'recovery-code', 'recovery-request', 'lost-access-code', 'lost-access-request']
     : ['login', 'register', 'logout', 'verify-email', 'resend-code', 'request-verification', 'forgot-password', 'reset-context', 'reset-password'];
   $names = ['verify-email' => 'verify', 'resend-code' => 'resend', 'forgot-password' => 'forgot', 'reset-password' => 'reset'];
   foreach (['config', 'session', ...$actions] as $name)

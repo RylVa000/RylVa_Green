@@ -1129,16 +1129,24 @@ final class SensitiveApprovalService
       $targetAccount = $this->row('SELECT id, nama_lengkap, email, status_akun, status_mfa_aktif FROM akun_pengguna WHERE id = ?', [$targetAccountId]);
       $targetName = $targetAccount ? $targetAccount['nama_lengkap'] : 'SuperAdmin #' . $targetAccountId;
       $maskedEmail = $targetAccount ? self::maskEmail($targetAccount['email']) : '-';
+      $proofMode = (string) ($payload['identityProof'] ?? '');
+      $isLostCredentials = $proofMode === 'EMAIL_ONLY_LOST_CREDENTIALS';
       $base['priority'] = 'urgent';
-      $base['title'] = 'Pemulihan MFA ' . $targetName;
+      $base['title'] = ($isLostCredentials ? 'Banding hilang sandi/MFA ' : 'Pemulihan MFA ') . $targetName;
       $base['sourceLabel'] = $maskedEmail;
-      $base['impactHeadline'] = 'Reset MFA';
-      $base['impactCaption'] = 'Pemulihan akun SuperAdmin';
-      $base['approveEffect'] = 'MFA dan kata sandi akun target direset, seluruh sesi dicabut, dan tautan pendaftaran ulang dikirim ke email pemilik akun.';
+      $base['impactHeadline'] = $isLostCredentials ? 'Reset sandi & MFA' : 'Reset MFA';
+      $base['impactCaption'] = $isLostCredentials ? 'Banding hilang sandi / MFA SuperAdmin' : 'Pemulihan akun SuperAdmin';
+      $base['approveEffect'] = 'MFA dan kata sandi akun target direset, seluruh sesi dicabut, dan tautan pendaftaran ulang 24 jam dikirim hanya ke email pemilik akun.';
+      $proofLabel = match ($proofMode)
+      {
+        'PASSWORD_AND_EMAIL' => 'Kata sandi & kode verifikasi email terverifikasi',
+        'EMAIL_ONLY_LOST_CREDENTIALS' => 'Kode verifikasi email 6 digit (pemohon lupa sandi / kehilangan MFA)',
+        default => 'Tidak tersedia',
+      };
       $base['summaryRows'] = [
         ['Jenis', $base['typeLabel']],
         ['Akun SuperAdmin target', $targetName . ' (' . $maskedEmail . ')'],
-        ['Bukti identitas awal', ($payload['identityProof'] ?? '') === 'PASSWORD_AND_EMAIL' ? 'Kata sandi & kode verifikasi email terverifikasi' : 'Tidak tersedia'],
+        ['Bukti identitas awal', $proofLabel],
         ['Pengaju', $base['makerName']],
         ['Alasan pengajuan', $base['reason']],
         ['Dibuat', $base['createdAt']],
@@ -1149,17 +1157,21 @@ final class SensitiveApprovalService
         ['Akun target', $targetName],
         ['Status akun saat ini', $targetAccount['status_akun'] ?? '-'],
         ['MFA aktif saat ini', $targetAccount ? ((int) $targetAccount['status_mfa_aktif'] === 1 ? 'Aktif' : 'Belum aktif') : '-'],
-        ['Jika disetujui', 'Sesi aktif dicabut, kredensial/MFA lama dihapus, dan email pendaftaran ulang dikirim'],
+        ['Jika disetujui', 'Sesi aktif dicabut, kredensial/MFA lama dihapus, dan email aktivasi ulang 24 jam dikirim'],
         ['Jika ditolak', 'Kredensial, MFA, dan sesi akun tetap tidak berubah'],
       ];
       $base['evidence'] = [
         [
-          'title' => 'Verifikasi awal pemilik akun',
-          'detail' => 'Pemilik akun telah membuktikan kata sandi pada sesi MFA tertunda dan kode email 6 digit. Konfirmasi identitas di luar sistem tetap wajib sebelum menyetujui.',
+          'title' => $isLostCredentials ? 'Banding via verifikasi email (tanpa kata sandi)' : 'Verifikasi awal pemilik akun',
+          'detail' => $isLostCredentials
+            ? 'Pemilik akun mengajukan banding karena lupa kata sandi atau kehilangan kata sandi sekaligus MFA, dengan bukti kode email 6 digit. Wajib lakukan verifikasi identitas langsung (tatap muka/telepon) sebelum menyetujui.'
+            : 'Pemilik akun telah membuktikan kata sandi pada sesi MFA tertunda dan kode email 6 digit. Konfirmasi identitas di luar sistem tetap wajib sebelum menyetujui.',
           'kind' => 'reference',
         ],
       ];
-      $base['evidenceNote'] = 'Pastikan Anda telah memverifikasi langsung bahwa pemilik akun benar-benar mengajukan pemulihan MFA.';
+      $base['evidenceNote'] = $isLostCredentials
+        ? 'Perhatian: pengajuan ini tidak menggunakan kata sandi lama. Pastikan Anda sudah memverifikasi langsung identitas pemilik akun sebelum menyetujui.'
+        : 'Pastikan Anda telah memverifikasi langsung bahwa pemilik akun benar-benar mengajukan pemulihan MFA.';
       $base['links'] = [
         ['label' => 'Buka Akun Staf', 'href' => '../superadmin/staff-accounts.html', 'primary' => false],
       ];

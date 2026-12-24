@@ -578,11 +578,14 @@
     if (backendEnabled && appState.recoveries?.length)
     {
       const section = makeNode("section", "staff-detail-section");
-      section.append(sectionHeading("Pemulihan SuperAdmin", "Pemilik telah membuktikan kata sandi dan kode email. Keputusan memerlukan SuperAdmin lain; permintaan berlaku 24 jam."));
+      section.append(sectionHeading("Pemulihan SuperAdmin", "Permintaan pemulihan dari SuperAdmin lain berlaku 24 jam. Pastikan identitas pemilik telah diverifikasi langsung sebelum menyetujui."));
       for (const request of appState.recoveries)
       {
         const item = makeNode("div", "staff-summary-item");
-        item.append(makeNode("strong", "", request.name), makeNode("p", "", request.reason));
+        const proofNote = request.identityProof === "EMAIL_ONLY_LOST_CREDENTIALS"
+          ? "Banding hilang sandi / MFA (kode email saja — wajib verifikasi identitas langsung sebelum menyetujui)"
+          : "Bukti kata sandi & kode email terverifikasi";
+        item.append(makeNode("strong", "", request.name), makeNode("small", "secondary-text", proofNote), makeNode("p", "", request.reason));
         if (String(request.accountId) !== String(appState.actor.id))
         {
           for (const action of ["approve-recovery", "reject-recovery"])

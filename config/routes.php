@@ -57,6 +57,8 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
 {
   $routes[] = ['method' => 'GET', 'path' => '/api/staff/dashboard',
     'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\Staff\AdminDashboardController::create()->handle($request)];
+  $routes[] = ['method' => 'GET', 'path' => '/api/staff/system-status',
+    'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\Staff\StaffSystemStatusController::create()->handle($request)];
   $routes[] = ['method' => 'GET', 'path' => '/api/staff/operational-report',
     'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\Staff\OperationalReportController::create()->handle($request)];
   $routes[] = ['method' => 'POST', 'path' => '/api/staff/notifications/announcement',
@@ -277,6 +279,8 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
     ['POST', '/staff/auth/mfa', 'mfa', 'STAF'],
     ['POST', '/staff/auth/recovery-code', 'recovery-code', 'STAF'],
     ['POST', '/staff/auth/recovery-request', 'recovery-request', 'STAF'],
+    ['POST', '/staff/auth/lost-access-code', 'lost-access-code', 'STAF'],
+    ['POST', '/staff/auth/lost-access-request', 'lost-access-request', 'STAF'],
     ['POST', '/staff/auth/logout', 'logout', 'STAF'],
     ['POST', '/staff/auth/invite', 'invite', 'STAF'],
     ['POST', '/staff/auth/enrollment-begin', 'enrollment-begin', 'STAF'],
