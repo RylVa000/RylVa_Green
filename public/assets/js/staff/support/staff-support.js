@@ -2,7 +2,8 @@
 
 (() =>
 {
-  if (document.documentElement.dataset.backendEnabled === "true" && ["profile", "notifications"].includes(document.body.dataset.staffPage))
+  if (document.documentElement.dataset.backendEnabled === "true"
+    && ["profile", "notifications", "approvals"].includes(document.body.dataset.staffPage))
   {
     return;
   }

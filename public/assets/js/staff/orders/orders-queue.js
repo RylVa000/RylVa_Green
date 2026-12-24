@@ -970,6 +970,8 @@ function renderDetail(order)
   }
   setText("detail-action-copy", liveOrders ? (order.complaint
     ? "Komplain · " + order.complaint.status
+    : order.status === "attention" && order.caseInfo?.nextAction
+      ? order.caseInfo.nextAction
     : order.status === "shipping" && order.trackingAvailable
       ? "Status kedatangan yang terverifikasi dari kurir akan dicatat otomatis."
       : "") : canPrepare
@@ -978,6 +980,16 @@ function renderDetail(order)
     : order.status === "preparing" ? "Pesanan sedang disiapkan. Penyerahan ke kurir memerlukan layanan, resi, waktu serah, dan foto paket untuk produk Mudah Layu."
     : order.status === "shipping" ? "Paket sudah diserahkan. Pantau pelacakan dan catat bukti jika pengiriman terkendala."
     : "Pesanan telah selesai. Riwayat tetap tersimpan.");
+  document.getElementById("open-case-action")?.remove();
+  if (liveOrders && order.status === "attention" && order.caseInfo?.actionHref && order.caseInfo?.actionLabel)
+  {
+    const actionLink = document.createElement("a");
+    actionLink.id = "open-case-action";
+    actionLink.className = "queue-button queue-button--primary";
+    actionLink.textContent = order.caseInfo.actionLabel;
+    actionLink.href = window.RylvaQueryRouting?.physicalUrl(order.caseInfo.actionHref) || order.caseInfo.actionHref;
+    document.getElementById("detail-action-buttons").append(actionLink);
+  }
   const previousProductionLink = document.getElementById("open-bouquet-production");
   previousProductionLink?.remove();
   document.getElementById("prepare-button").classList.add("queue-button--primary");

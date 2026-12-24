@@ -113,6 +113,23 @@ foreach ([['GET', '/api/superadmin/payment-reconciliation', 'read'],
       (new \RylvaGreen\Http\Controllers\SuperAdmin\PaymentReconciliationController($connection, $baseUrl,
         $settings['sessionSecret'], $gateway))->handle($request, $action)];
 }
+$sensitiveApprovals = new \RylvaGreen\Http\Controllers\SuperAdmin\SensitiveOperationController(
+  $connection,
+  [...$settings, 'paymentEvidenceDirectory' => $fixture['directory'] . '/payment-review-evidence'],
+  new AuthFixtureMailTransport($fixture['directory'])
+);
+foreach ([
+  ['GET', '/api/superadmin/sensitive-approvals', 'list'],
+  ['GET', '/api/superadmin/sensitive-approvals/detail', 'detail'],
+  ['GET', '/api/superadmin/sensitive-approvals/terminal-orders', 'terminal-orders'],
+  ['GET', '/api/superadmin/sensitive-approvals/evidence', 'evidence'],
+  ['POST', '/api/superadmin/sensitive-approvals/decide', 'decide'],
+  ['POST', '/api/superadmin/sensitive-approvals/propose-correction', 'propose-correction'],
+] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response => $sensitiveApprovals->handle($request, $action)];
+}
 foreach (['/api/catalog' => false, '/api/catalog/product' => true] as $path => $detail)
 {
   $routes[] = ['method' => 'GET', 'path' => $path,

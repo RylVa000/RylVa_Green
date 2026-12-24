@@ -2,7 +2,8 @@
 
 (() =>
 {
-  if (document.documentElement.dataset.backendEnabled === "true" && document.body.dataset.staffPage === "reconciliation")
+  if (document.documentElement.dataset.backendEnabled === "true"
+    && ["reconciliation", "approvals"].includes(document.body.dataset.staffPage))
   {
     return;
   }

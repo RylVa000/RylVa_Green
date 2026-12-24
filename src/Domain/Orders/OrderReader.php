@@ -523,13 +523,87 @@ final class OrderReader
 
   private function handling(array $row): ?array
   {
-    if ($row['kode_perlu_penanganan'] === null)
+    $code = $row['kode_perlu_penanganan'];
+    if ($code === null)
     {
       return null;
     }
-    return ['code' => str_replace('_', '-', $row['kode_perlu_penanganan']),
-      'title' => $this->label($row['status_pesanan']),
+    $paidOrCod = in_array($row['status_pembayaran'] ?? '', ['BERHASIL', 'REFUND_DIPROSES', 'DIKEMBALIKAN_SEBAGIAN', 'DIKEMBALIKAN_PENUH', 'SENGKETA'], true)
+      || ((int) ($row['status_adalah_cod'] ?? 0) === 1 && ($row['status_pembayaran'] ?? '') === 'MENUNGGU');
+    $superadmin = $this->staffRole === 'SUPERADMIN';
+    $orderNo = (string) ($row['nomor_pesanan'] ?? '');
+
+    if (!$paidOrCod && in_array($code, ['PH_01', 'PH_02', 'PH_03', 'PH_06'], true))
+    {
+      $reconcilePayment = in_array($row['status_pembayaran'] ?? '', ['PERLU_DITINJAU', 'MENUNGGU'], true);
+      $description = $reconcilePayment
+        ? 'Pembayaran belum terverifikasi lunas. Periksa status transaksi atau ajukan bukti melalui Rekonsiliasi Pembayaran sebelum melanjutkan pemenuhan.'
+        : 'Pembayaran berstatus ' . $this->label((string) $row['status_pembayaran']) . ' (belum lunas), sehingga pemenuhan tidak dapat dilanjutkan. Verifikasi bukti bayar di Rekonsiliasi Pembayaran atau kembalikan status melalui Pusat Persetujuan Sensitif (T-19).';
+      $action = null;
+      if ($superadmin && $orderNo !== '')
+      {
+        $action = $reconcilePayment
+          ? ['actionLabel' => 'Buka Rekonsiliasi Pembayaran', 'actionHref' => '/pages/superadmin/payment-reconciliation.html']
+          : ['actionLabel' => 'Pulihkan status di Persetujuan Sensitif', 'actionHref' => '/pages/superadmin/sensitive-approvals.html?source=' . rawurlencode($orderNo)];
+      }
+      return [
+        'code' => str_replace('_', '-', $code),
+        'title' => $reconcilePayment ? 'Pembayaran perlu ditinjau' : 'Pembayaran belum terverifikasi lunas',
+        'description' => $description,
+        'nextAction' => $description,
+        'deadline' => $this->timestamp($row['batas_waktu_tindakan_awal_ph']),
+        ...($action ?? []),
+      ];
+    }
+
+    [$title, $description] = match ($code)
+    {
+      'PH_01' => [
+        'Pembayaran berhasil, stok tidak cukup',
+        'Tawarkan substitusi produk setara, pemenuhan sebagian dengan refund item, atau refund penuh atas persetujuan pelanggan.',
+      ],
+      'PH_02' => [
+        'Pembayaran terlambat diterima',
+        'Verifikasi transaksi melalui Rekonsiliasi Pembayaran; sepakati jadwal pengiriman baru dengan pelanggan atau proses refund penuh.',
+      ],
+      'PH_03' => [
+        'Nominal atau identitas pembayaran tidak cocok',
+        'Periksa kecocokan transaksi di Rekonsiliasi Pembayaran. Lanjutkan pemenuhan hanya jika pembayaran sah terverifikasi.',
+      ],
+      'PH_04' => [
+        'Pengiriman terkendala atau paket dikembalikan',
+        'Catat penerimaan retur atau inspeksi paket pada tab Purnajual dan koordinasikan pengiriman ulang atau refund.',
+      ],
+      'PH_05' => [
+        'Barang hilang atau rusak di perjalanan',
+        'Selesaikan investigasi bersama kurir lalu tindak lanjuti pengiriman pengganti atau refund penuh.',
+      ],
+      'PH_06' => [
+        'Barang tidak tersedia saat disiapkan',
+        'Catat penyesuaian selisih stok pada buku besar lalu koordinasikan substitusi, pemenuhan sebagian, atau refund penuh.',
+      ],
+      'PH_07' => [
+        'Permintaan pembatalan setelah dikirim',
+        'Tinjau permintaan pembatalan pada tab Purnajual dan hentikan pengiriman bersama kurir bila masih memungkinkan.',
+      ],
+      default => [
+        $this->label($row['status_pesanan']),
+        'Tinjau riwayat pesanan dan prasyarat transaksi sebelum melanjutkan pemenuhan.',
+      ],
+    };
+
+    $extra = [];
+    if ($superadmin && in_array($code, ['PH_02', 'PH_03'], true))
+    {
+      $extra = ['actionLabel' => 'Buka Rekonsiliasi Pembayaran', 'actionHref' => '/pages/superadmin/payment-reconciliation.html'];
+    }
+    return [
+      'code' => str_replace('_', '-', $code),
+      'title' => $title,
+      'description' => $description,
+      'nextAction' => $description,
       'deadline' => $this->timestamp($row['batas_waktu_tindakan_awal_ph']),
+      ...$extra,
     ];
   }
 

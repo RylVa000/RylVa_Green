@@ -47,7 +47,7 @@ window.RylvaStaffSession = (() =>
     "/pages/staff/admin-dashboard.html", "/pages/staff/staff-profile.html",
     "/pages/staff/customers.html", "/pages/superadmin/audit-log.html",
     "/pages/superadmin/staff-accounts.html", "/pages/superadmin/payment-reconciliation.html",
-    "/pages/superadmin/financial-report.html"
+    "/pages/superadmin/sensitive-approvals.html", "/pages/superadmin/financial-report.html"
   ]);
 
   function setText(element, text)

@@ -90,6 +90,19 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
       'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\SuperAdmin\PaymentReconciliationController::create()->handle($request, $action)];
   }
+  foreach ([
+    ['GET', '/api/superadmin/sensitive-approvals', 'list'],
+    ['GET', '/api/superadmin/sensitive-approvals/detail', 'detail'],
+    ['GET', '/api/superadmin/sensitive-approvals/terminal-orders', 'terminal-orders'],
+    ['GET', '/api/superadmin/sensitive-approvals/evidence', 'evidence'],
+    ['POST', '/api/superadmin/sensitive-approvals/decide', 'decide'],
+    ['POST', '/api/superadmin/sensitive-approvals/propose-correction', 'propose-correction'],
+  ] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path,
+      'handler' => static fn (Request $request): Response =>
+      \RylvaGreen\Http\Controllers\SuperAdmin\SensitiveOperationController::create()->handle($request, $action)];
+  }
   foreach ([['GET', '/api/cart', 'read'], ['GET', '/api/bouquet', 'bouquet-read'], ['POST', '/api/bouquet/quote', 'bouquet-quote'], ['POST', '/api/bouquet/save', 'bouquet-save'], ['POST', '/api/cart/guest', 'guest'], ['POST', '/api/cart/change', 'change'],
     ['POST', '/api/cart/merge', 'merge']]
     as [$method, $path, $action])
