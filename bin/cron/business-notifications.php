@@ -41,9 +41,14 @@ try
   $worker = new BusinessMailWorker($connection, $transport, AppConfig::get('APP_BASE_URL', ''));
   $processed = 0;
   $deadline = microtime(true) + 40;
-  while ($processed < 30 && microtime(true) < $deadline && $worker->deliverNext())
+  while ($processed < 20 && microtime(true) < $deadline && $worker->deliverNext())
   {
     $processed++;
+    // Jeda ringan antar pengiriman untuk menghindari batas burst koneksi SMTP shared hosting.
+    if ($processed < 20 && microtime(true) < $deadline)
+    {
+      usleep(400000);
+    }
   }
   echo json_encode([...$jobs, 'emailsProcessed' => $processed], JSON_THROW_ON_ERROR) . PHP_EOL;
 }

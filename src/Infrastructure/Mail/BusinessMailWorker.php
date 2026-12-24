@@ -10,7 +10,9 @@ use Throwable;
 
 final class BusinessMailWorker
 {
-  private const MAX_ATTEMPTS = 5;
+  private const MAX_ATTEMPTS = 6;
+  private const RETRY_DELAYS_SECONDS = [120, 300, 900, 1800, 3600];
+  private const ALERT_WINDOW_SECONDS = 1800;
 
   public function __construct(private readonly PDO $connection, private readonly MailTransportInterface $transport,
     private readonly string $baseUrl)
@@ -94,19 +96,48 @@ final class BusinessMailWorker
         $body . "\n" . $eventLabel . ($target === null ? '' : "\n\n" . $target), '<business-' . $id . '@' . $parts['host'] . '>', $html);
       $this->finish($message, 'TERKIRIM', null);
     }
-    catch (Throwable)
+    catch (Throwable $error)
     {
-      $status = (int) $message['jumlah_percobaan_kirim'] + 1 >= self::MAX_ATTEMPTS ? 'GAGAL_PERMANEN' : 'GAGAL_SEMENTARA';
-      $this->finish($message, $status, 'BUSINESS_MAIL_DELIVERY_FAILED');
+      $errorCode = self::classifyError($error);
+      $attemptsNow = (int) $message['jumlah_percobaan_kirim'] + 1;
+      $status = $attemptsNow >= self::MAX_ATTEMPTS ? 'GAGAL_PERMANEN' : 'GAGAL_SEMENTARA';
+      $this->finish($message, $status, $errorCode);
     }
     return true;
+  }
+
+  public static function classifyError(Throwable $error): string
+  {
+    $raw = strtolower($error->getMessage());
+    if (str_contains($raw, 'application url unavailable'))
+    {
+      return 'APP_URL_INVALID';
+    }
+    if (preg_match('/\b(421|450|451|452)\b|5\.4\.5|rate\s*limit|too many|quota|throttl|try again later/', $raw) === 1)
+    {
+      return 'SMTP_RATE_LIMITED';
+    }
+    if (preg_match('/\b(534|535)\b|could not authenticate|authentication|invalid credentials|username and password not accepted/', $raw) === 1)
+    {
+      return 'SMTP_AUTH_FAILED';
+    }
+    if (preg_match('/could not connect|connection timed out|connection refused|failed to connect|timed out|starttls|ssl|tls|network is unreachable/', $raw) === 1)
+    {
+      return 'SMTP_CONNECT_FAILED';
+    }
+    if (preg_match('/\b(550|551|553)\b|invalid address|user unknown|mailbox|recipient|no such user|domain not found/', $raw) === 1)
+    {
+      return 'SMTP_RECIPIENT_REJECTED';
+    }
+    return 'BUSINESS_MAIL_DELIVERY_FAILED';
   }
 
   private function finish(array $message, string $status, ?string $error): void
   {
     (new TransactionManager($this->connection))->run(function (PDO $connection) use ($message, $status, $error): void
     {
-      $delay = min(3600, 60 * (2 ** min(6, (int) $message['jumlah_percobaan_kirim'])));
+      $attemptIndex = max(0, min(count(self::RETRY_DELAYS_SECONDS) - 1, (int) $message['jumlah_percobaan_kirim']));
+      $delay = self::RETRY_DELAYS_SECONDS[$attemptIndex];
       $update = $connection->prepare("UPDATE antrean_keluar SET status_pengiriman_pesan = ?, pesan_kesalahan_terakhir = ?,
         waktu_terkirim = IF(? = 'TERKIRIM', UTC_TIMESTAMP(), NULL),
         waktu_percobaan_berikutnya = ? WHERE id = ? AND status_pengiriman_pesan = 'SEDANG_DIKIRIM'
@@ -125,11 +156,23 @@ final class BusinessMailWorker
         $connection->prepare('UPDATE pesanan SET waktu_pengingat_bayar_terkirim = COALESCE(waktu_pengingat_bayar_terkirim, UTC_TIMESTAMP())
           WHERE id = ? AND akun_pengguna_id = ?')->execute([$matches[1] ?? 0, $message['akun_penerima_id']]);
       }
-      if ($status === 'GAGAL_PERMANEN' && $error === 'BUSINESS_MAIL_DELIVERY_FAILED')
+      if ($status === 'GAGAL_PERMANEN'
+        && $error !== null
+        && !in_array($error, ['RECIPIENT_UNAVAILABLE', 'REMINDER_NO_LONGER_RELEVANT'], true))
       {
-        (new BusinessNotifications($connection))->staff('mail-failure:' . $message['id'], 'N_18',
-          'Email notifikasi gagal dikirim', 'Pengiriman email telah mencapai batas percobaan. Periksa layanan SMTP dan riwayat notifikasi.',
-          '/pages/staff/staff-notifications.html', BusinessNotifications::SUPERVISORS, false);
+        $templateCode = (string) ($message['kode_templat_notifikasi'] ?? 'EMAIL');
+        $templateLabel = str_replace('_', '-', $templateCode);
+        $bucket = (string) intdiv(time(), self::ALERT_WINDOW_SECONDS);
+        (new BusinessNotifications($connection))->staff(
+          'mail-failure:' . $templateCode . ':' . $error . ':' . $bucket,
+          'N_18',
+          'Email notifikasi gagal dikirim',
+          'Pengiriman email ' . $templateLabel . ' mencapai batas ' . self::MAX_ATTEMPTS
+            . ' percobaan (' . $error . '). Periksa layanan SMTP dan riwayat notifikasi.',
+          '/pages/staff/staff-notifications.html',
+          BusinessNotifications::SUPERVISORS,
+          false
+        );
       }
     });
   }
