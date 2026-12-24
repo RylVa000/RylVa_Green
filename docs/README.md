@@ -1,5 +1,10 @@
 # Dokumentasi RylVa Green
 
+[Handoff aktif RylVa Green](agent-handoff.md) memuat status terbaru 22 Desember 2026,
+aturan pengembangan, integrasi yang telah tersedia, hasil UAT yang dikonfirmasi,
+prosedur paket incremental dan roadmap. Baca dokumen tersebut sebelum memakai
+catatan kemajuan awal dan backlog historis di bawah.
+
 [Rencana pengerjaan setelah audit UI](implementation-schedule.md) memuat jadwal awal M0–M8, ketergantungan, sasaran antara, dan rincian pekan pertama mulai 23 November 2026.
 
 Kemajuan awal 21 November: [audit dan fondasi backend M0](coverage/backend-foundation-m0.md), [runbook PHP/MySQL lokal](runbook/local-foundation.md), serta [keputusan teknis ADR-002](adr/ADR-002-local-backend-foundation.md). Fondasi lokal terverifikasi; CI/adapter/staging dan integrasi bisnis tetap dicatat terpisah.

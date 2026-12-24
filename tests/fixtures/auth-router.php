@@ -284,6 +284,21 @@ $routes[] = ['method' => 'GET', 'path' => '/api/staff/customer-deletions',
   'handler' => static fn (Request $request): Response => $privacy->handle($request)];
 $routes[] = ['method' => 'POST', 'path' => '/api/staff/customer-deletions/anonymize',
   'handler' => static fn (Request $request): Response => $privacy->handle($request, true)];
+$customerAdmin = new RylvaGreen\Http\Controllers\Staff\CustomerAdminController($connection, $settings);
+foreach ([
+  ['GET', '/api/staff/customers', 'list'],
+  ['GET', '/api/staff/customers/detail', 'detail'],
+  ['POST', '/api/staff/customers/note', 'note'],
+  ['POST', '/api/staff/customers/note-resolve', 'note-resolve'],
+  ['POST', '/api/staff/customers/deactivate', 'deactivate'],
+  ['POST', '/api/staff/customers/reactivate', 'reactivate'],
+  ['POST', '/api/staff/customers/anonymize', 'anonymize'],
+  ['POST', '/api/staff/customers/export', 'export'],
+] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response => $customerAdmin->handle($request, $action)];
+}
 $staffManagement = new RylvaGreen\Http\Controllers\SuperAdmin\StaffUserManagementController($connection, $settings,
   new AuthFixtureMailTransport($fixture['directory']));
 foreach ([['GET', '/api/staff/accounts', 'list'],

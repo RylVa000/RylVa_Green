@@ -189,11 +189,17 @@ final class GoogleOidcController
     catch (IntegrationFailure|HttpException $error)
     {
       unset($_SESSION['googleIdentity'], $_SESSION['googleLinkChallenge']);
-      $code = $error instanceof IntegrationFailure ? $error->errorCode : 'ACCOUNT_UNAVAILABLE';
+      $code = $error instanceof IntegrationFailure
+        ? $error->errorCode
+        : ($error->errorCode === 'ACCOUNT_BLOCKED' ? 'ACCOUNT_BLOCKED' : 'ACCOUNT_UNAVAILABLE');
       (new SecurityEventLogger($this->connection))->record('GOOGLE_SIGNIN_FAILED', $request, null, ['code' => $code]);
       $result = match ($code)
       {
-        'CANCELLED' => 'cancelled', 'EMAIL_UNVERIFIED' => 'unverified', 'INVALID_STATE' => 'expired', default => 'failed',
+        'CANCELLED' => 'cancelled',
+        'EMAIL_UNVERIFIED' => 'unverified',
+        'INVALID_STATE' => 'expired',
+        'ACCOUNT_BLOCKED' => 'blocked',
+        default => 'failed',
       };
       return Response::redirect('/pages/auth/customer-login.html?googleResult=' . $result);
     }

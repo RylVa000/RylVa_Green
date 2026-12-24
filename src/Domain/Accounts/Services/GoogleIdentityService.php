@@ -50,6 +50,11 @@ final class GoogleIdentityService
     {
       return ['state' => 'new'];
     }
+    if ($account['peran'] === 'CUSTOMER' && in_array($account['status_akun'], ['DINONAKTIFKAN', 'DITANGGUHKAN'], true))
+    {
+      throw new HttpException(403, 'ACCOUNT_BLOCKED',
+        'Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut.');
+    }
     if ($account['peran'] !== 'CUSTOMER' || !in_array($account['status_akun'], ['AKTIF', 'BELUM_TERVERIFIKASI'], true))
     {
       throw new HttpException(403, 'GOOGLE_ACCOUNT_UNAVAILABLE', 'Akun ini tidak dapat digunakan untuk masuk dengan Google.');
@@ -215,6 +220,11 @@ final class GoogleIdentityService
 
   private function assertActiveCustomer(array $account): void
   {
+    if ($account['peran'] === 'CUSTOMER' && in_array($account['status_akun'], ['DINONAKTIFKAN', 'DITANGGUHKAN'], true))
+    {
+      throw new HttpException(403, 'ACCOUNT_BLOCKED',
+        'Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut.');
+    }
     if ($account['peran'] !== 'CUSTOMER' || $account['status_akun'] !== 'AKTIF')
     {
       throw new HttpException(403, 'GOOGLE_ACCOUNT_UNAVAILABLE', 'Akun ini tidak dapat digunakan untuk masuk dengan Google.');

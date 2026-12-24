@@ -213,6 +213,21 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
     'handler' => static fn (Request $request): Response => AuditLogViewerController::create()->handle($request, true)];
   $routes[] = ['method' => 'POST', 'path' => '/api/staff/customer-deletions/anonymize',
     'handler' => static fn (Request $request): Response => CustomerDeletionController::create()->handle($request, true)];
+  foreach ([
+    ['GET', '/api/staff/customers', 'list'],
+    ['GET', '/api/staff/customers/detail', 'detail'],
+    ['POST', '/api/staff/customers/note', 'note'],
+    ['POST', '/api/staff/customers/note-resolve', 'note-resolve'],
+    ['POST', '/api/staff/customers/deactivate', 'deactivate'],
+    ['POST', '/api/staff/customers/reactivate', 'reactivate'],
+    ['POST', '/api/staff/customers/anonymize', 'anonymize'],
+    ['POST', '/api/staff/customers/export', 'export'],
+  ] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path,
+      'handler' => static fn (Request $request): Response =>
+        \RylvaGreen\Http\Controllers\Staff\CustomerAdminController::create()->handle($request, $action)];
+  }
   foreach ([['GET', '/api/staff/accounts', 'list'],
     ['POST', '/api/staff/accounts/resend-invitation', 'resend-invitation'],
     ['POST', '/api/staff/accounts/revoke-invitation', 'revoke-invitation'],

@@ -94,6 +94,11 @@ final class CustomerAuthService
       }
       $staffConfigured = $channel !== 'STAF' || ($account && (int) $account['status_mfa_aktif'] === 1
         && !empty($account['rahasia_mfa_terenkripsi']));
+      if ($channel === 'PELANGGAN' && $account && $validPassword
+        && in_array($account['status_akun'], ['DINONAKTIFKAN', 'DITANGGUHKAN'], true))
+      {
+        return ['blocked' => true];
+      }
       if (!$account || !$validPassword || $account['status_akun'] !== 'AKTIF' || !$staffConfigured)
       {
         if ($account)
@@ -117,6 +122,11 @@ final class CustomerAuthService
     {
       throw new HttpException(429, 'RATE_LIMITED', 'Terlalu banyak percobaan. Tunggu sebelum mencoba kembali.',
         [], ['Retry-After' => (string) max(1, $result['locked'])]);
+    }
+    if (isset($result['blocked']))
+    {
+      throw new HttpException(403, 'ACCOUNT_BLOCKED',
+        'Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut.');
     }
     if (isset($result['invalid']))
     {

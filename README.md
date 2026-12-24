@@ -1,5 +1,9 @@
 # RylVa Green
 
+**Agen yang melanjutkan proyek:** baca [handoff aktif 22 Desember 2026](docs/agent-handoff.md)
+untuk status modul live, paket UAT terakhir, keputusan pemilik, panduan pengujian,
+serta roadmap. Ringkasan tahap awal dan referensi prototipe berikut bersifat historis.
+
 Proyek PHP Native untuk florist, tanaman hias dan gardening goods. Desain staf/Admin/SuperAdmin tersedia sebagai prototipe HTML interaktif. Backend dan layanan produksi masih memerlukan implementasi/integrasi; keberadaan folder PHP bukan bukti fitur sudah berfungsi.
 
 Fondasi PHP lokal sudah berjalan: bootstrap/routing, respons error dan koneksi database uji tersedia. Lihat [hasil M0](docs/coverage/backend-foundation-m0.md) dan [runbook lokal](docs/runbook/local-foundation.md); alur transaksi UI masih memakai data contoh.

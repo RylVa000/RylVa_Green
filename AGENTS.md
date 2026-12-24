@@ -1,5 +1,13 @@
 # Aturan kerja proyek
 
+## Konteks saat melanjutkan proyek
+
+- Baca `docs/agent-handoff.md` terlebih dahulu untuk status implementasi,
+  keputusan pemilik, riwayat UAT, cara pengujian dan roadmap terbaru.
+- Cocokkan status handoff dengan arahan pemilik, kode aktif dan bukti UAT.
+  Pertahankan fitur yang telah berjalan dan perbarui handoff setelah perubahan
+  besar atau ketika pemilik mengonfirmasi hasil pengujian berikutnya.
+
 ## Desain yang sudah disetujui
 
 - Gunakan desain dan komponen yang sudah ada. Jangan mendesain ulang,

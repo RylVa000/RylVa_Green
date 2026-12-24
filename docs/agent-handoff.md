@@ -1,527 +1,488 @@
-# Handoff aktif RylVa Green
+# Handoff aktif RylVa Green — konteks produk, implementasi, UAT dan roadmap
 
-Snapshot **2 Desember 2026, Asia/Jakarta**. Workspace `D:/rylva-green`,
-Windows PowerShell. Dokumen ini menggantikan ringkasan kronologis lama;
-[arsip riwayat](agent-handoff-history-2026-11-28.md) tetap tersedia.
+Snapshot **24 Desember 2026, Asia/Jakarta**. Workspace asli `D:/rylva-green`, Windows/PowerShell. Dokumen ini merupakan konteks bagi agen pengganti untuk melanjutkan proyek secara bertahap dengan desain, data, alur bisnis, konfigurasi dan fitur yang telah disetujui pemilik.
 
-## 1. Mulai dari sini
+Baseline kode aplikasi yang terakhir diketahui sudah dipush ke GitHub adalah commit `677df701c85732c4edb3650a4c85d690878d46d3` pada branch `main`, repository [RylVa000/RylVa_Green](https://github.com/RylVa000/RylVa_Green). Perbaikan installer Laporan Operasional R2 dibuat sesudah commit tersebut; perbaikannya berada pada artefak UAT lokal yang diabaikan Git. Periksa `git status` dan commit aktif lagi saat memulai sesi baru.
 
-**Cadangan sebelum pemindahan PHP ke port 4178, 2 Desember:** versi prototipe
-asli disalin ke `storage/backups/preview-4178-20261202-130323-243954/` dan
-dikemas sebagai ZIP bernama sama. Salinan berjalan di
-`http://127.0.0.1:4179/`; ZIP menyertakan `start-preview.cmd`.
-Checksum 440 berkas sumber diverifikasi. Pengujian browser membandingkan
-lima tab Tambah Produk, panel Kesiapan produk, tombol, dan interaksi draf
-terhadap port 4178. Keadaan sementara dalam tab ada di origin asal.
+## 1. Pesan pembuka untuk agen baru
 
-Rencana pemilik adalah menjadikan 4178 port utama PHP/database dengan UI
-prototipe asli. Siapkan sambungan ke API dari editor dan komponen yang sudah
-ada sebelum perpindahan port. Pemindahan dan perubahan UI belum diterapkan
-pada tahap backup ini.
+> Lanjutkan RylVa Green dari kode, data, desain dan UAT yang sudah ada. Baca `AGENTS.md`, `docs/agent-handoff.md`, `DESIGN.md` dan bagian relevan dari spesifikasi v2.6 sebelum melakukan perubahan. Mulai dengan pemeriksaan keadaan repository dan laporan pemilik yang terbaru. Gunakan port 4178 sebagai acuan desain yang disetujui dan port 4186 untuk pengujian PHP/database fixture. Jangan merancang ulang UI, mengganti arsitektur, menimpa konfigurasi, membuat data palsu di mode backend, atau mengulang seluruh pekerjaan yang telah diterima. Baca implementasi dan rute yang sebenarnya, termasuk migrasi, sebelum menyimpulkan suatu fitur ada atau belum. Selesaikan pekerjaan yang saya minta, uji jalur utama dan regresi terkait, siapkan ZIP incremental UAT dan perintah Bash saat diminta, dan berikan indikator serta skenario tes yang dapat saya jalankan sendiri. Hormati otorisasi, audit, batas state transaksi dan keamanan setiap saat. Catat hasil lokal, pengujian manual saya, serta hal yang masih belum terverifikasi secara jelas. Gunakan roadmap handoff sebagai rujukan, dan prioritaskan arahan terbaru saya.
 
-**Aktivasi lokal, 2 Desember:** `bash ./start-local.sh` dari Git Bash di root
-proyek (atau `./start-local.cmd` pada PowerShell) menyalakan MariaDB fixture
-13368, prototipe 4178 dan PHP 4186 di latar belakang. Skrip memakai kembali
-data/server yang sehat. Metadata fixture dipilih lewat file lokal yang
-diabaikan Git: `storage/cache/local-review/runtime.json`. Cache yang hilang
-tidak diatasi dengan reset atau pembuatan ulang database otomatis.
-Login review Admin melalui `http://127.0.0.1:4186/__local/catalog-admin`, tekan
-Buka Admin lokal. Terverifikasi API staf 200 setelah login, anonim 401 dan
-tanpa request Cloudflare. Tidak ada perubahan frontend atau keamanan hosting.
-[Panduan lokal](runbook/local-catalog-review.md).
+### Keadaan paling penting saat berpindah agen
 
-**Arahan mengikat terbaru pemilik:** seluruh desain frontend mengikuti versi
-fix pada `http://127.0.0.1:4178/`. Jangan menyederhanakan layout saat memasang
-backend. Jika kebutuhan fungsi mengharuskan perubahan frontend, minta izin
-terlebih dahulu dengan alasan dan bagian terdampak, kecuali diminta langsung
-pemilik. Jangan mengubah port 4178 agar cocok dengan versi backend. Aturan
-tersimpan di `AGENTS.md` dan `DESIGN.md` untuk seluruh halaman.
+- Pemilik berhasil memasang Biteship Instan R2 serta konfigurasi Gudang Pusat untuk pengujian. Checkout dan pembayaran produk Mudah Layu berhasil menurut pemilik.
+- Pemilik menemukan masalah pada modal Serahkan ke kurir (checkbox tidak sejajar, Simpan tanpa umpan balik) dan modal penjadwalan ulang (kanal Chat toko padahal fitur chat belum ada). Perbaikannya sudah masuk sumber aplikasi dan paket Laporan Operasional.
+- Pemilik mengonfirmasi UAT sebelumnya (Laporan Operasional R2 dan perbaikan terkait) selesai dengan sukses dan mengarahkan lanjut ke **P1 — Manajemen Pelanggan Admin/SuperAdmin**.
+- **P1 — Manajemen Pelanggan Admin/SuperAdmin** telah diimplementasikan, diuji UAT R1 oleh pemilik (pemasangan berhasil, cabut sesi dan aktivasi ulang berhasil), serta direvisi pada **R2** sesuai masukan pemilik (pesan jelas *"Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut."* pada login email+sandi maupun Google Login, serta kolom pencarian pelanggan non-blocking dengan `AbortController` + shell daftar persisten agar mengetik dan pencarian berjalan bersamaan). Paket **`rylva-uat-pelanggan-20261224-r2.zip`** telah dibangun dan diverifikasi di bawah PHP 8.2.
+- Arahan alur kerja pemilik (24 Des 2026): **setiap fitur baru wajib langsung disertai paket ZIP UAT lengkap dan cara pasangnya; commit & push ke GitHub dilakukan setelah pemilik mengonfirmasi hasil UAT berhasil tanpa revisi.**
 
-Pengembalian Produk mengisi template HTML dan CSS incumbent, memulihkan
-empat ringkasan, tiga tab kerja, tujuh kolom tabel, foto, harga SKU, filter
-serta detail bertab. `products-entry.js` menyimpan template sebelum loading;
-`products-catalog-view.js` mengisinya. `StaffCatalogProjection` menyediakan
-ringkasan/foto/kategori/harga/stok lokasi dari DB. Tidak ada mutasi stok baru.
-Lihat `docs/coverage/products-design-preservation-2026-12-01.md`.
-Runner fixture untuk engine yang sama harus berurutan: tahap setup memakai
-file penunjuk schema bersama; paralel dapat menabrakkan migrasi fixture.
+### Hirarki sumber kebenaran ketika dokumen berbeda
 
+1. Arahan terbaru pemilik serta `AGENTS.md` untuk ruang lingkup dan perubahan desain.
+2. Bukti instalasi/UAT yang nyata (log indikator, pengujian pemilik, status gateway yang cocok dengan order dan nominal).
+3. Kode aktif pada commit/working tree yang sedang digunakan, konfigurasi dan migrasi yang benar-benar berlaku. Periksa `config/routes.php`, PHP service, renderer HTML/JS, dan mode backend per halaman.
+4. [Spesifikasi proyek v2.6](specifications/spesifikasi-proyek-v2.6.md), ADR dan [DESIGN.md](../DESIGN.md) untuk kebijakan dan desain yang tidak dimodifikasi melalui arahan lebih baru.
+5. Dokumen coverage, backlog dan arsip untuk memahami konteks serta pembuktian sebelumnya. Banyak ditulis saat prototipe saja tersedia; statusnya dapat tertinggal. Jangan menyatakan frontend yang dahulu contoh masih seluruhnya contoh, atau sebaliknya, tanpa pengecekan kode terbaru.
 
-**Koreksi terbaru atas laporan pemilik, 1 Desember:** tautan Admin port 4178
-sebelumnya menunjuk prototipe dalam memori, sedangkan katalog port 4186
-membaca database. Ini penyebab produk yang ditambahkan tidak terlihat.
-Gunakan `http://127.0.0.1:4186/__local/catalog-admin`, tekan Buka Admin lokal,
-lalu simpan produk di halaman Produk PHP. Data prototipe tidak diimpor;
-isian lama yang masih terbuka perlu disalin dan disimpan ulang.
-[Panduan lokal](runbook/local-catalog-review.md).
+Arsip yang dipertahankan: [handoff 2 Desember](agent-handoff-history-2026-12-02.md) dan [riwayat sampai 28 November](agent-handoff-history-2026-11-28.md). ZIP sumber bersih lama, `storage/reports/handover/rylva-green-source-clean.zip`, adalah snapshot 5 Desember, sebelum perubahan besar 13–22 Desember. Gunakan repository terkini sebagai sumber aplikasi.
 
-Navigasi lengkap dan delapan ilustrasi kategori beranda dikembalikan.
-Kelompok menu memakai filter `domain` yang dibatasi enum, termasuk keadaan
-kosong; definisi kategori asli tetap dipakai oleh filter/direktori. Wishlist
-guest memakai daftar ID produk publik dari DB, terpisah dari prototipe, dan
-ikon Wishlist/Keranjang dipertahankan. Keranjang belum mengirim transaksi.
-Badge stok berada di sudut bawah foto, terpisah dari diskon dan judul.
-Koleksi Baru/Promo memakai judul katalog ringkas; pengurutan harga eksplisit
-di Koleksi Baru kini dihormati. Diskon tetap dievaluasi PHP per SKU/periode.
+## 2. Identitas, tujuan dan batas produk
 
-Router review hanya localhost dan database fixture, memakai autentikasi
-sandi/TOTP normal; tidak terdaftar di kernel dan tidak dipaketkan. Dua akun
-SuperAdmin hosting tidak diubah. Server PHP lokal 4186 dan MariaDB 13368
-tetap tersedia untuk pemilik. Port 4178 tetap prototipe, bukan Admin DB.
+**RylVa Green** adalah toko online milik pemilik ini untuk florist, tanaman hias, buket standar/kustom, dan gardening goods (alat, pot, media tanam, nutrisi dan lainnya). Bahasa pelanggan/staf Indonesia, IDR, waktu tampilan WIB. Arsitektur single store dengan lokasi stok dan peran internal, bukan asumsi marketplace multi-seller. Fitur florist kedepan, bila diminta, perlu mengikuti ruang lingkup v2.6.
 
-Laporan koreksi: `storage/reports/foundation/public-catalog/corrections-summary.json`.
-Koreksi lulus: 50 layanan per engine, 61 browser query per engine, 60 browser
-MariaDB direct, 18 alur Admin-ke-publik per engine. Regresi prototipe 19/13/6,
-lint 272 PHP dan workflow lulus. Checksum 24 sumber browser cocok. MySQL uji
-13367 yang dinyalakan untuk verifikasi telah dihentikan; MariaDB 13368 dan
-server review 4186 tetap aktif untuk pemilik.
-Angka dan ZIP pada snapshot sebelumnya di bawah adalah riwayat sebelum
-koreksi. ZIP review `20261201_104046_2c394d44` **tidak memuat koreksi ini**;
-jangan menyatakannya sebagai paket final terbaru. Belum ada upload hosting.
-Prioritas berikutnya: pemilik meninjau ulang alur Admin ke publik pada port
-4186, baru lanjut endpoint/UI mutasi stok melalui StockLedgerService.
-
-**Preview lokal dibuka atas permintaan pemilik, 1 Desember:** PHP tersedia di
-`http://127.0.0.1:4186/pages/public/catalog.html` (rute direct), memakai fixture
-MariaDB terisolasi port 13368 dengan data uji. Ini bukan DB/env hosting.
-Launcher lokal yang diabaikan Git: `storage/cache/local-catalog-preview.cjs`;
-metadata PID/status di `storage/reports/local-catalog-preview.json`.
-Server sengaja ditinggalkan aktif untuk dilihat pemilik. Catatan penghentian
-fixture di bawah adalah keadaan setelah tes, sebelum permintaan preview ini.
-Jangan menghentikannya saat pemilik masih meninjau. Halaman publik dapat
-dibuka tanpa login; ini bukan setup baru pemegang SuperAdmin atau provider.
-
-**Lanjutan terbaru, 1 Desember:** pemilik meminta "lanjutkan". Katalog dan
-detail publik sudah membaca database yang sama dengan halaman staf, termasuk
-beranda, kategori, Koleksi Baru dan Promo Spesial. Harga efektif/diskon/stok/
-atribut dihitung di PHP per SKU; produk nonaktif/di luar periode tayang dan
-SKU nonaktif tidak ditampilkan. Metadata/canonical routing query mengikuti DB.
-Kategori utama/sekunder dan turunannya, filter bertipe, pagination serta
-infinite scroll/tombol muat tersedia. Galeri dan perawatan mempertahankan
-desain. Foto nonpublik dilindungi. Tidak ada fallback ke produk contoh saat
-gagal; filter URL dan retry dipertahankan.
-
-Kartu dan detail memiliki tautan yang terlihat pada mobile. Harga promo
-statis beranda disembunyikan; tren mingguan serta klaim rekomendasi contoh
-tidak dinyatakan sebagai data nyata. Pembelian/wishlist contoh/kuotasi belum
-aktif pada enam halaman yang dihubungkan, sehingga produk DB tidak masuk ke
-keranjang simulasi. Ini **irisan baca M2**, bukan penyelesaian checkout.
-
-Implementasi baru: `PublicCatalogQuery.php`, `PublicCatalogRepository.php`,
-controller publik nyata, `public-catalog-adapter.js`, `public-catalog.js`,
-penjagaan foto pada `ProductAdminController` dan metadata di `PageMetadata`.
-[Cakupan lengkap](coverage/public-catalog-m2-2026-12-01.md),
-[tes manual PUB-01–11](testing/manual-public-catalog-m2.md).
-Laporan akhir: `storage/reports/foundation/public-catalog/summary.json`.
-
-Hasil akhir: MySQL/MariaDB masing-masing **40 layanan katalog publik dan 47
-browser query**; MariaDB direct 46 browser. Regresi Produk staf 52 layanan/
-43 browser dan autentikasi HTTP 149 per engine lulus. Prototipe katalog 19,
-detail 13 dan beranda 6 kelompok; metadata 911 pada 54 halaman, lint 271 PHP
-serta validasi workflow lulus. Sepuluh screenshot dan 21 checksum sumber per
-konfigurasi browser. Tidak ada provider nyata, deploy, commit atau push.
-Kedua database fixture dan server preview milik sesi sudah dihentikan; port
-13367, 13368 dan 4185 diperiksa tertutup. Jangan menganggap fixture berjalan.
-
-Artefak review terbaru tanpa env privat:
-`storage/reports/staging/rylva-staging-20261201_104046_2c394d44.zip`, 822 berkas,
-SHA-256 `868a032f705fe67aadedb36b6df061aa4280165619eefdbb30050ee80cf049ab`.
-Artefak review 30 November di bawah merupakan riwayat. Ini tetap bukan paket
-installer manual siap upload; jangan mengganti ZIP M1 lama dengan isi baru.
-
-**Langkah berikut: endpoint dan UI mutasi stok melalui StockLedgerService**,
-dengan otorisasi, audit dan idempotensi. Jangan mengulang implementasi katalog
-atau menganggap stok/checkout/BOM/reservasi/FEFO selesai. Tidak ada migrasi,
-perubahan env/provider, cron baru atau deployment hosting pada sesi ini.
-UAT hosting tetap ditunda dan ZIP manual M1 094629 belum memuat M2.
-
-Bagian 30 November berikut menjadi riwayat irisan produk; pernyataan langkah
-"katalog berikutnya" di sana sudah dipenuhi oleh lanjutan 1 Desember.
-
-**Arahan pemilik terbaru, 30 November:** rapikan Reset filter, ikon menu yang
-berulang dan logo staf, lalu kerjakan bagian selanjutnya. Koreksi berlaku pada
-kategori live/preview serta shell bersama. Logo resmi memiliki wordmark gelap
-untuk sidebar terang; 17 tujuan menu memakai ikon berbeda. Perbaikan responsif
-juga menjaga menu mobile tertutup dan header akun tidak menimpa breadcrumb.
-
-Backend **Produk & Varian** kini tersedia, mengikuti backend Kategori & Atribut:
-`ProductInput/Repository/Relations/Service`, `CatalogStaffAccess`,
-`CatalogMediaStorage`, controller nyata dan `products-entry/products-backend.js`.
-CRUD DB, SKU unik lintas tabel, atribut/kategori, diskon WIB/UTC, P-24/N-19,
-foto encode ulang, sesi/MFA/CSRF, konflik, referensi dan audit atomik sudah
-terhubung. Stok hanya dibaca dari StockLedgerService; snapshot pesanan tidak
-diubah. [Cakupan dan batas](coverage/products-backend-m2-2026-11-30.md),
-[tes manual berikutnya](testing/manual-products-m2.md).
-
-MySQL/MariaDB masing-masing lulus **52 layanan Produk, 43 browser Produk,
-36 browser Kategori, 58 shell pada 19 halaman dan 149 autentikasi HTTP**.
-Produk memiliki 11 screenshot per engine, 19 checksum sumber, tanpa exception
-JS. Lint 268 PHP, validasi workflow serta penolakan unggahan tanpa GD lulus.
-Laporan final `storage/reports/foundation/products/summary.json`; kategori tetap
-memiliki hasil layanan 52 per engine dari irisan sebelumnya. Kedua fixture
-database milik sesi dihentikan sesudah tes; jangan menganggap server tersedia.
-
-**Prasyarat unggahan hosting:** daftar modul PHP CLI terakhir dari pemilik
-belum memuat GD. Periksa PHP web/GD dengan WebP saat akses pulih. Jangan
-menonaktifkan validasi foto. Media rilis manual disimpan pada folder privat
-`shared/catalog-media`, di luar rilis, agar bertahan saat upgrade. Backup media
-bersama DB. CLI cleanup yatim tersedia, belum dipasang pada cron hosting.
-
-Berikutnya **katalog/detail publik dari DB yang sama**, lalu endpoint mutasi
-stok memakai StockLedgerService. BOM, kalender, reservasi/FEFO dan checkout
-tetap belum selesai. Jangan menyatakan seluruh M2 selesai.
-Jangan meminta pengulangan tes jaringan atau menunggu hosting untuk pekerjaan
-lokal. Penundaan UAT tidak menyatakan M1 lulus.
-
-Kode kategori/atribut dan produk 30 November **belum berada di ZIP M1 094629**. Paket
-itu tetap snapshot lama dengan checksum semula; jangan mengubah isinya atau
-menyatakan fitur M2 terpasang karenanya. Belum dibangun ZIP manual baru untuk
-perubahan ini. Saat menyiapkan deployment berikutnya, buat ID/checksum baru
-dan periksa parent/env yang benar sesuai keadaan hosting saat itu.
-
-Artefak **review staging saja**, tanpa env privat:
-`storage/reports/staging/rylva-staging-20261130_140152_ffbb1892.zip`, 817 berkas,
-SHA-256 `7997a5cb9356a31a420948c0aae5e2089d3e672f72450c7f8abda4c1e825a4cc`.
-Ini bukan installer manual siap untuk menggantikan ZIP M1; tidak diunggah.
-
-**Gangguan terbaru, 30 November:** website dan panel hosting timeout menurut
-screenshot/pemilik. DNS pemeriksaan masih mengarah ke `103.52.110.218`;
-HTTP/HTTPS domain dan HTTP panel tidak membentuk koneksi dalam batas lima
-detik. Penyebab server/jaringan/firewall belum dipastikan. Pemilik sudah
-menguji jaringan seluler dan melaporkan tetap unreachable. Langkah berikut
-adalah meminta administrator memeriksa server, jaringan/firewall dan layanan
-web; jangan mengulang permintaan tes jaringan yang sama. UAT hosting menunggu
-akses pulih; tidak ada deployment atau
-perubahan server oleh agen. [Bukti dan tindak lanjut](coverage/hosting-connectivity-2026-11-30.md).
-Perangkat kedua mula-mula diuji pada Wi-Fi yang sama, kemudian jaringan
-seluler juga dilaporkan gagal. Operator seluler dan hasil tiap URL pada
-seluler tidak dirinci; jangan menyatakan akar masalah atau ISP tertentu
-sudah terbukti. Tidak ada perubahan kode untuk gangguan koneksi ini.
-
-Handoff disiapkan atas permintaan pemilik. Sebelumnya pemilik meminta satu
-paket gabungan, mengatakan akan mengunggahnya, lalu menanyakan apa yang perlu
-dites. Checklist sudah diberikan. ID rilis hosting terbaru dan hasil UAT
-lengkap belum dikonfirmasi.
-
-**Hasil fungsional terakhir:** pemilik mengonfirmasi "bisa kik sesi berhasil".
-Pencabutan sesi STAF-03 dicatat **lulus menurut pemilik**; tidak perlu diulang
-untuk pergantian agen. Sebelumnya satu entri terlihat pada dua jendela Brave;
-dijelaskan bahwa jendela pada profil sama berbagi cookie, sedangkan daftar
-sesi hanya milik akun yang masuk. Tes manual telah diperjelas menggunakan
-akun sama pada browser/profil terpisah. Rincian browser akhir dan ID rilis
-belum dilaporkan. Tidak ada bug terkonfirmasi atau perubahan kode aplikasi.
-Ganti sandi beserta pencabutan sesi otomatis/N-17 adalah STAF-04 yang terpisah.
-
-| Hal | Status terakhir yang dapat dibuktikan |
+| Peran | Alur dan hak utama |
 | --- | --- |
-| Rilis hosting yang dikonfirmasi | `20261128_040027_3f2d8f20` |
-| Paket gabungan siap diunggah | `20261128_094629_352d216d`; belum dikonfirmasi dipasang |
-| M1 | Fitur inti tersedia; belum selesai 100% |
-| Akses hosting 30 November | Website dan panel timeout; penyebab/pemulihan belum dikonfirmasi |
-| UAT baru | Pencabutan sesi STAF-03 berhasil menurut pemilik; sisa PARAM/STAF/GOOGLE-05 belum diterima lengkap |
-| Perubahan hosting oleh agen | Tidak ada; pemeriksaan DNS/HTTP hanya membaca, panel tetap dioperasikan pemilik |
-| Database fixture lokal | Kedua server pengujian milik sesi sebelumnya sudah dihentikan |
+| Pengunjung | Jelajah kategori/katalog/detail, panduan, cek ketersediaan, keranjang/wishlist sesuai mekanisme tamu. Autentikasi sebelum transaksi privat. |
+| Pelanggan (`CUSTOMER`) | Akun, alamat dan pin, konfigurasi buket, checkout/pembayaran, invoice, pelacakan, penerimaan, pembatalan/komplain/banding, refund, notifikasi dan pengelolaan privasi milik sendiri. |
+| Admin (`ADMIN`) | Dashboard operasional dan antrean, produk/varian/taksonomi, stok dan bahan, produksi buket, kalender, penanganan pesanan/komplain sesuai batas, pengelolaan pelanggan sesuai kewenangan, laporan operasional, notifikasi. |
+| SuperAdmin (`SUPERADMIN`) | Fungsi Admin ditambah akses rekonsiliasi pembayaran, laporan keuangan, audit, pengaturan sistem, staf, pemulihan MFA dan keputusan sensitif sesuai batas kebijakan. |
 
-Baca [matriks penerimaan M1](coverage/m1-acceptance-2026-11-28.md) dan
-[runbook paket gabungan](runbook/m1-combined-uat-update-2026-11-28.md).
-Hasil lokal, pemasangan hosting, penerimaan pemilik dan kesiapan produksi
-harus dicatat terpisah. Login berhasil belum membuktikan M1 selesai.
+Manajemen akun staf terpisah dari pelanggan. Parameter query `role=superadmin` hanyalah pilihan tampilan di prototipe; otorisasi aplikasi live berasal dari sesi dan database. Dua akun SuperAdmin awal sudah dikonversi secara eksplisit dan pernah teruji MFA. Jangan mengulangi bootstrap/konversi atau mereset MFA mereka dalam update rutin. Maker-checker tetap berlaku untuk operasi yang diatur, termasuk ketika pengaju adalah SuperAdmin.
 
-## 2. Aturan kerja dan keputusan pemilik
+### Standar produk yang wajib dijaga
 
-- Gunakan bahasa Indonesia, langkah praktis dan harapan keluaran. Pemilik
-  ingin pekerjaan dilanjutkan tanpa persetujuan ulang untuk hal yang sudah
-  disetujui. Hosting/browser dioperasikan **pemilik sendiri**; jangan memakai
-  Computer Use atau melakukan deployment jarak jauh.
-- Pohon kerja berisi banyak perubahan lama yang belum di-commit. Pertahankan
-  perubahan tersebut; jangan reset/clean, commit/push atau merapikan massal.
-  Jangan menjalankan agen paralel tanpa permintaan yang sesuai.
-- Kode mengikuti Clean Code, Allman, camelCase dan indentasi spasi konsisten;
-  default dua spasi untuk berkas baru, ikuti konvensi berkas yang disentuh.
-  Markup bertingkat tetap banyak baris. Batasi perubahan pada lingkup tugas.
-- Jangan mencetak `.env`, konfigurasi privat, sandi, OTP, cookie, key,
-  kode OAuth/state atau URL callback lengkap. Gunakan metadata aman.
-- Dua CUSTOMER telah dikonversi menjadi dua SUPERADMIN atas persetujuan
-  eksplisit pemilik. Keduanya sudah aktif dengan sandi dan TOTP. **Jangan
-  mengulang konversi, undangan, aktivasi atau reset MFA dalam update rutin.**
-- Pemulihan MFA SuperAdmin memakai **dua akun**, sudah disetujui: pemegang
-  yang kehilangan MFA membuktikan sandi + kode email, lalu SuperAdmin lain
-  memeriksa identitas dan memutuskan. Lihat
-  [ADR-005](adr/ADR-005-two-owner-superadmin-recovery.md) dan
-  [ADR-008](adr/ADR-008-initial-superadmin-customer-conversion.md).
-- Bantuan administrator untuk rewrite Nginx dan isolasi audit dianggap tidak
-  tersedia. Gunakan routing query dan profil `shared-account-uat` sesuai
-  [ADR-007](adr/ADR-007-shared-account-hosting-uat.md).
-- Google aktif. Pemilik mengonfirmasi hanya `GOOGLE_ENABLED=true` berubah
-  pada env hosting; sumber privat paket sudah diselaraskan. Jangan mengubah
-  key/redirect provider secara spekulatif.
-- Midtrans tetap sandbox; kurir simulasi lokal Rp0. Jangan mengaktifkan
-  pembayaran produksi atau API ongkir berbayar.
-- Impeccable telah dipakai dalam pekerjaan UI. Pemilik menyetujui `DESIGN.md`
-  sebagai peta ringkas; naskah lengkap di
-  `D:/rylva-green/.impeccable/design-full.md`. Baca skill relevan bila nanti
-  mengubah UI. Handoff ini hanya mengubah dokumentasi.
+- Pelanggan perlu memahami produk, varian, satuan, harga, diskon, stok, keterbatasan bahan dasar buket, jadwal/lead time, kurir, biaya dan kebijakan sebelum membeli.
+- Satu pesanan mempunyai status pesanan, pembayaran, pengiriman, komplain dan refund yang independen. Jangan menyimpulkan refund berhasil dari status komplain disetujui, atau pesanan diterima dari status pembayaran sukses.
+- Pertahankan snapshot item/harga/SKU transaksi historis; perubahan katalog tidak boleh mengganti rincian pesanan masa lalu. Total tagihan historis tetap dipertahankan saat refund.
+- Gunakan nilai rupiah integer dan timestamp UTC di backend, konversi ke Asia/Jakarta untuk tanggal, kapasitas, tenggat dan laporan pelanggan. Jangan memakai jam komputer agen sebagai bukti jam aktif hosting.
+- Tidak membuat klaim penjualan, jumlah pelanggan, testimoni, stok, ketersediaan kurir, keberhasilan pembayaran, refund atau SLA tanpa data nyata. Jangan mengisi data contoh saat API gagal.
 
-## 3. Paket final dan pemasangan yang disiapkan
+## 3. Aturan pengembangan dan desain yang mengikat
 
-| Metadata | Nilai |
+### Desain yang telah disetujui pemilik
+
+Seluruh frontend harus mempertahankan versi desain pada `http://127.0.0.1:4178/`, termasuk susunan kartu, foto, ikon, navigasi, tab, formulir, ringkasan, tabel, drawer, dialog, warna, tipe huruf dan gaya responsif. Integrasi backend mempertahankan komponen HTML/CSS/renderer tersebut. Apabila sebuah fungsi membutuhkan perubahan UI, jelaskan bagian dan sebabnya, lalu minta izin pemilik bila belum diminta langsung. Perbaikan UI yang secara eksplisit diminta pemilik sudah mempunyai otorisasi dalam ruang lingkupnya. **Jangan mengubah acuan 4178 agar sesuai dengan hasil backend.**
+
+Palet dan tipografi persis dari `DESIGN.md` serta `public/assets/css/shared/tokens.css`:
+
+| Token | Nilai |
 | --- | --- |
-| Rilis baru | `20261128_094629_352d216d` |
-| Parent yang diharapkan | `20261128_040027_3f2d8f20` |
-| ZIP manual | `D:/rylva-green/storage/reports/staging/manual/rylva-manual-deploy-20261128_094629_352d216d.zip` |
-| SHA-256 | `dd8566ecc3feb26c3ffdf92fd83cebaf8ada3aa2fc9ad9745a6de36a5b64c4d0` |
-| Ukuran | 31.541.861 byte |
-| Isi | 806 berkas payload, 811 entri arsip |
-| Skema | Empat migrasi identik parent; tidak ada migrasi baru |
-| Lingkup | Koreksi Google/profil pelanggan, parameter, profil/keamanan staf |
+| primary-dark | `#0F2A1D` |
+| primary | `#375534` |
+| primary-light | `#6B9071` |
+| neutral-soft | `#AEC3B0` |
+| background | `#FBF7F4` |
+| card-background | `#F8F9FA` |
+| text-secondary | `#718096` |
+| product-card-background | `#CDCFCC` |
+| Font | Poppins (fallback Arial, sans-serif) |
 
-ZIP **berisi `.env` dan rahasia aplikasi/provider**. Unggah dan ekstrak hanya
-ke `/home/berryl/public_html/_rylva_green_private`, di luar folder domain.
-Jangan membagikannya sebagai laporan umum. `staff-bootstrap.local.json` dua
-pemegang tidak disertakan; updater mempertahankan konfigurasi rilis aktif.
-Env aktual hosting tetap diperiksa terhadap paket.
+Gunakan komponen shared termasuk `admin-controls.css`, `admin-shell.js` serta shell storefront. Jaga label, target sentuh, fokus keyboard, urutan baca, pesan validasi/konflik/loading, alt foto, keadaan kosong, responsif desktop/ponsel. Jangan mengganti tipografi atau mengambil desain produk lain secara identik. Referensi Tokopedia pada percakapan sebelumnya dipakai untuk pola interaksi hover, tab dan navigasi, bersama desain RylVa yang disetujui.
 
-Paket UI `20261128_045552_522a9649` sudah digantikan, tidak perlu dipasang
-terpisah. Arsip staging review tanpa env, termasuk
-`20261128_093457_92ce8165`, bukan paket manual untuk hosting.
+Keputusan UI pemilik yang perlu dipertahankan:
 
-Ikuti [runbook lengkap](runbook/m1-combined-uat-update-2026-11-28.md):
+- Badge komplain di daftar pesanan pelanggan sejajar dengan badge status pesanan pada sisi atas. Komplain terbuka/diajukan ditandai merah, keputusan Disetujui hijau dan ditempatkan prominently di modal serta detail pesanan. Badge Lewat Tenggat menunjukkan eskalasi. Status refund berhasil terlihat secara eksplisit di penanganan pelanggan dan staf.
+- Lonceng pelanggan dekat keranjang, angka unread menempel pada ikon, hover menampilkan pratinjau, klik menuju akun tab notifikasi. Staf mendapat lonceng dan pintasan prioritas di bawah sidebar sebagai pengganti blok Butuh Bantuan, seperti Siap diproses, Komplain terbuka, Notifikasi baru.
+- Pisahkan tab notifikasi Pesanan dan Sistem/Update toko. Pusat Notifikasi lengkap menyertakan filter, baca/tandai dan tautan yang relevan.
+- Admin Produk & Varian mempertahankan editor lima tab, ringkasan, daftar SKU dan stok. Pengumuman yang ditujukan ke pelanggan tidak ikut tampil pada halaman admin produk. Pratinjau tidak membuat badge Pot nursery fiktif; tampilkan atribut yang benar dari produk.
+- Bahan dasar buket yang tetap harus jelas bagi pelanggan. Judul buket pada overlay keranjang membuka konfigurasi tersimpan, tanpa hover yang loading terus. Produk reguler dapat masuk keranjang dari kartu dengan SKU yang benar.
+- Ingat saya pelanggan ditempatkan proporsional pada form login. Produk berpenanganan Mudah Layu diberi badge di samping kategori. Untuk ongkir yang butuh pin, tampilkan penjelasan dan keadaan input yang jujur.
+- Jadwal checkout memakai pemilih kalender/date picker yang ringkas, bukan dropdown tanggal panjang. Tanggal tutup dan tanggal tanpa slot dinonaktifkan; daftar hari tutup tetap terlihat. Modal metode pembayaran menampilkan logo dan pilihan kanal, COD proporsional, ikon kartu tersedia. Hindari menyatakan kanal tersedia jika merchant tidak mengaktifkannya.
+- Modal booking memperlihatkan status Simpan dan pesan validasi di dalam dialog. Checkbox booking sejajar dengan teks. Modal penjadwalan ulang dapat digulir, tombol terlihat, kanal Chat toko dihapus dari pengisian baru sampai fitur chat benar-benar tersedia.
 
-1. Verifikasi checksum dan ekstrak di folder privat.
-2. Jalankan `payload/private/bin/system-parameters.php --check` memakai
-   `RYLVA_ENV_FILE` rilis aktif. Harapan `configurationValid:true`,
-   `parameters:46`, `databaseChanges:0`; `persisted:0` boleh.
-3. Ekspor backup DB privat. Jeda hanya dua cron aplikasi dan tunggu job
-   yang sedang berjalan selesai; pertahankan job lain.
-4. Gunakan `update-existing-uat.sh`, bukan langsung `install.php`.
-5. Setelah `UPDATE_UAT=OK`, arahkan dua cron ke rilis baru, masing-masing satu
-   baris. Audit tetap setara 02:15 WIB; periksa zona waktu server.
-6. Jalankan worker sekali, lalu UAT. `processed:0` sah jika antrean kosong.
+### Aturan kode dan kerja
 
-Perintah updater:
+- `AGENTS.md` merupakan instruksi proyek. Clean Code, Allman Style untuk blok, camelCase, PascalCase class, konstanta global UPPER_SNAKE_CASE, spasi konsisten (2 atau 4 sesuai file), markup bertingkat banyak baris. Perbaikan hanya pada kode dalam lingkup yang diminta. Gunakan komponen dan layanan yang sudah ada.
+- Tidak melakukan refactor atau perapian massal, pindah stack/framework, reset/clean Git, hapus arsip, overwrite env, atau ubah data nyata tanpa kebutuhan dan otorisasi. Periksa perubahan pengguna sebelum commit; push setelah diminta. Gunakan repo dan branch yang benar.
+- Pemilik mengoperasikan browser dan hosting secara manual. Gunakan CLI dan fixture untuk review otomatis lokal, sesuai `AGENTS.md`. Jangan mengambil alih browser pemilik dengan Computer Use. Berikan langkah pengujian hosting yang tepat dan indikator keberhasilan.
+- Perhatikan keamanan dan audit setiap mutation. Gunakan bound parameters, CSRF, pengecekan scope/ownership, rate limit, validasi upload, optimistic version, transaksi dan idempotency. Simpan data bisnis dan audit bersama saat diperlukan. Pertahankan batas role dan mekanisme MFA, jangan membuka bypass di mode live.
+- Handoff tidak berisi `.env`, kunci provider, OTP, sandi, session cookie, PII, identitas dua pemegang akun atau data pelanggan. Jangan membaca/cetak rahasia untuk sekadar diagnosis. Gunakan contoh konfigurasi dan keluaran yang disanitasi.
+
+## 4. Topologi teknologi dan letak kode
+
+PHP Native 8.2+ (Composer PSR-4 `RylvaGreen\\`), PDO MySQL/MariaDB, HTML/CSS dan JavaScript vanilla, dependensi PHPMailer/Firebase PHP-JWT dan sodium compat. Tidak ada kewajiban migrasi framework. Node.js digunakan untuk preview, pemeriksaan routing, fixture dan browser test (runtime terkunci di `tools/testing/package.json`, Puppeteer). Dukungan PHP CLI 8.2 termasuk kebutuhan ekstensi di `composer.json`; verifikasi GD/WebP, fileinfo, curl dan PDO pada host ketika diperlukan.
+
+| Direktori/berkas | Kegunaan |
+| --- | --- |
+| `public/index.php`, `src/Bootstrap.php`, `config/routes.php` | Titik masuk, bootstrap dan pendaftaran rute. |
+| `src/Http/Controllers/` | Controller dan boundary HTTP; sebagian file warisan masih kerangka. Cek apakah rute terdaftar dan handler benar-benar ada. |
+| `src/Domain/` | Layanan bisnis Accounts, Audit, Catalog, Stock, BouquetCustomization, Orders, Payments, Notifications, Settings. |
+| `src/Infrastructure/` | Database/TransactionManager, Security, Payment, Mail, Courier, Integration dan adapter. |
+| `services/ShippingRateService.php`, `services/BiteshipTrackingService.php` | Implementasi layanan tarif pengiriman dan pelacakan yang telah ada di luar direktori Domain. Cek pemuatan service existing sebelum menambah kelas. |
+| `src/Support/` | Helper format rupiah, tanggal UTC/WIB, nomor pesanan, idempotency. |
+| `public/pages/{auth,public,customer,staff,superadmin}` | HTML permukaan user sesuai peran. Sumber desain incumbent. |
+| `public/assets/{css,js}/{shared,storefront,staff}` | Shell, token, renderer dan adapter per modul. Mode prototipe dan live berdampingan. |
+| `database/migrations/`, `database/schema/`, `database/seeds/` | Skema kanonis, migrasi, dan data awal; jangan impor dump di UAT aktif. |
+| `bin/`, `bin/cron/` | CLI yang mengelola migrasi/konfigurasi/staf, job periodik. |
+| `deploy/` | Runbook/gateway/installer berbagai tipe hosting. Cek apakah ditujukan domain utama atau UAT. |
+| `tools/maintenance/prepare-query-routing.cjs` | Adaptasi HTML/JS untuk URL hosting query, termasuk `adaptJavaScript`. |
+| `tools/preview/`, `tools/testing/`, `tests/` | Tools review, fixture, test integration dan browser. |
+| `storage/cache/`, `storage/reports/`, `storage/backups/` | Bukti test dan artefak lokal, tidak ikut Git. Jangan anggap tersedia setelah clone di komputer lain. |
+| `docs/`, `PRODUCT.md`, `DESIGN.md`, `AGENTS.md` | Spesifikasi, desain, ADR, aturan, instruksi dan dokumentasi. |
+
+### Lingkungan yang berbeda
+
+| Lingkungan | Alamat atau patokan | Arti |
+| --- | --- | --- |
+| Pratinjau lokal | `http://127.0.0.1:4178/` | Acuan desain prototipe Node; state contoh/in-memory mungkin tersedia. |
+| Review PHP | `http://127.0.0.1:4186/` | Aplikasi nyata dengan database fixture lokal, endpoint health dan API live. |
+| Fixture DB | MySQL 13367 atau MariaDB 13368 dari launcher sebelumnya | Isolasi dari data hosting; konfigurasi privat, periksa metadata lokal dan proses. |
+| UAT online | `https://uat.rylvagreen.biz.id/` | Pemilik mengetes transaksi melalui Midtrans Sandbox, Biteship Testing dan SMTP nyata ke akun uji. |
+| Domain utama | `https://rylvagreen.biz.id/` | Instalasi terpisah dari UAT; kesiapan produksi harus diverifikasi tersendiri. Jangan menyalin konfigurasi atau update UAT ke domain utama secara otomatis. |
+
+Jalankan aplikasi lokal dari root melalui `./start-local.cmd` (PowerShell) atau `bash ./start-local.sh` (Git Bash). Launcher memakai metadata `storage/cache/local-review/runtime.json`; bila file hilang, ikuti [runbook lokal](runbook/local-catalog-review.md) dan siapkan fixture yang tepat. Jangan reset DB untuk membuat launcher berhasil. Rute `/__local/catalog-admin` hanya untuk review fixture loopback, memanggil jalur autentikasi sandi/TOTP normal. Tidak boleh di-port ke kernel live atau diikutkan paket. `tools/preview/serve-dashboard.cjs` untuk prototipe; `tools/preview/serve-php.ps1` untuk PHP. `config/.env.testing` dan konfigurasi fixture bersifat privat.
+
+Aturan routing hosting. Web public root berada pada domain dan aplikasi/halaman privat di rilis. Hosting menggunakan `index.php?route=%2Fpages%2F...` atau `index.php?route=%2Fapi%2F...`; jangan bergantung pada rewrite Nginx. Gunakan helper `public/assets/js/shared/backend-client.js` dan adaptasi `prepare-query-routing.cjs`, sambungkan rute dalam `config/routes.php`. Semua halaman `pages/<area>/` memakai `../../assets/` sebelum adaptasi; jaga referensi relatif CSS, asset version dan query. Mode live dibedakan melalui `document.documentElement.dataset.backendEnabled`; renderer live harus menampilkan error API secara benar, tidak memuat ulang data demo sebagai fallback.
+
+### Migrasi dan data
+
+Daftar migrasi sumber saat snapshot: `0001_initial_schema.php`, `0002_security_runtime.sql`, `0003_customer_deletion_request.sql`, `0004_stock_balance_guards.sql`, `0005_audit_hash_v2.sql`, `0006_shipping_area_cache.sql`, `0007_material_inventory.sql`, `0008_bouquet_production.sql`, `0009_delivery_calendar.sql`, `0010_customer_remember_device.sql`, `0011_biteship_instant_rates.sql`, `0012_delivery_slot_daily_capacity.sql`, `0013_customer_operational_notes.sql`. UAT yang dilaporkan memasang Biteship R2 seharusnya memiliki struktur sampai `0012`; migrasi `0013` menambahkan tabel `catatan_pelanggan` untuk P1 Manajemen Pelanggan dan perlu diterapkan saat paket UAT Manajemen Pelanggan disiapkan. Status tabel yang sesungguhnya harus diperiksa secara read-only saat diperlukan; nomor terakhir bukan bukti migrasi pernah dijalankan di produksi. Gunakan CLI `bin/database.php` / installer yang sesuai. Migrasi baru wajib incremental, berjalan pada schema upgrade yang historis, tidak mengubah checksum lama, race-safe dan dapat dicoba ulang. Jangan mengimpor ulang `DB_RylVa_Green.sql` ke database berisi data.
+
+Nama tabel dan view penting untuk menelusuri transaksi (bukan daftar lengkap; verifikasi kolom, constraint, engine dan canonical migration sebelum menulis query):
+
+| Domain | Tabel atau view |
+| --- | --- |
+| Akun | `akun_pengguna`, `alamat_pengguna`, `sesi_login`, `identitas_eksternal`, `kode_verifikasi`, `batas_laju_permintaan`, `perangkat_pelanggan_diingat` |
+| Katalog | `produk`, `varian_produk`, `gambar_produk`, `kategori_produk`, `relasi_produk_kategori`, `atribut_produk`, `pilihan_atribut_produk`, `nilai_atribut_produk`, `nilai_atribut_varian` |
+| Stok jual | `lokasi_stok`, `batch_persediaan`, `stok_varian_produk`, `mutasi_stok_produk`, `riwayat_perubahan_stok_produk`, `reservasi_stok_pesanan`, `vw_stok_tersedia_checkout` |
+| Bahan produksi | `bahan_produksi`, `stok_bahan_produksi`, `mutasi_stok_bahan`, `riwayat_perubahan_stok_bahan`, `profil_bahan_produksi`, `batch_bahan_produksi`, `alokasi_bahan_produksi`, `detail_mutasi_bahan` |
+| Buket | `resep_buket`, `detail_resep_buket`, `profil_resep_buket`, `bahan_konfigurasi_buket`, `rakitan_buket_keranjang`, `konfigurasi_buket_pesanan`, `pilihan_buket_pesanan`, `kebutuhan_bahan_buket_pesanan`, `produksi_buket_pesanan`, `riwayat_status_produksi_buket`, `tindakan_produksi_buket`, `aksi_rakitan_buket` |
+| Keranjang/wishlist/order | `keranjang`, `item_keranjang_belanja`, `daftar_keinginan`, `item_daftar_keinginan`, `pesanan`, `item_pesanan`, `snapshot_produk_pesanan`, `riwayat_status_pesanan`, `catatan_pesanan` |
+| Pembayaran/aftercare | `percobaan_pembayaran_pesanan`, `peristiwa_pembayaran`, `pengembalian_dana`, `komplain`, `foto_komplain`, `permintaan_pembatalan`, `persetujuan_operasi_sensitif`, `rekonsiliasi_pembayaran_harian` |
+| Pengiriman & kalender | `pengiriman`, `foto_pengiriman`, `peristiwa_pengiriman`, `slot_pengiriman`, `tanggal_tutup`, `kapasitas_slot_tanggal`, `cache_tarif_biteship`, `zona_layanan_kurir` |
+| Audit & notifikasi | `log_audit`, `log_peristiwa_keamanan`, `antrean_keluar`, `notifikasi`, `pengaturan_sistem`, `kunci_pekerjaan_terjadwal` |
+
+Jangan mengandalkan nama tabel dari prototipe atau ERD lama jika schema/migrasi kanonis berbeda. `config/integrations.example.json`, `config/backend.example.json`, `config/deployment.example.json`, `config/security.php` dan `src/Config/IntegrationConfiguration.php` menjelaskan kontrak konfigurasi tanpa menyalin nilai rahasia. Pemeriksaan provider harus melaporkan mode, enabled/readiness, dan status yang disanitasi.
+
+## 5. Peta implementasi dan alur utama yang harus dipertahankan
+
+Catatan berikut merangkum sumber kode saat `677df70` dan hasil percakapan UAT. Fitur untuk tiap role, kasus negatif, konfigurasi merchant, serta hasil setelah reload/cron tetap memerlukan pengujian sesuai lingkup. Gunakan `config/routes.php` untuk kontrak definitif. Jangan membuat endpoint kedua bila fungsi sudah tersedia.
+
+### 5.1. Akun, autentikasi, keamanan, alamat dan privasi
+
+`src/Domain/Accounts/Services/` menangani registrasi, OTP, login, Google OIDC, reset sandi, ganti email, alamat, staf, pencabutan sesi, MFA dan deletion request. Controller ada di `src/Http/Controllers/Auth/`, `Customer/` dan `Staff/`/`SuperAdmin/`. Gunakan `SessionService`, `MySqlSessionHandler`, `CsrfTokenManager`, `MySqlRateLimiter` dan `TotpMfaService`. OIDC melalui `/auth/google/<action>` sesuai rute nyata, bukan token dari client yang tidak diverifikasi. Pemilik pernah berhasil login Google namun mengalami `ERR_TIMED_OUT` ke `accounts.google.com`; timeout halaman Google merupakan gejala konektivitas, bukan bukti secret atau redirect salah. Jangan ubah kredensial tanpa bukti.
+
+- Sistem mendukung akun pelanggan tamu/terdaftar, alamat lengkap dan pin untuk kurir lokal, serta privasi. `CustomerAddressService` mengatur alamat milik akun; pin penting untuk tarif Biteship Instan. Pertahankan batas alamat dari `P-26`.
+- Fitur Ingat saya telah ditambahkan khusus pelanggan selama 14 hari, pilihan eksplisit. `RememberedCustomerSession.php` dan migrasi `0010` mendukung cookie `__Host-rg_remember`, penyimpanan hash dan restorasi sesi. Terapkan cookie aman dan pencabutan token saat logout/perubahan keamanan sesuai kode. Jangan menambahkan fitur ini ke staf tanpa arahan pemilik.
+- Staf memakai login sandi/TOTP, scope role, kontrol sesi dan akun. Pemulihan MFA SuperAdmin tetap dua akun berdasarkan [ADR-005](adr/ADR-005-two-owner-superadmin-recovery.md). Akun awal berdasarkan [ADR-008](adr/ADR-008-initial-superadmin-customer-conversion.md). Jangan perlihatkan kredensial atau kode OTP.
+- Parameter sistem P-01 s.d. P-46 ditetapkan di `config/system-parameters.json` dan dipetakan oleh `config/parameters.php`, `SystemParameterCatalog`, `SystemParameterService` dan `SystemParameterStore`. Baca nilai aktif; default spesifikasi dapat berbeda dari pengaturan pemilik. Parameter sensitif/readonly diperlakukan sesuai layanan, termasuk audit dan persetujuan bila berlaku.
+- Manajemen Pelanggan Admin/SuperAdmin (`CustomerManagementService`, `CustomerAdminController`, `/api/staff/customers*`, `customers-live.js`, migrasi `0013_customer_operational_notes.sql`) telah menghubungkan daftar pelanggan nyata, ringkasan 30 hari WIB, pencarian/filter/sort/pagination, detail 5 tab (profil baca-saja dengan email tersamarkan, pesanan + tautan Manajemen Pesanan, alamat baca-saja, catatan operasional + tindak lanjut, aktivitas audit tersaring per peran), penonaktifan sementara (cabut sesi & perangkat diingat), pengaktifan kembali (SuperAdmin), anonimisasi (terhubung penuh ke `CustomerDeletionService` & tetap menjaga `/api/staff/customer-deletions*`), serta ekspor CSV teraudit (SuperAdmin).
+
+### 5.2. Kategori, Produk & Varian, SKU, foto, diskon dan stok barang
+
+Katalog publik menggunakan `PublicCatalogQuery`/`PublicCatalogRepository`, `/api/catalog`, `/api/catalog/product`. Staff memakai `TaxonomyService`, `ProductService`, `StaffCatalogProjection`, `ProductRepository`, `ProductSku`, `CatalogImageProcessor`, `CatalogMediaStorage`. Di UI live, editor/daftar mempertahankan renderer dan template yang sebelumnya disetujui.
+
+- Produk utama dengan kategori, kategori tambahan/atribut sesuai data, jenis produk, penanganan, satuan, berat/dimensi, foto dan status katalog. SKU otomatis dan manual dijaga keunikannya, termasuk produk single-SKU dan multi-varian. SKU lama tidak diganti hanya karena editor dibuka. Varian dan produk yang sudah direferensikan transaksi mempunyai batas perubahan/penghapusan dari layanan.
+- Diskon dievaluasi berdasarkan harga normal, harga diskon di bawah harga normal, serta awal/akhir periode yang sedang berlaku. PHP menghitung harga dan diskon SKU; UI hanya merender. Promo dan Koleksi Baru menampilkan data yang sesuai.
+- Stok bukan `UPDATE` counter bebas. Mutasi penerimaan, kerusakan/buang, penyesuaian opname, transfer lokasi lewat ledger. `StockLedgerService`, `StockReservationService`, `FefoBatchAllocatorService`, `CodStockCommitService` serta `CatalogStockMovements` menjaga konsistensi saldo/reservasi/batch. Ambang P-23 untuk persetujuan penyesuaian, maker-checker dan audit. Produk baru dapat memiliki 0 stok dan tetap ditampilkan Stok habis. Tidak membuat saldo tanpa mutasi.
+- Foto melalui upload validasi tipe/ukuran/dimensi dan penyimpanan privat media, disajikan lewat controller yang sesuai. Pertahankan shared media antar-rilis, jangan menimpa katalog aktif dengan foto contoh. Pembersihan orphan terkontrol tersedia di `bin/catalog-media-cleanup.php` dan `bin/catalog-image-process.php`.
+- Rute picker: `GET /api/staff/taxonomy` dan mutasi save/delete/option-save/option-delete; `GET /api/staff/products` dan save/delete/variant-delete/upload/stock-receipt/stock-workspace/stock-movement/stock-decision. Gunakan kontrak payload aktual, role check dan CSRF yang sudah ada.
+
+### 5.3. Bahan produksi, batch dan saldo bahan
+
+Modul terpisah dari stok produk jual. `MaterialInventoryRepository`, `MaterialInventoryService`, `MaterialStockService`, migrasi `0007`. Endpoint `GET /api/staff/materials`, mutasi `save`, `toggle`, `delete`, `movement`, `release`, `decision`.
+
+- Definisi bahan mencakup nama, kode, kelompok, satuan dasar, ketahanan, konversi satuan/kemasan, penyimpanan, ambang stok, harga modal, aktif. Kode bahan otomatis bila kosong untuk bahan baru (kode lama dipertahankan); pemilik meminta seperti SKU produk.
+- Penerimaan kemasan dikonversi ke satuan dasar. Kuantitas terukur dan desimal mengikuti representasi minor-unit layanan bahan, bukan floating-point bebas. Batch/kedaluwarsa, lokasi, saldo dan ketersediaan dikelola terpisah.
+- Mutasi penerimaan, rusak/layu/buang, transfer, opname, alokasi, pemakaian dan pelepasan tercatat. Periksa idempotency fingerprint, kunci baris, stok tersedia, approval dan batas saldo. Penyesuaian di atas P-23 memerlukan SuperAdmin lain. Riwayat tidak dibuang saat data bahan diedit.
+- Alarm stok bahan rendah/batch kedaluwarsa melalui `MaterialStockAlerts` dan cron notifikasi. Bahan yang masih direferensikan resep/ledger/produksi tidak boleh dihapus dengan SQL paksa.
+
+### 5.4. Buket Kustom & Produksi
+
+Layanan `src/Domain/BouquetCustomization/Services/` terutama `BouquetRecipes`, `BouquetOrders` dan `BouquetProduction`; migrasi `0008`. API pelanggan `/api/bouquet`, `/quote`, `/save`. API staf `GET /api/staff/bouquets`, POST `/save`, `/job`.
+
+1. Siapkan bahan aktif dan stok nyata melalui Bahan Produksi. Buat/aktifkan konfigurasi resep buket, pilihan variasi dan bahan dasar. Produk `BUKET_KUSTOM` harus terkait konfigurasi aktif; pesan peringatan jika belum aktif adalah alur yang memang dimaksud.
+2. Buket tampil di katalog dengan harga mulai dan Dibuat sesuai pesanan. Ketersediaan dihitung dari kebutuhan bahan dan lokasi, bukan memasukkan stok produk jadi fiktif. Foto/identitas di peracik berasal dari konfigurasi dan produk.
+3. Pelanggan meracik opsi yang diizinkan; bahan dasar ditampilkan dengan jelas (tidak dapat diubah). Quote server menghitung harga akhir, kuantitas, komposisi dan snapshot. Keranjang, overlay, dan checkout memakai rakitan yang sama; ubah rakitan membuka konfigurasi tersimpan. Produk biasa tetap memakai harga SKU.
+4. Checkout yang membuat order buket juga menyimpan pekerjaan produksi dari snapshot kebutuhan melalui `BouquetOrders::createProduction`. Tindakan produksi memerlukan pembayaran berhasil atau order COD yang memenuhi prasyarat status layanan. **Alur staf dimulai dari Manajemen Pesanan**, tautan/tindakan untuk item buket mengarahkan ke Buket & Produksi. Antrean produksi menampilkan pekerjaan/nomor pesanan serta kembali ke detail pesanan. Tidak memaksa staf mencari antrean di dua menu secara manual.
+5. Mulai rangkai (`start`) mengalokasikan bahan sesuai kebutuhan dan menghubungkan status order ke proses siap/menyiapkan. `consume` mencatat pemakaian aktual. `finish` mengalokasikan jika diperlukan dan mengonsumsi sisa yang dicadangkan sampai aktual sama dengan kebutuhan serta menandai `SELESAI_DIRANGKAI`. Alokasi mengurangi available, pemakaian mengurangi saldo fisik dan alokasi; jangan menghitung stok dua kali. Pekerjaan terminal tidak bisa dikonsumsi ulang. `issue`, `resume`, `release` mengikuti syarat status dan pemakaian; release setelah bahan benar-benar terpakai ditolak.
+6. Pemenuhan/serah kurir harus menunggu buket selesai dirangkai. Pembatalan mengikuti `OrderAftercare` dan `BouquetProduction::cancelOrder` agar alokasi dilepas dengan benar, serta penanganan bila bahan sudah terpakai. Jangan rollback fisik yang tidak benar.
+
+R4 mengatasi keranjang/checkout buket harga belum tersedia, bahan dasar, overlay rakitan, dan direct add SKU biasa. Pemilik menyatakan R4 dan checkout berhasil. Kalender R2 ikut membawa tautan alur pesanan/produksi. Pengujian end-to-end produksi selesai dan pengurangan saldo nyata di UAT masih perlu dicatat secara eksplisit bila pemilik belum mengonfirmasinya.
+
+### 5.5. Keranjang, checkout, payment gateway, COD dan rekonsiliasi
+
+`CartService`, `CheckoutService`, `CheckoutController`, `PaymentConfirmationAlgorithm`, `VendorPaymentGatewayAdapter`, `PaymentWebhookController`. API `/api/cart`, `/guest`, `/change`, `/merge`; Wishlist `/api/wishlist`, `/save`, `/merge`; `/api/checkout`, `/quote`, `/place`, `/order`, `/payment`; webhook POST `/webhooks/midtrans`.
+
+- Validasi seluruh item cart, harga, SKU, lokasi, stok, buket, alamat, berat, metode bayar dan jadwal dari server. Quote checkout terikat kepada owner/input, signature, expiry (kode sekarang 300 detik), layanan dan persetujuan. Place menggunakan idempotency dengan kunci bisnis, memeriksa kembali ketersediaan/quote saat commit dan menangani konflik. Jangan percaya subtotal atau status yang dikirim browser.
+- Online: reservasi dan commit stok selaras dengan konfirmasi gateway yang terverifikasi. Pembayaran terlambat/ganda, jumlah tidak cocok, metode berbeda atau dispute masuk penanganan yang sesuai; jangan membuat pesanan baru saat retry pembayaran. Pertahankan snapshot tagihan, riwayat T-code, outbox dan audit.
+- Status berdasarkan verifikasi server provider/webhook/polling, bukan callback JavaScript semata. Midtrans Sandbox untuk UAT, Snap embedded. Pilihan Sandbox QRIS, E-Wallet (GoPay, ShopeePay, OVO, DANA), VA (BCA, BNI, BRI, Permata, CIMB, Danamon, BSI), transfer bank (Mandiri bill), kartu kredit/debit; cek whitelist adapter dan kanal yang diaktifkan merchant sebelum menyatakan tersedia. `CheckoutService::onlineMethods()` saat ini membatasi production ke QRIS. Jangan membuka production kanal lain atau COD karena ada logo/opsi pada UI UAT.
+- COD bergantung pada order/layanan eligible. Pembayaran dapat Menunggu ketika order Siap diproses untuk COD tervalidasi. `CodStockCommitService` menjaga commit, bukti penerimaan pembayaran COD dan nominal terverifikasi. Booking COD Biteship menolak rute/layanan yang tidak mendukung atau akun Testing tanpa izin. Jangan paksa COD, mengaku sudah lunas, mengubah gateway config atau melengkapi bukti palsu.
+- Rekonsiliasi SuperAdmin tersedia melalui `PaymentReviewQueue`, `ManualPaymentEvidence`, `PaymentReconciliationController` dan `public/assets/js/staff/superadmin/payment-reconciliation-live.js`. Rute `/api/superadmin/payment-reconciliation` serta `/verify`, `/propose`, `/decide`, `/evidence`. Maker-checker bukti manual, otoritas SuperAdmin, pembatasan frekuensi, pembuktian provider dan audit. Menu Persetujuan Sensitif pusat masih memerlukan penghubung domain sendiri.
+
+### 5.6. Kalender Tutup, jadwal, lead time dan Biteship Instan/Same-Day
+
+Gunakan `DeliverySchedule`, `DeliveryCalendar`, `OrderCalendar`, `BiteshipInstantRates`, `BiteshipSandboxBooking`, `TrackingCourier`, layanan ongkir yang sudah ada, `config/shipping_config.php`. API staf `GET /api/staff/calendar` dan POST `/add`, `/edit`, `/reopen`, `/capacity`, `/reschedule`. Migrasi 0009, 0011, 0012. RajaOngkir untuk tarif yang sesuai produk/pengiriman reguler; Biteship untuk tarif lokal koordinat, booking Testing dan tracking yang sudah tersedia. Jangan mengganti konfigurasi RajaOngkir pada pekerjaan Biteship jika tidak diperlukan.
+
+**Keputusan jadwal pemilik:** pemesanan produk segar fleksibel dalam rentang slot, agar pelanggan siang tidak otomatis terlempar ke besok. Lead time efektif segar 2 jam, buket standar 3 jam, buket kustom mengikuti P-06 (default 4 jam), Tahan Lama mulai H+1 (default P-06). Untuk pesanan campur mudah layu gunakan lead maksimum dari item yang relevan. `pickupWithinSlot()` mengambil waktu terbesar antara awal slot dan waktu siap, membulatkan waktu siap ke kuartal jam berikutnya. Pickup harus sebelum akhir slot. Jadwal slot default Pagi 08–12, Siang 12–16, Sore 16–20 WIB; cek konfigurasi aktual. P-07 membatasi tanggal terjauh. Contoh segar 13.10 + 2 jam → siap 15.10, dibulatkan 15.15, masih mungkin di slot Siang bila kuota/kurir tersedia. Standar 17.42 + 3 jam lewat 20.00 sehingga gunakan hari berikutnya. Hindari menafsirkan slot akhir 20.00 sebagai jam mulai atau mengizinkan pickup tepat setelah toko tutup.
+
+- Override kapasitas harian khusus tanggal (`kapasitas_slot_tanggal`) terpisah dari default di `slot_pengiriman`. Kapasitas 0 menutup slot pada cakupan yang dipilih. Override dapat dihapus untuk kembali default. Pesanan terjadwal dipertahankan bila kuota diubah. Penghitungan slot memasukkan pesanan mudah layu yang belum batal; locking dan `expectedCapacity` menghindari perubahan stale. Setting Pagi global 0 dari versi sebelum R2 mungkin masih ada; buka default secara eksplisit bila diperlukan, kemudian gunakan override tanggal.
+- Tanggal tutup tidak dapat dipilih. Kalender staf menunjukkan tanggal tutup, kapasitas, pesanan terdampak dan audit. Penjadwalan ulang membutuhkan tanggal/slot valid, persetujuan pelanggan melalui kanal yang benar, waktu kesepakatan, alasan; periksa kondisi order/shipment editable, quote/tarif yang sudah terikat dan sinkron target produksi. Kirim notifikasi dan email. Jangan menyunting pesanan historis atau jadwal yang sudah tidak dapat dipindah dengan update SQL.
+- Checkout untuk Mudah Layu butuh titik asal dan alamat gudang lengkap, kode pos, pin pelanggan, berat/dimensi item, slot/pickup valid, dan layanan yang tersedia dari provider. Kota/radius layanan mengikuti hasil tarif API. Pesan kurir gagal adalah keadaan yang harus dapat dipulihkan, bukan izin menciptakan tarif 0 atau layanan palsu pada UAT.
+- Pemilik memilih referensi Gedung Sate untuk Testing UAT. Paket R2 menyediakan `configure-gedung-sate-uat.sh`, menetapkan alamat Jl. Diponegoro No. 22, Citarum, Bandung Wetan, Kota Bandung, Jawa Barat 40115 serta koordinat rujukan `-6.90265, 107.61878`, menyimpan konfigurasi khusus Biteship tanpa mengubah RajaOngkir. Sebelum produksi, pemilik harus memakai titik asal toko/gudang sesungguhnya. Konfigurasi hosting mungkin berubah setelah snapshot, periksa sanitized readiness bila relevan.
+- Booking melalui modal Serahkan ke kurir. Pesanan Testing harus layak diserahkan, layanan/kurir, waktu pickup, kontak gudang dan bukti sesuai kebijakan. Booking memvalidasi hasil provider dan menggunakan referensi yang sama saat recovery; kegagalan setelah request harus dipastikan dengan dashboard Testing sebelum mencoba kembali. Simpan resi/reference dan status sebenarnya. Tracking tidak boleh menandai berhasil dari asumsi karena widget memiliki tracking ID. `BiteshipSandboxBooking` sengaja dibatasi staging/sandbox; pengujian sukses bukan bukti dukungan booking kurir produksi.
+
+### 5.7. Manajemen Pesanan, pengiriman, riwayat dan komplain
+
+`OrderReader`, `OrderHistory`, `OrderFulfillment`, `OrderAftercare`, `OrderComplaints`, `MidtransRefundService`. Rute pelanggan GET `/api/orders`, `/api/orders/detail`, foto dengan ownership; POST `/api/orders/complete`, `/aftercare`, `/complaint-upload`. Staff GET `/api/staff/orders`, `/detail`, `/complaint-photo`; POST `/api/staff/orders/action`, `/aftercare`. Gunakan role/session/versi order, transaksi, foto bukti terotorisasi dan audit.
+
+Alur umum `MENUNGGU_PEMBAYARAN` → `SIAP_DIPROSES` → `SEDANG_DISIAPKAN` → `DIKIRIM` → `TERKIRIM` → `SELESAI`, dengan cabang `DIBATALKAN` / `PERLU_PENANGANAN` sesuai kondisi. Action staf `prepare`, `handoff`, `delivered` dan transisi T_07/T_09/T_12; penerimaan/auto-complete T_13. `Terkirim` berarti paket sudah diterima menurut bukti/status, berbeda dengan `Dikirim` (serah kurir). Histori status pengiriman/resi dan pembayaran tetap tersaji. Pembayaran dan status refund mempunyai rangkaian terpisah.
+
+- Pembatalan pelanggan sebelum disiapkan mengikuti ketentuan dan refund eligible. Setelah disiapkan perlu keputusan toko, buket yang sudah dirangkai dan produk segar mengikuti pembatasan. Retur, pemeriksaan kelayakan jual dan pemulihan stok memakai aftercare/ledger, bukan mengembalikan saldo setiap refund secara otomatis.
+- Pengajuan komplain tersedia saat `TERKIRIM` dan masih dalam jendela P-11 (default 24 jam). Foto bukti mengikuti P-27 dan P-42. Tiket KP-... merupakan referensi yang dapat dicari lewat search pesanan staf beserta nomor RV. Kategori layu/rusak/salah pesanan/kurang item/terlambat/tidak diterima sesuai jenis produk. Jangan mengubah status komplain agar melewati batas bukti atau menghukum semua pesanan.
+- Status komplain `DIAJUKAN`, `DALAM_TINJAUAN`, `DISETUJUI`, `DITOLAK`, `DIESKALASI`, `SELESAI`. Toko memberi respons dan keputusan pengganti tanpa biaya, refund sebagian/penuh, atau tolak dengan alasan. Hasil terlihat di pelanggan. Banding sesuai P-17. R8 menambah eskalasi tenggat respons awal: jika `DIAJUKAN` dan belum ada respons pertama sampai P-12 (default 24 jam), cron menandai `DIESKALASI`, badge **Lewat Tenggat**, alih penanganan ke SuperAdmin, audit `ORDER_COMPLAINT_DEADLINE_ESCALATED`. Bedakan eskalasi tenggat dari banding melalui `jumlah_pengajuan_banding`. Pesanan tetap ditahan sampai komplain selesai. Jangan auto-close tiket yang dibiarkan Admin.
+- Refund dari komplain yang disetujui mula-mula `DIAJUKAN`. `MidtransRefundService::decide()` menolak pengaju yang menyetujui sendiri **termasuk SuperAdmin**. Di atas P-18 hanya SuperAdmin berbeda yang dapat menyetujui. Pemilik pernah bertanya apakah SuperAdmin boleh mengajukan sendiri serta ACC sendiri; sumber saat snapshot masih menerapkan maker-checker. Jangan menafsirkan pertanyaan tersebut sebagai persetujuan mengganti kebijakan. Refund otomatis sistem pada penyebab yang diizinkan memakai jalur terpisah. Pengajuan/approval manual, batas nominal pembayaran terverifikasi dan status dispute diperiksa.
+- Refund `DISETUJUI` mengubah status pembayaran menjadi `REFUND_DIPROSES`; action **Proses atau periksa refund** atau cron memanggil/poll provider. `BERHASIL` baru setelah kecocokan ref refund, amount, currency, method dan konfirmasi Midtrans. Penuh → `DIKEMBALIKAN_PENUH`, sebagian → `DIKEMBALIKAN_SEBAGIAN`. Proses retry/manually escalated tetap tercatat. P-19 memuat target kerja refund; status provider dan waktu bank berbeda dari target pemrosesan internal.
+- Cron `bin/cron/auto-complete-orders.php` berurutan menjalankan `escalateOverdue()`, `settleDecisions()`, `OrderFulfillment::completeExpired()`, cleanup bukti orphan. Keputusan tolak tanpa banding setelah tenggat P-17 dapat selesai. Komplain refund disetujui dan refund `BERHASIL` → tiket `SELESAI`; refund ditolak mengembalikan tinjauan/banding. Ketika tidak ada tiket terbuka, order `TERKIRIM` dapat `SELESAI` jika jendela komplain berakhir **atau** telah ada tiket `SELESAI`. Jalur penerimaan manual juga menolak komplain terbuka. Tidak ada auto-complete selama komplain masih terbuka.
+
+### 5.8. Pusat Notifikasi dan SMTP
+
+`BusinessNotifications`, `NotificationEvents`, `NotificationJobs`, `StoreUpdateNotifications`, `MaterialStockAlerts`, `NotificationController`, `BusinessMailWorker`, `SmtpMailTransport`. Sumber notifikasi nyata `notifikasi` + `antrean_keluar`, eventKey hash per penerima. Jangan mengirim email langsung dari JS atau mengulang kirim pada setiap read. Transaksi menulis outbox idempotent; worker mengirim dan mencatat hasil/retry. Recipient dipilih sesuai role dan akun aktif, tautan menuju detail yang diotorisasi.
+
+- Pesanan dibuat, pembayaran, pengiriman, terkirim, komplain/keputusan/banding, refund, eskalasi dan penjadwalan ulang memberi informasi pelanggan dan staf sesuai event. Notifikasi transaksi dapat masuk email SMTP nyata; pemilik sudah mengonfirmasi email ke pelanggan dan staf diterima.
+- Pemilik menemukan urutan email terbalik. Dashboard update mengatur worker mengirim email transaksi berurutan per order/penerima, email berikutnya menunggu sebelumnya dan jeda; Gmail sering menampilkan pesan terbaru di atas, bedakan urutan pengiriman dari tampilan inbox. Uji order dibuat dahulu lalu pembayaran sukses, tanpa duplikasi saat poll. Latensi SMTP eksternal tetap bergantung provider.
+- Update Sistem pelanggan (produk baru, promo berlangsung, stok wishlist menipis, pengumuman maintenance toko oleh SuperAdmin) memakai in-app (`DASBOR_INTERNAL`, `email=false`) saat snapshot. Pengumuman pemasaran tidak mengubah mode layanan. Email keamanan/transaksi dan alarm operasional staf mengikuti kebijakan event yang tersendiri, jangan menonaktifkan seluruh SMTP karena update sistem tidak masuk Gmail. Pengiriman pemasaran email memerlukan keputusan pemilik dan alur yang tepat.
+- API `GET /api/customer/notifications`, `/api/staff/notifications`; POST masing-masing `/read`, serta POST `/api/staff/notifications/announcement` untuk SuperAdmin. Gunakan `notification-popover.js`, shell pelanggan/staf dan halaman pusat notifikasi. Scope read per akun; kartu unread dan status email berbasis data.
+- Cron `bin/cron/business-notifications.php` / wrapper UAT `run-business-notifications-uat.sh` per menit dan `business-notifications.log`. Worker berbeda dari OTP/auth outbox. Gunakan SMTP existing, hindari memindah/mencetak rahasia SMTP, mengaktifkan broadcast tak diminta atau mengirim data pelanggan sungguhan untuk tes.
+
+### 5.9. Dashboard Operasional dan Laporan Operasional
+
+Dashboard `OperationalDashboard`, `AdminDashboardController`, `staff-dashboard-live.js`; API `GET /api/staff/dashboard`. Ringkasan/pintasan, antrean dan pencarian dari DB, klaim prioritas pesan/komplain/refund/stok mengikuti keadaan. Revisi Dashboard/Notifikasi telah dilaporkan berhasil pemilik.
+
+Laporan Operasional terbaru: `src/Domain/Orders/OperationalReport.php`, `src/Http/Controllers/Staff/OperationalReportController.php`, `public/pages/staff/operational-report.html`, CSS/JS `staff/reports/operational-report.*`. API `GET /api/staff/operational-report`, hanya Admin/SuperAdmin yang berwenang.
+
+- Ringkasan, Pesanan dengan periode tanggal dibuat/tanggal kirim, Produk terlaris unit dipesan per SKU/satuan (pesanan batal dikecualikan), Stok & bahan dengan saldo fisik dan reservasi/alokasi, riwayat mutasi selama periode, Produksi buket dengan target/jadwal atau tanggal dibuat, Pengiriman dengan jadwal atau waktu serah/tanggal dibuat yang tepat. Tabel memuat filter, tautan detail yang relevan, dan ekspor CSV sesuai hasil aktif.
+- Ringkasan stok adalah saldo **terkini** walau periode laporan lampau, tidak menyatakan saldo historis tanpa rekonstruksi ledger. Produk terlaris memakai nama/SKU snapshot, kategori produk saat ini. Produk dibuat sesuai pesanan dihitung melalui laporan pekerjaan dan bahan, hindari stok produk jadi sintetis. Bedakan unit jual dari pesanan dan omzet.
+- Mode backend harus memakai data API; error bisa di-retry dan periode kosong menunjukkan kosong dengan teks simetris. Akses harus berizin, responsive sesuai desain. Jangan menampilkan demo ketika DB gagal. Uji URL query routing, filter per tab, ekspor hasil, dan cocokkan dengan ledger/pesanan DB.
+- Laporan Keuangan SuperAdmin juga memiliki endpoint/backend `FinancialReport` (`/api/superadmin/financial-report`, periode current/previous 28 hari dan perbandingan, online/COD/refund/antrean rekonsiliasi), frontend live inline pada `financial-report.html`. Kode ini telah ada; roadmap peningkatan harus memperluas serta menguji fungsi existing sesuai desain dan kebutuhan pemilik, tidak membuat sistem paralel dan tidak menganggap seluruh laporan keuangan sudah terbukti UAT.
+
+## 6. Status implementasi dan bukti penerimaan
+
+Gunakan label **UAT dikonfirmasi** jika pemilik menyatakan hasil secara jelas; **lokal** bila ada implementasi atau fixture, **perlu UAT** bila belum ada bukti online; **sebagian** jika fungsi tertentu masih prototipe. Installer sukses hanya membuktikan tahap pemasangan yang dilaporkan, belum semua skenario fitur. Jangan mengulang tes yang sudah diterima tanpa regresi relevan.
+
+| Area | Keadaan pada snapshot | Bukti/hal yang tersisa |
+| --- | --- | --- |
+| Akun pelanggan & staf/MFA/Google/SMTP auth, audit dan parameter | Implementasi, sebagian UAT lama dikonfirmasi | Handoff historis mencatat verifikasi email, login, reset, ganti email, Google dan pencabutan sesi staf; uji pemulihan dua akun/isolasi audit dan kasus negatif tersisa bila relevan. |
+| Katalog + taksonomi/Produk & Varian | Implementasi aktif; pemilik melanjutkan setelah produk dan bahan | Foto, SKU, diskon terjadwal, mutasi/persetujuan stok. Jangan klaim tiap edge case sudah UAT. |
+| Checkout Midtrans Sandbox dan pesanan reguler | UAT pembayaran dikonfirmasi | Pembayaran nyata Sandbox, flow COD/kurir bergantung izin. |
+| Komplain keputusan non-refund | UAT dikonfirmasi | Pesanan `RV-261205-8468ED` selesai dan tiket dapat dicari setelah R6. |
+| Komplain + refund QRIS | UAT refund berhasil dikonfirmasi | Pesanan `RV-261217-8D076E`, tiket `KP-38c40177f9c35ff0`, refund Rp37.000. Pemilik menunjukkan Midtrans Refund dan UI pelanggan Refund Berhasil. R7 badge hijau terpasang; penutupan otomatis order tersebut belum dilaporkan secara definitif. |
+| Komplain lewat tenggat R8 | Implementasi, menunggu waktu UAT | Pastikan cron eskalasi, badge, role dan penahanan. Tidak ada konfirmasi independen tiket telah melewati tenggat. |
+| Notifikasi dan email bisnis | UAT dikonfirmasi | Pelanggan dan staf menerima email; pemilik menyatakan update berikutnya berhasil. Uji urutan email untuk pesanan baru bila ada regresi. Sistem pelanggan in-app. |
+| Produk/Bahan Produksi | Pemilik menyatakan bahan berhasil | SKU/kode bahan, mutasi, FEFO, persetujuan dan saldo nyata perlu dicocokkan bila alur disentuh. |
+| Buket Kustom R4 | Checkout berhasil menurut pemilik | Integrasi resep, bahan dan antrean ada; UAT akhir produksi/ledger belum dikonfirmasi eksplisit. |
+| Kalender R2 | Pemasangan dikonfirmasi | Tanggal tutup, kapasitas, reschedule dan email perlu skenario end-to-end yang terdokumentasi. |
+| Ingat saya 14 hari | Fitur dan paket tersedia, screenshot login pemilik | Persistensi setelah restart browser, logout/revocation masih perlu bukti manual bila belum diuji. |
+| Biteship Instan R2 dan asal | Pemasangan serta checkout/pembayaran Mudah Layu dikonfirmasi | Booking dan tracking dari `RV-261221-E239A8` belum lulus, karena modal Simpan sebelumnya tidak memberi feedback. Uji setelah Laporan Operasional R2. |
+| Laporan Operasional + fix booking & kalender R2 | UAT dikonfirmasi pemilik (24 Des 2026) | Pemilik melaporkan UAT selesai dengan sukses. |
+| Manajemen Pelanggan Admin/SuperAdmin (P1 + R2) | R1 UAT dikonfirmasi; R2 siap pasang & lokal lulus penuh | R1 terpasang, cabut sesi & aktivasi ulang terkonfirmasi pemilik. R2 menambah notifikasi akun diblokir (email & Google) serta pencarian non-blocking; lulus auth HTTP (158 cek), Google OIDC (50 cek), penghapusan akun (20 cek), integrasi (50 cek), dan E2E browser query-routing. |
+| Rekonsiliasi/keuangan/audit/staf/parameter | Ada endpoint serta sebagian UI live dan tes sebelumnya | Teliti yang sudah aktif; perlu penyelesaian fitur dan UAT yang tersisa. |
+| Persetujuan Sensitif pusat, bantuan/status staf | Sebagian/prototipe | `SensitiveOperationController` masih kerangka dan tidak ada route pusat. Bantuan/status memakai data/support renderer, perlu audit cakupan dan sambungan nyata yang diperlukan. |
+
+Referensi status/order di tabel adalah pengenal pengujian dari pemilik, bukan record sumber yang bisa diedit agen. Jangan membuka data pelanggan lain untuk memverifikasi.
+
+## 7. Deployment UAT dan paket incremental
+
+### Topologi hosting terbaru yang diketahui
+
+| Item | Nilai |
+| --- | --- |
+| Akun shell pemilik | `berryl`, tanpa asumsi sudo |
+| Parent hosting | `/home/berryl/public_html` |
+| Web root UAT | `/home/berryl/public_html/uat.rylvagreen.biz.id` |
+| Folder privat UAT | `/home/berryl/public_html/_rylva_green_uat` |
+| Rilis privat aktif terakhir tampak pada log | `/home/berryl/public_html/_rylva_green_uat/releases/20261205_082142_eee74780` |
+| Web gateway UAT | `uat.rylvagreen.biz.id/index.php`, merujuk rilis aktif |
+| PHP CLI | `/usr/bin/php` (historis host PHP 8.2) |
+| Profil audit hosting | `shared-account-uat`, verifikasi produksi independen masih diperlukan [ADR-007](adr/ADR-007-shared-account-hosting-uat.md) |
+
+Domain utama historis menggunakan `_rylva_green_private` dan `rylvagreen.biz.id`; rujuk handoff lama hanya bila pekerjaan ditujukan ke domain utama. **Jangan menyamakan dua instalasi.** Banyak ZIP incremental UAT Desember memodifikasi rilis aktif dengan satu ID tetap. ID rilis tidak membuktikan semua patch aktif. `index.php` yang aktif, manifest paket dan referensi file HTML privat/current CSS/JS publik menentukan keadaan aktual.
+
+### Urutan paket lokal Desember dan prasyarat
+
+Setiap baris merujuk `storage/reports/<folder>/<nama>.zip`. Sebagian rilis awal adalah sejarah; jangan menginstal semua paket ulang berurutan. Ikuti paket terakhir yang berhasil dipasang dan prasyarat patch berikutnya. Periksa README/manifest masing-masing. Banyak ZIP diabaikan Git; clone baru tidak otomatis memilikinya. Beberapa paket manual historis mengandung env privat; tidak semua aman dibagikan.
+
+| Folder | Arsip atau keluarga | Konteks |
+| --- | --- | --- |
+| `uat-akun-qris-ongkir`, `uat-kurir` | 20261205 | Akun, QRIS dan tarif/kurir tahap awal. |
+| `uat-deploy` | `rylva-uat-payment-c4f49ff.zip` | Integrasi pembayaran UAT, 11 Desember. |
+| `uat-tracking-tabs`, `uat-cod-biteship`, `uat-account-payment-tracking`, `uat-biteship-tracking` | 20261213, COD R2 | Tracking, COD, pembayaran/account. Periksa paket spesifik saat menelusuri baseline CSS/JS. |
+| `uat-lokasi-kurir` | 20261217 | Lokasi layanan/kurir. |
+| `uat-komplain` | `rylva-uat-komplain-20261217-r8.zip` | R5 cron/rollback, R6 pencarian dan modal, R7 badge, R8 eskalasi. Jangan rollback seluruh rilis ke snapshot R5 setelah pengguna memakai fitur baru. |
+| `uat-notifikasi` | `rylva-uat-notifikasi-20261219-r2.zip` | R2 penyesuaian baseline; notifikasi/SMTP outbox dan cron. |
+| `uat-dashboard` | `rylva-uat-dashboard-20261219.zip` | Dashboard live, bell/pintasan, pemisahan Pesanan/Sistem, email tersusun. |
+| `uat-produk` | `rylva-uat-produk-20261220.zip` | Produk/varian/foto/SKU/diskon/stock-workspace. |
+| `uat-bahan` | `rylva-uat-bahan-20261220.zip` | Bahan produksi, migrasi 0007, perbaikan preview dan badge lonceng. |
+| `uat-buket` | `rylva-uat-buket-20261220-r4.zip` | Buket produksi, migrasi 0008 pada seri awal, R4 checkout/overlay/material tetap/direct add. |
+| `uat-kalender` | `rylva-uat-kalender-20261220-r2.zip` | Migrasi 0009, perubahan jadwal dan alur buket/pesanan. |
+| `uat-ingat-saya` | `rylva-uat-ingat-saya-20261220.zip` | Migrasi 0010. |
+| `uat-biteship-instan` | `rylva-uat-biteship-instan-20261221-r2.zip` | R1 migrasi 0011, R2 migrasi 0012, date picker, metode pembayaran, origin UAT. Pemilik mengonfirmasi pemasangan R2 dan checkout. |
+| `uat-laporan-operasional` | `rylva-uat-laporan-operasional-20261221-r2.zip` | Laporan Operasional live & perbaikan modal booking/kalender. Pemilik mengonfirmasi UAT selesai dengan sukses (24 Des 2026). |
+| `uat-pelanggan` | **`rylva-uat-pelanggan-20261224-r2.zip`** | R1 (`rylva-uat-pelanggan-20261224.zip`, migrasi `0013`) terpasang & dikonfirmasi pemilik. R2 menambah notifikasi akun diblokir (email & Google) serta pencarian non-blocking (`v20261224-pelanggan-r2`, ukuran `24.844` byte, SHA-256 `dcff40a2eb7d739d2be2dfe3d14f663ad46292116d088a6bfd976f3cad109486`). |
+
+### Paket yang perlu diuji sekarang — Laporan Operasional R2
+
+Arsip: `D:/rylva-green/storage/reports/uat-laporan-operasional/rylva-uat-laporan-operasional-20261221-r2.zip`, ukuran 32.111 byte, SHA-256 `4c85117f15ef3c03369fbc577943af869ca59d9fe04241cb2b686b5114a17de9` pada snapshot. Top directory memiliki nama yang sama tanpa `.zip`. Sumber staging berisi `prepare.php`, `update-uat.sh`, `patches.json`, `asset-patches.json`, `page-assets.json`, `new-files.txt`, `assets.txt`, `payload/`, `verify.php`, `README.txt`, `SHA256SUMS`.
+
+Perintah pemilik setelah upload ZIP R2 hanya ke privat UAT:
 
 ```bash
-bash /home/berryl/public_html/_rylva_green_private/rylva-deploy-20261128_094629_352d216d/update-existing-uat.sh /home/berryl/public_html 20261128_040027_3f2d8f20
+cd /home/berryl/public_html/_rylva_green_uat &&
+paket=$(mktemp -d "$PWD/.pasang-uat.laporan-operasional-r2.XXXXXXXX") &&
+unzip -q rylva-uat-laporan-operasional-20261221-r2.zip -d "$paket" &&
+bash "$paket/rylva-uat-laporan-operasional-20261221-r2/update-uat.sh"
 ```
 
-Harapan: `PARAMETERS_PREFLIGHT=OK`, `MAINTENANCE=OK`,
-`GATEWAY_ACTIVATION=DEFERRED`, `OWNER_CONFIG_PRESERVED=OK`,
-`ANCHOR_PRESERVED=OK`, `PARAMETERS_POSTFLIGHT=OK`, lalu **`UPDATE_UAT=OK`**.
-`DEFERRED` saja belum berarti selesai. Gunakan
-[cron baru](../storage/reports/staging/manual/cron-20261128_094629_352d216d.txt).
+Indikator `LAPORAN_OPERASIONAL_DB=OK`, `UPDATE_UAT=OK`, `LAPORAN_OPERASIONAL_R2_UAT=OK`. Ulangan yang sama dapat menampilkan `UPDATE_UAT=SUDAH_TERPASANG`. R1 berhenti sebelum publish dengan `Struktur berkas aktif berbeda: assets/css/staff/orders/orders-queue.css`, cadangan terbuat. R2 memperbaiki baseline tersebut dengan stylesheet tambahan khusus booking dan modal kalender, dan mengganti JS/CSS laporan pada halaman laporan menggunakan aset versi baru. R2 mempertahankan CSS shared lama, menambal dua JS booking/kalender aktif, dan memeriksa PHP serta database. Nama aset memakai `v20261221-operasional-r2`. Kode aplikasi commit 677df70 memuat perbaikan yang ekuivalen dalam stylesheet asal; perbedaan paket UAT ini disengaja untuk kompatibilitas installer. Tidak perlu rollback R1 jika preflight berhenti pada pesan tersebut.
 
-Updater menunda aktivasi gateway sampai konfigurasi pemegang, jangkar dan
-parameter terverifikasi. Bila gagal, hentikan langkah berikutnya dan analisis
-keluaran yang disanitasi. Sesudah maintenance dimulai, kegagalan mempertahankan
-503. Jangan memaksa env, mengulang installer dengan ID sama, menimpa gateway
-yang diedit pemilik atau melewati pemeriksaan. Format parameter historis
-tidak dikenal ditolak; jangan menghapus data atau memakai `--initialize`
-sebagai jalan pintas.
+Pengujian paket R2 lokal yang telah dilakukan: simulasikan CSS awal dan CSS paket pengiriman 4 Desember yang mereproduksi kegagalan R1 identik; R2 lolos keduanya, 6 perubahan berkas privat pada pass pertama dan 0 pada pass kedua. Verifikasi referensi kedua overlay, satu link per halaman, checksum ZIP internal, `php -l`, `node --check` dan `bash -n` lulus. R1/R2 generator dan simulasi berada di `storage/cache/build-operational-report-uat.py`, `build-operational-report-r2-uat.py`, `verify-operational-report-r2-uat.py`; cache ignored. Tes fitur database/browser sebelumnya memakai source aplikasi; pengujian staging R2 membuktikan persiapan/kompatibilitas dan idempotensi, **belum eksekusi instalasi pada host aktual**.
 
-## 4. Hosting dan penerimaan sebelumnya
+### Aturan membangun ZIP berikutnya dan mengatasi mismatch
 
-| Komponen | Nilai |
+Ini penting karena error `Struktur berkas aktif berbeda` pernah terjadi di MidtransRefundService, CheckoutService dan orders-queue.css pada paket yang dibangun dari baseline berbeda. Jangan mengulang strategi full overwrite hanya supaya install lolos.
+
+1. Catat commit sumber, tujuan paket, paket UAT terakhir diketahui berhasil, migration yang perlu ada, aset aktif yang dirujuk halaman. Periksa isi arsip tahapan sebelumnya yang masih tersedia dan perbedaan dengan sumber. Gunakan sumber dan baseline aktif yang sesuai. Jika data belum cukup, minta informasi metadata/hash/fragment terarah yang disanitasi, jangan minta seluruh env.
+2. Gunakan update incremental: patch PHP/JS terarah dengan pemeriksaan konteks/idempotensi yang memadai, file baru sesuai module, asset version baru supaya cache aman. Untuk CSS shared yang telah dipatch beberapa versi, overlay scoped pada halaman terkait lebih aman bila efek setara dan tidak mengubah desain. Jangan menghapus pemeriksaan anchor/mismatch, menimpa file aktif yang belum dipahami, atau memaksa patch terhadap data lain.
+3. Mode query routing UAT wajib diuji: jalur dan URL hasil render, asset loader, dynamic links, API route dan navigasi. Adapt JS yang di-copy dari source dengan helper repo. Gunakan `../../assets/` dan versioning yang mengikuti konvensi installer; periksa referensi payload vs `assets.txt`/manifest.
+4. ZIP lokal: nama paket dan nomor revisi unik, `README.txt`, perintah bash `update-uat.sh`/helper, `SHA256SUMS`, manifest/daftar file, perubahan schema bila ada, backup dan recoverability. Installer memeriksa parent, gateway dan rilis aktif, menolak path/symlink tidak sah, mengunci, menyiapkan semua kandidat sebelum publish, lint/cek, backup, publish atomik, verifikasi DB, dan mengembalikan file yang diubah bila gagal. Ulangan idempotent. Gunakan idiom installer UAT increment yang sukses, bukan installer full release warisan tanpa memeriksa tujuannya.
+5. Jangan memasukkan `.env`, bootstrap staf privat, data pengguna/DB nyata, cookie, foto bukti pelanggan, folder `storage` penuh atau artefak fixture ke patch UAT. Konfigurasi aktif/merchant/SMTP yang sudah ada dipertahankan. Migrasi baru wajib additive dan diuji pada schema baru serta upgrade yang berisi data.
+6. Uji minimal lint file yang berubah, integrasi normal dan negatif, mode query routing, fixture DB dengan keadaan sebelumnya, prepare lalu ulang, verifikasi SHA ZIP. Bila perubahan menyentuh CSS shared atau halaman dengan referensi aset jamak, uji minimal baseline awal dan versi paket terakhir yang diketahui. Jangan menyatakan pengujian staging berhasil jika hanya lint.
+7. Berikan nama file unduhan yang klik-able, perintah Bash lengkap, indikator sukses, skenario tes setelah pasang, serta batas pengujian lokal. Pemilik mengunggah/menjalankan di hosting sendiri. Simpan versi gagal untuk audit; jangan menimpa ZIP lama dengan isi baru menggunakan nama yang sama.
+
+### Cron dan pemeliharaan yang perlu dipertahankan
+
+- `bin/cron/auto-complete-orders.php` untuk eskalasi komplain, settlement dan penyelesaian order; `refund-retry.php` untuk refund; `poll-midtrans-payments.php`/poll payment yang dipakai konfigurasi aktif, `poll-courier-status.php` jika sudah dipasang; `business-notifications.php` untuk email transaksi/reminder/alert; cron OTP/auth dan audit sudah ada sejak M1.
+- Job lain di `bin/cron/` seperti expiry order/reservasi, rekonsiliasi/consistency stock, retention, security monitor, audit verification, cleanup, payment reminder, PH timeout perlu audit apakah benar diimplementasikan dan terdaftar. Keberadaan file atau nama job tidak membuktikan eksekusi cron. Jangan menambah duplikasi yang memproses event sama di rilis lama dan baru.
+- Periksa daftar cron, wrapper aktif, lock (`flock` sesuai host), pointer rilis, error log privat dan keluaran count yang disanitasi. Keluaran 0 sah bila tidak ada item eligible. Jika update membuat rilis ID baru, pastikan cron memang mengarah ke rilis baru. Jika patch in-place, pertahankan wrapper yang telah aktif. Jangan mengganti jadwal lain milik pengguna.
+- Audit historis memakai hash-chain, anchor terverifikasi, verifier dan akses berdasarkan role. **Jangan initialize anchor ulang.** Profile shared-account UAT tidak menjamin isolasi audit produksi. Backup/pemulihan DB, rilis dan media dilakukan sesuai runbook; pemulihan harus di lingkungan terisolasi dan tidak merusak data aktif.
+
+## 8. Pengujian dan cara mendiagnosis untuk agen baru
+
+### Rutinitas ketika menerima tugas baru
+
+1. Baca permintaan/screenshot pemilik, identifikasi role, halaman, order/tiket jika ada, versi paket aktif dan kondisi manual. Nyatakan asumsi yang diperlukan. Lihat Git status, file yang dirujuk HTML, service/controller/route, migration dan param terkait. Jangan mengubah UI yang sudah berjalan tanpa scope.
+2. Reproduksi pada fixture yang relevan. Port 4178 untuk desain/prototipe, 4186 untuk proses nyata DB; jangan memakai state sementara prototipe sebagai bukti menyimpan. Untuk kasus provider, gunakan adapter Testing/mock yang diberi label dan fixtures. Jangan melakukan transaksi nyata, kirim email eksternal atau booking produksi dalam tes lokal.
+3. Lakukan perubahan kecil yang mengikuti arsitektur. Gunakan transaksi/audit/idempotensi yang ada; periksa akses role yang salah, input stale/submission ganda, error provider, rollback dan data lama. Pastikan masuk lewat UI normal, jangan hanya memanggil internal helper lalu mengklaim selesai.
+4. Uji lint dan integration/browser. Periksa data sebelum/sesudah; verifikasi reload, link, CSS dan state. Cek mobile/responsive jika UI disentuh. Beri bukti yang dapat diulang dengan CLI, tanpa kredensial. Jangan arahkan runner test ke server/DB UAT atau produksi.
+5. Jika packaging diminta, gunakan aturan bagian 7 dan buat ZIP + Bash. Status UAT dicatat setelah pemilik menjalankan. Jika pengguna mengirim screenshot error, cari sumber spesifik dan perbaiki paket; jangan hanya menjelaskan error tanpa menyelesaikan artefak bila memungkinkan.
+
+### Sumber pengujian yang tersedia
+
+| Area | Skrip atau bukti untuk mulai |
 | --- | --- |
-| Domain | `https://rylvagreen.biz.id` |
-| Routing | `/index.php?route=%2Fpages%2F...`; tidak bergantung rewrite Nginx |
-| Akun shell | `berryl`, tanpa sudo |
-| Root panel | `/home/berryl/public_html` |
-| Folder domain | `/home/berryl/public_html/rylvagreen.biz.id` |
-| Privat | `/home/berryl/public_html/_rylva_green_private` |
-| Rilis aktif terakhir | `/home/berryl/public_html/_rylva_green_private/releases/20261128_040027_3f2d8f20` |
-| PHP | `/usr/bin/php`, CLI 8.2.33; ekstensi kebutuhan tersedia |
-| Database | MariaDB 11.8.6, schema `berryl_rylva_green` |
-| Migrasi | 0002–0005 terpasang; enam pemeriksaan stok bernilai 0 |
-| Cron | Email setiap menit, audit 02:15 WIB; masih merujuk rilis aktif terakhir |
-| Audit | `shared-account-uat`, `productionAuditIsolation:false` |
+| Syntax/foundation | `php tools/testing/php-lint.php`, `php tests/foundation.php`, `tools/testing/verify-ci-workflow.cjs`, `verify-foundation-http.cjs`, `tests/integration/` |
+| Akun, MFA, keamanan, Google, audit | `verify-auth-http.cjs`, `verify-auth-browser.cjs --query`, `verify-google-http.cjs`, `verify-google-browser.cjs`, `verify-staff-management-http.cjs`, `verify-staff-profile.cjs`, `verify-staff-shell-session.cjs`, `verify-audit-hardening.cjs`, `verify-audit-reader.cjs`, `verify-superadmin-recovery.cjs` |
+| Katalog, produk, stok, keranjang dan transaksi | `verify-taxonomy.cjs`, `verify-products.cjs`, `verify-products-browser.cjs`, `verify-public-catalog-browser.cjs`, `verify-catalog-admin-public.cjs`, `verify-stock-ledger.cjs`, `verify-stock-concurrency.cjs`, `verify-cart-stock-ui.cjs`, `tests/integration/manual-payment-evidence.php` |
+| Bahan, buket | `verify-materials-live.cjs`, `verify-bouquet-production-live.cjs`, `tests/e2e/browser/verify-bouquet-edges.cjs`, integration PHP terkait |
+| Kalender, Biteship, provider | `verify-delivery-calendar-live.cjs`, `verify-biteship-instant.cjs`, `verify-biteship-sandbox.php`, `verify-midtrans-sandbox.php`, `verify-integration-configuration.php`, `verify-auto-complete-uat.php` dan `.sh` (cek tujuan dan mode sebelum menjalankan) |
+| Manajemen pelanggan | `verify-customer-deletion.cjs`, `verify-customers-live.cjs`, `tests/integration/customer-management.php` |
+| Laporan operasional | `verify-operational-report-live.cjs`, `src/Domain/Orders/OperationalReport.php` dan `storage/cache/verify-operational-report-uat.php` bila tersedia |
+| UI static dan mode query | `tests/e2e/browser/verify-*.cjs`, `tools/testing/verify-query-navigation.cjs`, `tools/testing/browser-runtime.cjs`, `tools/testing/run-public-ui-audit-suites.cjs` |
 
-Outbound HTTPS, SMTP STARTTLS dan cron nyata telah dites pemilik. Jangkar
-audit sudah diinisialisasi dan verifier memakai `anchor:"used"`.
-**Jangan menjalankan `--initialize-anchor` lagi.** Updater membawa jangkar
-yang ada; verifikasi manual berbeda dari bukti eksekusi cron harian.
+Semua nama pendek `verify-*.cjs` di tabel adalah relatif terhadap `tools/testing/`, kecuali path lengkap. Baca cara setup env fixture serta parameter masing-masing skrip sebelum menjalankan. Fixture setup yang memakai file penunjuk DB bersama harus dijalankan berurutan untuk engine yang sama; paralel dapat menabrakkan migrasi/fixture. GitHub Actions `.github/workflows/backend-ci.yml` mendukung PHP 8.2/8.3, database disposable, Composer dan Node locked; periksa bukti run remote terbaru setelah push. Jangan memakai bukti CI M0 lama sebagai kelulusan commit 677df70. Tes lokal sebelumnya untuk Laporan Operasional meliputi fixture MySQL, API/periode/role dan browser semua tab Admin/SuperAdmin; periksa kembali bila source berubah.
 
-Hasil manual yang sudah diterima menurut pemilik:
+### Pemeriksaan manual UAT terdekat setelah R2
 
-- Registrasi, OTP/verifikasi, login, ganti email, notifikasi ke email lama
-  serta login dengan email baru.
-- Reset sandi dan notifikasi; sandi baru diterima, sandi lama dan tautan
-  bekas ditolak; akses privat setelah logout untuk jalur yang dicatat.
-- Dua SuperAdmin aktif; login sandi/MFA, dashboard, audit viewer, identitas
-  lintas halaman dan logout nyata pada rilis aktif terakhir.
-- Penautan Google akun lama terlihat; pendaftaran akun Google baru,
-  logout kembali ke login dan login Google ulang berhasil. Masalah consent
-  sebelumnya dinyatakan selesai. Dugaan verifikasi internal Google belum
-  terbukti; jangan meminta ulang diagnosis lama tanpa gejala baru.
+1. Pemilik memasang paket R2 dan melaporkan tiga marker sukses. Bila muncul error, catat nama berkas/label preflight; jangan lanjut ke update berikutnya sebelum memahami keadaan.
+2. Admin/SuperAdmin buka Laporan Operasional, pilih tanggal yang mencakup order uji nyata, bandingkan Ringkasan/Pesanan/SKU terlaris dengan Manajemen Pesanan. Periksa empat subtab Stok & bahan, produksi, pengiriman, periode kosong, Muat ulang, filter dan CSV. Cocokkan ledger/receipts, kode bahan serta histori pesanan. Pastikan akses pelanggan ke endpoint ditolak.
+3. Buka order Mudah Layu `RV-261221-E239A8` bila masih layak. Detail harus menunjukkan jadwal dan kurir yang dipilih. Di Serahkan ke kurir, cek alignment checkbox, validasi nomor HP/foto ketika kosong, error yang terlihat, tombol processing dan status pulih. Lakukan booking Testing hanya saat jadwal dan service memenuhi syarat. Cocokkan order Biteship Testing (referensi, tarif, status, resi), tracking di pelanggan/staf; jangan retry buta jika booking pertama mungkin berhasil.
+4. Kalender Tutup. Uji override Pagi 0 untuk satu tanggal, tanggal lain default masih tersedia. Uji kembali default, quota penuh, hari tutup disabled, pemilihan date picker, lead time yang melewati sebagian slot. Jadwalkan ulang order eligible dengan kanal nyata/waktu persetujuan/alasan; periksa audit, target produksi, notifikasi dan email pelanggan. Jika punya data uji yang masih dibooking, jangan memaksa reschedule.
+5. Buket. Catat saldo dan available bahan, checkout buket konfigurasi yang ada, bayar Sandbox, temukan dari Manajemen Pesanan menuju Produksi, mulai rangkai, catat alokasi dan pemakaian, akhiri produksi. Cocokkan kebutuhan × jumlah dengan penurunan saldo bahan yang nyata dan tidak ganda saat klik/reload. Lanjut serah kurir jika eligible.
+6. Komplain. Periksa `RV-261217-8D076E` setelah cron bila masih ada, pastikan Refund Berhasil, komplain selesai, order selesai. Buat tiket terpisah lewat jalur UAT untuk menguji tenggat: tanggapan tidak diberikan oleh Admin, tunggu/tes fixture time yang benar, lalu pastikan eskalasi ke SuperAdmin dan pesanan tertahan. Jangan ubah timestamp pesanan UAT nyata untuk mempercepat tes. Untuk refund manual gunakan dua staf sesuai otoritas, proses provider, cocokkan Rp dan status. Pastikan badge dan hasil keputusan di pelanggan.
+7. Verifikasi Ingat saya dengan browser biasa (cookie tidak dihapus otomatis). Centang, login, tutup/ulang browser, buka UAT; logout harus mencabut akses. Pengaturan browser dan keamanan akun dapat mengakhiri sesi. Staf tetap mengikuti kebijakan sesi tersendiri.
 
-Email pertama dilaporkan <5 detik, resend sekitar satu menit. Worker berjalan
-per menit. Durasi request web dan kedatangan email harus dibedakan;
-tes lokal tidak membuktikan latensi hosting sudah membaik.
+Jurnal pengujian sebaiknya memuat waktu WIB, rilis dan paket, role, nomor referensi uji, langkah, hasil UI/API/provider yang telah disanitasi, serta kendala atau bug. Gunakan `docs/testing/manual-uat-session-template.md` jika cocok. Jangan menyimpan OTP, session, alamat lengkap pelanggan, foto rahasia, atau data bank di log handoff.
 
-Yang belum ditutup:
+## 9. Hal yang sering keliru dan wajib dicegah
 
-- PARAM/STAF/GOOGLE-05 pada paket baru.
-- RESET-04 pencabutan sesi pelanggan di perangkat lain belum dikonfirmasi
-  terpisah; sebagian kasus negatif provider/alamat belum terdaftar juga belum.
-- MFA-04 kode cadangan/pemulihan dua akun dan penonaktifan Admin memerlukan
-  kasus terkontrol; jangan mereset kedua SuperAdmin untuk menguji.
-- Bukti cron audit harian terjadwal, restore backup hosting ke DB terpisah
-  dan isolasi audit produksi.
-- Run GitHub Actions untuk snapshot terbaru; workflow sudah diperbarui,
-  tetapi keberhasilan lokal bukan keberhasilan CI remote.
-
-## 5. Implementasi terbaru yang sudah selesai lokal
-
-### Parameter M1
-
-`SystemParameterCatalog`, `SystemParameterStore`, `SystemParameterService`,
-`SystemParameterController` dan UI backend sudah nyata. Register 46:
-28 editable (P-01–27/P-40), 18 teknis readonly sampai konsumennya mendukung
-runtime. GET/PUT `/super/parameters` dan riwayat memerlukan SuperAdmin/MFA.
-Mutasi memakai CSRF, sandi, TOTP baru untuk parameter sensitif, alasan,
-validasi rentang/kombinasi, revisi monoton, konflik dan audit atomik.
-
-CLI `bin/system-parameters.php --check` hanya membaca. Bentuk tersimpan
-`{version, values}`; objek legacy canonical dapat dibaca sebagai versi 0.
-Key/format asing dan data korup gagal tertutup; dump berkey Indonesia lama
-tidak otomatis dikonversi. Nilai belum tersimpan memakai baseline tanpa write.
-P-26 dikonsumsi batas alamat pelanggan; P-23 batas penyesuaian stok.
-Penyesuaian di atas batas masih ditolak sampai persetujuan maker-checker
-tercatat tersedia; ID penyetuju sembarang bukan bukti persetujuan.
-
-**AC-40 menyeluruh belum lulus:** menyimpan P-01 menjadi 30 menit belum
-membuktikan pesanan baru memakainya; backend pembuatan pesanan belum tersedia.
-Lihat [cakupan parameter](coverage/system-parameters-m1-2026-11-28.md).
-
-### Profil/keamanan staf M1
-
-`StaffProfileService`, `StaffProfileController` dan
-`public/assets/js/staff/support/staff-profile-backend.js` melayani empat tab
-nyata. GET/PATCH `/staff/me`, POST `/staff/me/password`, POST
-`/staff/me/sessions/revoke`. Identitas milik sesi, role/email/target asing
-ditolak, perubahan memakai versi, sesi aktif/MFA, CSRF dan batas laju.
-
-Edit nama/HP, sandi minimal 12 karakter, pencabutan sesi milik sendiri,
-IP disamarkan dan aktivitas pribadi tersedia. Ganti sandi mempertahankan sesi
-saat ini serta MFA, mencabut sesi lain dan mengantre N-17 atomik bersama
-audit. Worker mengirim email, bukan SMTP dalam request. Sesi saat ini diakhiri
-lewat logout. Tidak ada auto-retry mutasi; konflik/hasil ambigu perlu baca ulang.
-
-Penguatan bersama: `MySqlSessionHandler` tidak mengisi ulang payload sesi
-dicabut; bukti sandi tantangan MFA lama ditolak; `SessionService` memeriksa
-ulang kredensial saat registrasi sesi sehingga hasil MFA terlambat sesudah
-ganti sandi tidak menghidupkan sesi. Auto-refresh profil berhenti saat idle
-agar tidak menjadi keepalive. Lihat
-[cakupan profil staf](coverage/staff-profile-security-m1-2026-11-28.md).
-
-### UI pelanggan dan updater
-
-CAPTCHA dimulai saat halaman/form siap; jarak tombol dan status submit
-diperbaiki. Profil memakai kontrol edit konsisten tanpa tombol refresh rutin;
-pembacaan otomatis berhenti saat edit/draf/busy/offline dan hasil usang ditolak.
-Nama perangkat diringkas. Hash sandi/keamanan tidak diturunkan untuk mengejar
-latensi. Lihat [cakupan UI](coverage/google-profile-polish-2026-11-28.md).
-
-`deploy/manual/install.php --defer-activation` menyiapkan rilis tanpa mengganti
-gateway. `update-existing-uat.sh` memeriksa parameter, membawa pemegang/jangkar
-dan mengaktifkan gateway terakhir. Tidak ada SQL migrasi atau akun baru.
-
-## 6. Bukti tes lokal
-
-| Suite | Hasil tersedia |
+| Gejala | Pemeriksaan yang benar |
 | --- | --- |
-| Parameter layanan + CLI + browser | 42 + 3 + 29 pada masing-masing MySQL/MariaDB |
-| Profil staf layanan + browser/HTTP | 46 + 47 pada masing-masing engine |
-| Shell staf lintas 19 halaman | 58 pada masing-masing engine |
-| Autentikasi HTTP regresi | 149 pada masing-masing engine |
-| Akun pelanggan browser/query | 97 pada MySQL |
-| Google browser/query | 31; 10 screenshot |
-| Parameter browser/query regresi setelah penguatan sesi | 29 pada MySQL |
-| Stok layanan + konkurensi | 57 + 9 pada masing-masing engine |
-| Sintaks PHP | 255 berkas |
-| Updater UAT | 23 skenario, termasuk gagal pre/postflight dan konflik gateway |
-| Instalasi/rollback ZIP final | 37 pemeriksaan, termasuk aktivasi ditunda |
+| Produk disimpan di 4178 tidak tampil di 4186 | 4178 memakai prototipe/in-memory; gunakan editor PHP fixture yang sama dengan katalog DB. |
+| URL `?role=superadmin` tampil seperti staf | Verifikasi session role live serta izin route. Parameter query format desain tidak memberikan hak akses. |
+| Status komplain Disetujui, refund belum sukses | Keputusan toko, approval refund, request dan konfirmasi provider berbeda; periksa `pengembalian_dana` dan proses/periksa. |
+| Refund diajukan SuperAdmin tidak bisa disetujui akun sama | Maker-checker ada di server. Gunakan staf berbeda yang eligible; jangan memaksa UI, SQL atau menghapus otorisasi. |
+| Pesanan tidak tertutup otomatis | Cek komplain terbuka, batas jendela, settlement/refund/banding, log cron, rilis aktif dan eligibility. |
+| Slot 20.00 tidak dapat dipilih pada jam 17 | Cek rentang 16–20, lead jenis produk, pembulatan pickup, kuota, hari libur, zona WIB. Setelah waktu siap melampaui akhir slot, gunakan tanggal lain. |
+| Pagi tutup pada semua tanggal | Cek kapasitas default dan override tanggal; R2 tidak otomatis mengubah kuota 0 lama agar tidak mengganti keputusan pemilik. |
+| Kurir tidak dimuat | Periksa alamat gudang lengkap, origin/destination pin, berat, service, jadwal, Testing status dan response provider. Jangan membuat tarif fallback palsu. |
+| Simpan booking tidak merespons | Periksa validasi HTML/handler, nomor HP dan bukti, errorRegion, request/response sanitized dan browser script aktif. Perbaikan R2 harus diuji. |
+| Email transaksi tampak terbalik | Gmail mengurutkan terbaru di atas; cek event creation/outbox per penerima dan waktu kirim. Jangan menambah delay tanpa memeriksa worker existing. |
+| Update sistem pelanggan tidak masuk Gmail | `StoreUpdateNotifications` dan announcement menggunakan in-app. Transaksi/keamanan dengan email mengikuti event berbeda. |
+| Status installer menunjukkan struktur file berbeda | Preflight melindungi fitur existing. Bandingkan active asset dari halaman/rilis, manifest patch terbaru sebelumnya, cari konteks berbeda. Jangan menonaktifkan check. |
+| UI masih berisi contoh di mode backend | Pastikan mode backend dan renderer aktif, endpoint/role/DB. Kalau belum ada API, tandai sebagian dan selesaikan sambungan yang diminta tanpa merancang ulang. |
+| Google ERR_TIMED_OUT | Periksa jangkauan provider/browser/network dahulu; jangan reset secret/redirect berdasarkan timeout saja. |
 
-Rujukan laporan:
+## 10. Roadmap pengembangan dan keberlangsungan
 
-- [Ringkasan profil staf](../storage/reports/foundation/staff-profile/summary.json).
-- [Review paket final](../storage/reports/staging/manual/m1-combined-release-review.json).
-- [Tes ZIP final](../storage/reports/staging/manual/tests-20261128_094629_352d216d.json).
-- [Tes updater](../storage/reports/staging/manual/ui-updater-tests.json).
+Roadmap berikut adalah urutan kerja yang disarankan sesuai keadaan kode dan permintaan pemilik untuk menyelesaikan fitur Admin/SuperAdmin. Prioritas yang dipilih pemilik dapat mengubah urutan. Gunakan [spesifikasi v2.6](specifications/spesifikasi-proyek-v2.6.md), [backlog historis](implementation-backlog.md) dan [jadwal lama](implementation-schedule.md) sebagai sumber requirement. Jangan menyalin status historis sebagai status terkini, membuat tanggal janji selesai atau mengaktifkan fitur produksi dari roadmap saja.
 
-Ringkasan profil mengacu review 093457 tanpa env dan masih menyebut paket
-gabungan sebagai langkah nanti; untuk paket final gunakan review 094629.
-Angka lama di arsip tidak menggantikan hasil terbaru. Tes installer lokal
-tidak menjalankan query DB, operasi hosting atau email nyata.
+### P0 — Tutup loop UAT yang sedang berlangsung
 
-Tidak perlu mengulang suite untuk handoff. Bila kode berubah, pilih tes terkait
-dan fixture terisolasi. MySQL fixture port 13367, MariaDB 13368; keduanya sudah
-dihentikan. Verifikasi identitas proses/datadir sebelum start/stop; jangan
-menjalankan fixture yang saling menulis bersamaan. PHP lokal:
-`D:/rylva-green/storage/cache/php-8.2.36/php.exe`.
+**Tujuan:** memastikan rilis yang diberikan benar-benar terpasang pada UAT dan fitur operasional yang baru mempunyai bukti end-to-end nyata.
 
-## 7. Checklist yang sudah diberikan kepada pemilik
+- Pasang Laporan Operasional R2, uji seluruh tab dan CSV dengan role Admin/SuperAdmin, cocokkan dengan DB UI. Perbaiki blocker yang dilaporkan pemilik (termasuk booking dan kalender), jangan meneruskan ZIP dari baseline yang salah.
+- Selesaikan pengujian booking Biteship Testing dan tracking order Mudah Layu yang dibayar, tanpa booking ganda, dan periksa cron/provider serta feedback ke pelanggan. Catat status konfigurasi Testing/layanan yang benar-benar tersedia.
+- Uji override kapasitas dan reschedule + notifikasi/email, produksi buket selesai dan mutasi bahan. Uji komplain timeout R8, refund terminal, auto-complete. Pisahkan bukti sukses installer dengan bukti fungsi.
+- Periksa sekali daftar paket dan hasil preflight sebagai manifest release host aktual yang telah dikonfirmasi. Simpan dokumentasi status untuk agen berikutnya, bukan mengulang pemasangan.
 
-Sesudah `UPDATE_UAT=OK`, cron baru dan Ctrl+F5:
+### P1 — Manajemen Pelanggan Admin/SuperAdmin (kandidat fitur selanjutnya)
 
-1. Edit nama/HP staf, simpan, refresh dan pindah halaman; identitas tetap benar.
-2. Konflik dua tab: tidak menimpa perubahan baru atau kehilangan draf diam-diam.
-3. Login browser kedua lalu cabut sesinya dari browser pertama; browser kedua
-   keluar, sesi saat ini tetap aktif.
-4. Sandi salah sekali lalu ganti ke sandi baru minimal 12 karakter; sesi lain
-   dicabut, N-17 masuk, sandi lama ditolak, sandi baru + MFA berhasil.
-5. Ubah sedikit P-22, simpan, muat ulang, periksa riwayat lalu pulihkan.
-   P-28 tetap readonly.
-6. Uji P-01 dengan sandi + TOTP baru, lalu pulihkan; penerapan pada pesanan
-   baru tetap menunggu backend pesanan.
-7. Uji batas alamat P-26 di UAT; data lama tetap ada, nilai uji dipulihkan.
-8. Periksa desktop/mobile, CAPTCHA awal, tombol/profil pelanggan, aktivitas
-   dan audit dengan waktu WIB.
+Alasan: `public/pages/staff/customers.html` sudah mempunyai desain, `customers-entry.js` di mode live mengarah ke `customer-deletions.js`, dan `CustomerAdminController.php` masih kerangka. Artinya subset anonimisasi tersedia dan tidak boleh rusak saat fitur pelanggan diperluas.
 
-Detail: [tes manual hosting](testing/manual-hosting-uat.md), bagian 11
-GOOGLE-05, bagian 12 PARAM-01–06, bagian 13 STAF-01–05. Gunakan
-[template sesi UAT](testing/manual-uat-session-template.md). Jangan menimpa
-hasil lama atau mencatat kredensial. Pencabutan sesi STAF-03 telah diterima
-menurut pemilik; ini belum menyatakan seluruh checklist lulus. Lihat titik
-lanjut di awal handoff.
+Pekerjaan sesuai kebutuhan pemilik dan desain existing:
 
-## 8. Milestone dan langkah agen berikutnya
+- Tampilkan daftar pelanggan sebenarnya, pencarian nama/email/ID yang aman, filter status, akun, pagination dan detail dengan ruang lingkup data yang diizinkan. Ringkasan transaksi yang relevan via data order/riwayat, tautan ke Manajemen Pesanan/komplain yang owner/role-nya benar. Jangan tampilkan sandi, token, OTP atau data pembayaran rahasia.
+- Sambungkan tindakan yang memang didukung matriks akses v2.6, termasuk pengelolaan status dan verifikasi/perubahan yang diizinkan memakai audit, alasan dan session revocation bila dibutuhkan. Hindari staff edit sandi atau menyamar menjadi pelanggan. Pertahankan alur deletion/anonymisasi yang telah tersedia, larangan hard delete record yang terikat transaksi, serta kebijakan data.
+- Gunakan endpoint/controller/domain yang ada apabila cocok, sambungkan renderer existing. Uji Admin, SuperAdmin, Customer, anonim, filter, empty/error, detail, aksi dan audit. Jangan mengubah tampilan yang sudah disetujui. ZIP UAT incremental bila pemilik meminta.
 
-Rujukan normatif [spesifikasi v2.6](specifications/spesifikasi-proyek-v2.6.md),
-terutama A.12. Rujukan pekerjaan:
-[status milestone](coverage/milestone-status-2026-11-28.md),
-[backlog](implementation-backlog.md), [jadwal](implementation-schedule.md).
+### P2 — Persetujuan Sensitif SuperAdmin dan penyelesaian pusat pekerjaan
 
-- **M0:** fondasi/staging tersedia; restore hosting masih gerbang produksi.
-- **M1:** fitur inti akun/audit/MFA tersedia, parameter/profil staf siap lokal;
-  penerimaan dan batas di atas masih terbuka.
-- **M2:** fondasi stok, kategori/atribut/pilihan, CRUD produk/varian serta
-  katalog/detail publik DB tersedia lokal. Endpoint/UI mutasi stok,
-  kalender/reservasi/COD/FEFO masih memerlukan pekerjaan. Lihat
-  [katalog publik](coverage/public-catalog-m2-2026-12-01.md),
-  [kategori/atribut](coverage/taxonomy-backend-m2-2026-11-30.md) dan
-  [stok](coverage/backend-stock-ledger-m2.md).
-- **M3–M8:** skema/kontrak/prototipe tertentu tersedia, alur bisnis penuh belum
-  selesai. Tampilan lengkap tidak membuktikan transaksi operasional.
+Alasan: stok produk/bahan, refund, rekonsiliasi manual, pemulihan staf/akun telah memiliki mekanisme masing-masing. Halaman `sensitive-approvals.html` masih menggunakan renderer review/store prototipe dan `SensitiveOperationController.php` kerangka. Ini peluang menghubungkan antrean nyata tanpa menduplikasi prosedur keputusan.
 
-Lanjutkan berdasarkan bukti dan arahan terbaru pemilik. Tes hosting saat ini
-ditunda atas permintaannya; urutan pemasangan di bawah berlaku saat tes
-hosting dilanjutkan, bukan penghalang pekerjaan lokal:
+- Inventarisasi operasi yang membutuhkan approval menurut spesifikasi dan implementasi. Tampilkan daftar permintaan, jenis, pengaju, waktu, alasan, nilai yang diminta dan detail bukti yang diotorisasi. Gunakan keputusan/hasil domain asli, link ke detail order/stock/payment atau adapter yang memanggil action existing. Jangan buat tabel approval baru generik tanpa memeriksa tabel persetujuan yang telah ada.
+- Pertahankan maker-checker, batas P-18/P-23 sesuai konteks, versi stale, dan larangan self-approval. Jangan beri Admin akses ke keputusan khusus SuperAdmin. Audit wajib tercatat satu kali dan status di semua halaman konsisten setelah aksi. Kerangka controller/halaman tidak membuktikan fasilitas approve benar-benar berjalan.
+- Uji kasus pemohon dan pemeriksa berbeda, role yang salah, alasan/bukti tidak lengkap, keputusan ganda, pembaruan paralel, penolakan, tautan notifikasi dan histori. Sinkronkan daftar existing dan pusat approval tanpa memperbolehkan dua approval atas satu record.
 
-1. Paket/runbook M1 lama tetap tersedia bila diperlukan, tetapi belum memuat
-   backend taxonomy 30 November. Jangan memasangnya untuk menguji fitur M2.
-   Deployment fitur baru memerlukan paket ber-ID baru setelah persiapan yang
-   relevan; checksum lama mengikat snapshot lama, bukan kode terbaru.
-2. Jika preflight gagal, diagnosis format/konfigurasi sebelum maintenance.
-   Pertahankan data; jangan inisialisasi untuk melewati kegagalan.
-3. Sesudah konfirmasi `UPDATE_UAT=OK`, catat rilis aktif baru dan cron;
-   penerimaan PARAM/STAF/GOOGLE dicatat terpisah dari sukses pemasangan.
-4. Perbarui matriks M1 dari hasil pemilik. Kasus pemulihan/pencabutan yang
-   tersisa dilakukan terkontrol jika diminta; jangan mengulang setup pemegang.
-5. Kategori/atribut, produk/varian dan katalog/detail publik sudah diselesaikan
-   lokal atas permintaan pemilik. Irisan selanjutnya endpoint/UI mutasi stok
-   memakai StockLedgerService, otorisasi, idempotensi dan audit. Penyelesaian
-   irisan baca katalog tidak berarti seluruh M2 atau UAT hosting selesai.
+### P3 — Finalisasi Rekonsiliasi dan Laporan Keuangan SuperAdmin
 
-Jika arahan arsip bertentangan dengan status di sini, gunakan handoff aktif,
-runbook paket final dan laporan pemilik paling baru. Arsip adalah riwayat,
-bukan instruksi untuk mengaktifkan kembali paket atau pekerjaan yang sudah lewat.
+Alasan: backend PaymentReviewQueue/ManualPaymentEvidence dan FinancialReport telah ada. Audit fungsi yang belum teruji di UAT, jangan rebuild dari nol.
+
+- Rekonsiliasi payment mismatch/late/duplicate, bukti manual dan keputusan staf berbeda, COD dan refund retry, status penyedia, riwayat audit dan notifikasi. Cocokkan jumlah pembayaran terverifikasi, invoice historis, refund terminal, nominal COD masih menunggu, dan per-channel. Pembayaran elektronik diambil dari sumber tepercaya pada DB/verified provider.
+- Laporan keuangan: review periode/perbandingan, filter dan export yang diperlukan, gross vs refund/net, status pembayaran, refund reason, pending COD/dispute, hubungan dengan laporan operasional. Definisikan metrik dan periode sesuai implementasi/pemilik, jangan menyebut penerimaan sebagai laba tanpa data biaya yang sesuai. Semua perhitungan rupiah integer, tanggal WIB/UTC benar, akses SuperAdmin.
+- Uji order reguler, buket, COD, gagal bayar, terlambat, duplikat, refund sebagian/penuh dan period empty. Cocokkan nominal terverifikasi dengan transaksi uji provider. Jangan backfill status yang tidak terverifikasi.
+
+### P4 — Penyelesaian area staf dan fitur dukungan lain
+
+- Audit Halaman Akun Staf, Profil & Keamanan, System Parameters, Audit Log, Status Layanan, Bantuan Staf dan semua tombol sesuai prioritas pemilik. Sudah ada banyak backend aktif pada staf/auth/audit/parameter; selesaikan bagian yang masih contoh atau aksi yang tidak efektif. Gabungkan indikator status/cron dan notifikasi ke sumber yang aman, tanpa membocorkan log/rahasia, serta pertahankan pintasan prioritas sidebar.
+- Jika pemilik menginginkan **Chat toko/pusat bantuan pelanggan** sebagai fitur nyata, tentukan fungsi, privasi, scope komunikasi dan UX terlebih dulu. Saat ini tidak ada chat toko terintegrasi; kanal Chat toko telah dihapus dari reschedule baru. Jangan menambahkan link palsu, simulasi percakapan, atau mengklaim real-time chat tanpa backend. Pertahankan kanal komunikasi yang benar untuk kesepakatan.
+- Review halaman publik/footer, kebijakan, panduan dan mitra florist menurut kebutuhan data sebenarnya; katalog tidak otomatis berarti seluruh informasi publik, product review atau dukungan sudah live. Controller warisan dan teks contoh harus dievaluasi sebelum integrasi baru. Pelanggan melihat informasi yang memang tersedia.
+
+### P5 — Penguatan operasi dan gerbang produksi
+
+Lakukan bersama pemilik ketika fitur inti telah diterima, menggunakan [runbook checkout Midtrans produksi](runbook/checkout-midtrans-produksi.md), [hardening audit](runbook/audit-hardening-and-cutover.md) dan spesifikasi bagian 24–25. Banyak integrasi saat ini adalah UAT/sandbox, jadi keputusan cutover produksi mempunyai prasyarat nyata.
+
+- Verifikasi CI/GitHub commit terbaru, tes backend PHP 8.2/8.3 dan kompatibilitas MySQL/MariaDB, browser desktop/ponsel, query routing, semua route authorization, CSRF, rate limit, upload, expiry, retry idempotent, akses data akun berbeda dan role escalation. Perbaiki regresi sebelum menaikkan rilis.
+- Buat matriks fitur: endpoint live, UI, test lokal, test manual UAT, dependensi/config, status, owner issue. Periksa semua halaman staff/superadmin dan customer yang aktif dari `config/routes.php`; prioritaskan placeholder yang akan dipakai nyata.
+- Audit jobs periodik: auto-complete/refund/notifikasi, payment/courier polling, expiry reservasi, stok consistency, retensi dan PH, keamanan, audit chain. Pastikan schedule, lock, log, alur recovery dan alert sesuai spesifikasi. Eksekusi fixture dan bukti jadwal UAT aktual berbeda, uji dua-duanya. Hindari menambah cron yang duplikat.
+- Backup dan restore terpisah yang sudah diuji untuk DB, rilis dan media shared. Verifikasi grant/audit isolation produksi, anchor dan akses file; UAT shared-account merupakan keterbatasan yang sudah dicatat. Simpan konfigurasi rahasia di privat/env. Periksa expiry OAuth/SMTP/key dan pengaturan DNS/TLS melalui sumber resmi saat perubahan dibutuhkan.
+- Tinjau kebijakan pelanggan dan operasional (data pelanggan, metode pembayaran, refund, waktu persiapan, kurir, kapasitas, toko tutup). Konfirmasi dengan pemilik mengenai kanal pembayaran produksi, origin gudang nyata, jenis pengiriman, hak COD, tarif, SLA, informasi perawatan dan data katalog nyata. Jangan mengaktifkan server key produksi atau mengganti merchant/gudang Testing berdasarkan roadmap.
+- Cutover: siapkan paket terpisah yang diverifikasi dengan ID dan checksum, migration upgrade, perencanaan backup/maintenance, smoke test dan recovery. Jangan arahkan ZIP incremental UAT langsung ke domain produksi. Pemilik yang menjalankan deployment dengan panduan yang sesuai dan menyetujui perubahan pengaturan layanan nyata.
+
+### Kriteria selesai tiap fitur mendatang
+
+- Lingkup yang diminta pemilik benar-benar tersedia melalui halaman/aksi normal, role dan data asli, tidak ada skeleton yang berpura-pura sukses. UI tetap sesuai desain, loading/empty/error lintas state dan navigasi jujur.
+- Backend validasi, transaksi, idempotency, permission/audit, snapshot dan cron/notification yang relevan bekerja bersama; data lama masih dapat dibaca dan aksi lama tetap berfungsi kecuali perubahan yang diminta.
+- Pengujian lokal meliputi jalur utama dan regresi terdampak serta kegagalan nyata. Paket UAT teruji jika diminta; pemilik mendapat file, Bash, marker instalasi dan detail uji setelah pemasangan.
+- Catat status di handoff dan bukti yang tepat (kode vs uji vs pemasangan vs UAT). Handoff/roadmap diperbarui setelah perubahan besar agar agen baru tidak belajar dari asumsi lama. Jangan menghapus riwayat penerimaan.
+
+## 11. Referensi penting dan lokasi bukti
+
+- [AGENTS.md](../AGENTS.md) — aturan proyek dan desain mengikat.
+- [DESIGN.md](../DESIGN.md), `.impeccable/design-full.md`, `public/assets/css/shared/tokens.css`, [desain per halaman](design/surfaces/) — acuan visual.
+- [PRODUCT.md](../PRODUCT.md), [spesifikasi v2.6](specifications/spesifikasi-proyek-v2.6.md), [ADR](adr/), [kontrak integrasi](architecture/integration-contracts.md) — kebutuhan dan keputusan. Sebagian konteks PRODUCT/README lama adalah historis; status aktual di sini dan kode.
+- `config/routes.php`, `config/system-parameters.json`, `database/migrations/` — kontrak dan sumber status aktual di repo.
+- [Runbook lokal](runbook/local-catalog-review.md), [runbook fondasi](runbook/local-foundation.md), [routing Nginx DZA](runbook/dza-nginx-routing.md), [CI/staging](runbook/ci-and-staging.md), [deployment manual](runbook/manual-file-manager-deployment.md), [penguatan audit](runbook/audit-hardening-and-cutover.md).
+- [Matriks manual UAT lama](testing/manual-hosting-uat.md), [template jurnal UAT](testing/manual-uat-session-template.md) — adaptasikan pada modul baru.
+- [Backlog awal](implementation-backlog.md), [jadwal awal](implementation-schedule.md), [handoff 2 Desember](agent-handoff-history-2026-12-02.md), [riwayat 28 November](agent-handoff-history-2026-11-28.md) — riwayat dan baseline, status jangan dianggap terkini.
+- `storage/reports/uat-*` — arsip pembaruan UAT dengan versi dan manifest; lokal/ignored. `storage/reports/foundation/` dan `storage/reports/handover/` — bukti lampau; baca tanggal dan scope sebelum mengutip hasil. Sumber dan konfigurasi contoh berada di Git. Bukti terkini dan paket bersih perlu ikut dipindahkan secara terpilih jika workstation berganti, hindari artefak privat lama.
+
+**Posisi terakhir**: UAT Laporan Operasional R2 dikonfirmasi sukses oleh pemilik. P1 Manajemen Pelanggan Admin/SuperAdmin telah selesai diimplementasikan dan diuji lokal; siap untuk pembuatan paket UAT incremental bila diminta pemilik atau lanjut ke P2 Pusat Persetujuan Sensitif SuperAdmin, P3 Rekonsiliasi/Keuangan, P4 area staf pendukung, dan P5 penguatan produksi. Ikuti arahan pemilik serta data yang dapat dibuktikan.
+
+## Isi katalog UAT — 24 Desember 2026
+
+Pemilik meminta katalog siap isi dengan detail produk yang sesuai, kategori, atribut, harga, varian, panduan perawatan dan foto dari sumber nyata. Arahan foto terakhir: foto utama berlatar #FBF7F4 dan foto kedua harus menunjukkan objek yang sama, termasuk warna, bentuk serta motif. Tidak diperlukan perubahan desain atau source aplikasi.
+
+- Paket data lokal: `storage/reports/uat-katalog-isi/rylva-uat-katalog-20261224.zip`. Paket 16 produk, 28 SKU jual, 20 definisi kategori (reuse yang sudah ada), 7 atribut, 32 foto dan atribusi lisensi. Foto utama menggunakan piksel objek foto sumber yang sama dengan foto kedua, disegmentasi ke latar seragam.
+- Jalur pemasangan: `import-uat.sh --check`, lalu `--apply --actor=ID` menggunakan sesi SuperAdmin MFA UAT aktif. Opsi `--demo-stock` membuat receipt simulasi menggunakan layanan stok asli; harga, dimensi, berat dan stok demo adalah usulan untuk UAT. Produk existing dilewati.
+- Integrasi MySQL 8.4.3 fixture lokal berhasil: 16 produk, 32 foto, 28 mutasi stok simulasi, 16 detail katalog publik. Impor ulang tidak menggandakan data. Sintaks PHP/Bash dan checksum ZIP lulus. Pemasangan hosting belum dikonfirmasi oleh pemilik.
+- Sebelum penjualan produksi, pemilik perlu mencocokkan barang aktual, SKU pemasok, kemasan, harga dan stok. Pertahankan foto sesuai desain/warna/motif barang aktual dan atribusi foto publik. Jangan menyalin stok simulasi UAT ke produksi.

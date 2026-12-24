@@ -134,7 +134,7 @@ async function verify()
     await authorize(renamed, "new-email");
     check((await renamed.request("/auth/session")).data.account.email === "google-new@auth.example.test",
       "A changed provider email does not replace the local account email or the stable linked subject");
-    for (const [code, result] of [["unverified", "unverified"], ["staff", "failed"], ["suspended", "failed"]])
+    for (const [code, result] of [["unverified", "unverified"], ["staff", "failed"], ["suspended", "blocked"]])
     {
       const denied = client();
       flow = await authorize(denied, code);

@@ -617,6 +617,7 @@
       const messages =
       {
         credentials: "Email atau kata sandi salah. Periksa kembali atau gunakan pemulihan akun.",
+        accountBlocked: "Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut.",
         serviceError: "Layanan belum dapat dihubungi. Coba lagi; isian formulir tetap tersedia.",
         timeout: "Konfirmasi belum diterima. Periksa email Anda sebelum mencoba lagi.",
         maintenance: "Layanan sedang dalam pemeliharaan. Silakan coba kembali nanti.",
@@ -890,11 +891,17 @@
       {
         showNotice("Proses masuk dengan Google dibatalkan. Anda dapat menggunakan email dan kata sandi.");
       }
-      else if (configuration.isPreview === false && ["failed", "expired", "unverified"].includes(query.get("googleResult")))
+      else if (configuration.isPreview === false && ["failed", "expired", "unverified", "blocked"].includes(query.get("googleResult")))
       {
-        showNotice(query.get("googleResult") === "unverified"
-          ? "Gunakan akun Google dengan email yang sudah terverifikasi."
-          : "Masuk dengan Google belum selesai. Silakan mulai kembali atau gunakan email dan kata sandi.");
+        const googleResult = query.get("googleResult");
+        showNotice(
+          googleResult === "blocked"
+            ? "Akun Anda diblokir atau dinonaktifkan sementara. Hubungi RylVa Green untuk informasi lebih lanjut."
+            : googleResult === "unverified"
+              ? "Gunakan akun Google dengan email yang sudah terverifikasi."
+              : "Masuk dengan Google belum selesai. Silakan mulai kembali atau gunakan email dan kata sandi.",
+          googleResult === "blocked"
+        );
       }
       clearInterval(timer);
       timer = setInterval(tick, 1000);

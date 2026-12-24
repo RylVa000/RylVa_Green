@@ -81,6 +81,7 @@ foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(file_get_conte
 $connection->exec(file_get_contents($root . '/database/migrations/0010_customer_remember_device.sql'));
 $connection->exec(file_get_contents($root . '/database/migrations/0011_biteship_instant_rates.sql'));
 $connection->exec(file_get_contents($root . '/database/migrations/0012_delivery_slot_daily_capacity.sql'));
+$connection->exec(file_get_contents($root . '/database/migrations/0013_customer_operational_notes.sql'));
 if (!in_array('--legacy-audit', $argv, true))
 {
   foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(

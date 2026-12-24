@@ -32,7 +32,7 @@ window.RylvaCustomerAuthAdapter = (() =>
       CAPTCHA_REQUIRED: "captcha", CODE_LOCKED: "verifyLocked", INVALID_RESET: "invalidReset",
       MISSING_CHALLENGE: "missingChallenge", VALIDATION_FAILED: "validation",
       PASSWORD_INVALID: "validation", PASSWORD_COMMON: "validation", POLICY_CHANGED: "policyChanged",
-      EMAIL_NOT_REGISTERED: "emailNotRegistered"
+      EMAIL_NOT_REGISTERED: "emailNotRegistered", ACCOUNT_BLOCKED: "accountBlocked"
     };
     const code = codes[error.code] || (error.status === 503 ? "serviceError" : error.code);
     const field = error.field || (["PASSWORD_INVALID", "PASSWORD_COMMON"].includes(error.code) ? "password" : undefined);
