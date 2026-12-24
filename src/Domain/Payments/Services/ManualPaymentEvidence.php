@@ -5,6 +5,7 @@ namespace RylvaGreen\Domain\Payments\Services;
 
 use PDO;
 use RylvaGreen\Domain\Audit\Services\AuditLogService;
+use RylvaGreen\Domain\Audit\Services\SensitiveApprovalService;
 use RylvaGreen\Domain\Catalog\CatalogMediaStorage;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
 use RylvaGreen\Domain\Orders\OrderAftercare;
@@ -15,6 +16,9 @@ final class ManualPaymentEvidence
 {
   private const REQUESTS = " FROM persetujuan_operasi_sensitif
     WHERE jenis_operasi = 'REKONSILIASI_TANPA_API' AND jenis_objek_target = 'percobaan_pembayaran'";
+  private const SUPPORTED_PROVIDERS = ['MIDTRANS_SANDBOX', 'MIDTRANS_PRODUCTION'];
+  private const UNAVAILABLE_RESULTS = ['UNAVAILABLE', 'TIMEOUT', 'RATE_LIMITED'];
+  private const EXPIRY_HOURS = 24;
 
   public function __construct(private readonly PDO $db, private readonly CatalogMediaStorage $storage)
   {
@@ -22,16 +26,98 @@ final class ManualPaymentEvidence
 
   public function pending(int $attempt, int $actor): ?array
   {
-    $row = $this->read('SELECT id, pengaju_akun_id, alasan_tertulis_pengajuan, usulan_perubahan_json' . self::REQUESTS
-      . " AND id_objek_target = ? AND status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA'
-        AND dibuat_pada > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) ORDER BY id DESC LIMIT 1", [$attempt]);
+    $row = $this->read("SELECT s.id, s.pengaju_akun_id, s.alasan_tertulis_pengajuan, s.usulan_perubahan_json,
+        s.dibuat_pada, maker.nama_lengkap AS maker_name
+      FROM persetujuan_operasi_sensitif s
+      JOIN akun_pengguna maker ON maker.id = s.pengaju_akun_id
+      WHERE s.jenis_operasi = 'REKONSILIASI_TANPA_API' AND s.jenis_objek_target = 'percobaan_pembayaran'
+        AND s.id_objek_target = ? AND s.status_persetujuan = 'MENUNGGU_PERSETUJUAN_KEDUA'
+        AND s.dibuat_pada > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)
+      ORDER BY s.id DESC LIMIT 1", [$attempt]);
     if ($row === null)
     {
       return null;
     }
     $details = json_decode($row['usulan_perubahan_json'], true, 16, JSON_THROW_ON_ERROR);
-    return ['id' => (string) $row['id'], 'reason' => $row['alasan_tertulis_pengajuan'], 'amount' => $details['amount'],
-      'canDecide' => (int) $row['pengaju_akun_id'] !== $actor];
+    $id = (int) $row['id'];
+    $createdEpoch = strtotime($row['dibuat_pada'] . ' UTC') ?: time();
+    return [
+      'id' => (string) $id,
+      'approvalId' => 'sen-' . $id,
+      'approvalCode' => SensitiveApprovalService::sensitiveCode($id),
+      'reason' => $row['alasan_tertulis_pengajuan'],
+      'amount' => (int) ($details['amount'] ?? 0),
+      'makerName' => $row['maker_name'],
+      'createdAt' => str_replace(' ', 'T', $row['dibuat_pada']) . 'Z',
+      'expiresAt' => gmdate(DATE_ATOM, $createdEpoch + self::EXPIRY_HOURS * 3600),
+      'canDecide' => (int) $row['pengaju_akun_id'] !== $actor,
+      'hasPhoto' => !empty($details['photo']),
+    ];
+  }
+
+  public function historyForAttempt(int $attempt, int $actor): array
+  {
+    $statement = $this->db->prepare("SELECT s.id, s.pengaju_akun_id, s.penyetuju_kedua_akun_id,
+        s.status_persetujuan, s.alasan_tertulis_pengajuan, s.catatan_penyetuju_kedua,
+        s.usulan_perubahan_json, s.dibuat_pada, s.waktu_diputuskan, s.waktu_dieksekusi,
+        maker.nama_lengkap AS maker_name, checker.nama_lengkap AS checker_name
+      FROM persetujuan_operasi_sensitif s
+      JOIN akun_pengguna maker ON maker.id = s.pengaju_akun_id
+      LEFT JOIN akun_pengguna checker ON checker.id = s.penyetuju_kedua_akun_id
+      WHERE s.jenis_operasi = 'REKONSILIASI_TANPA_API' AND s.jenis_objek_target = 'percobaan_pembayaran'
+        AND s.id_objek_target = ?
+      ORDER BY s.id DESC LIMIT 15");
+    $statement->execute([$attempt]);
+    $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+    $items = [];
+    foreach ($rows as $row)
+    {
+      $id = (int) $row['id'];
+      $details = json_decode($row['usulan_perubahan_json'] ?? '{}', true) ?: [];
+      $createdEpoch = strtotime($row['dibuat_pada'] . ' UTC') ?: time();
+      $expiredByTime = $row['status_persetujuan'] === 'MENUNGGU_PERSETUJUAN_KEDUA'
+        && ($createdEpoch + self::EXPIRY_HOURS * 3600) <= time();
+      $status = match (true)
+      {
+        $row['status_persetujuan'] === 'DISETUJUI_DAN_DIEKSEKUSI' => 'approved',
+        $row['status_persetujuan'] === 'DITOLAK' => 'rejected',
+        $row['status_persetujuan'] === 'KEDALUWARSA' || $expiredByTime => 'expired',
+        default => 'pending',
+      };
+      $items[] = [
+        'id' => (string) $id,
+        'approvalId' => 'sen-' . $id,
+        'approvalCode' => SensitiveApprovalService::sensitiveCode($id),
+        'status' => $status,
+        'reference' => (string) ($details['reference'] ?? ''),
+        'amount' => (int) ($details['amount'] ?? 0),
+        'reason' => $row['alasan_tertulis_pengajuan'],
+        'decisionReason' => $row['catatan_penyetuju_kedua'],
+        'makerName' => $row['maker_name'],
+        'checkerName' => $row['checker_name'],
+        'createdAt' => str_replace(' ', 'T', $row['dibuat_pada']) . 'Z',
+        'decidedAt' => $row['waktu_diputuskan'] === null ? null : str_replace(' ', 'T', $row['waktu_diputuskan']) . 'Z',
+        'expiresAt' => gmdate(DATE_ATOM, $createdEpoch + self::EXPIRY_HOURS * 3600),
+        'canDecide' => $status === 'pending' && (int) $row['pengaju_akun_id'] !== $actor,
+        'hasPhoto' => !empty($details['photo']),
+      ];
+    }
+    return $items;
+  }
+
+  public function canProposeWithoutApi(int $attempt, string $provider, string $attemptStatus, bool $gatewayAvailable, int $actor): bool
+  {
+    if (!in_array($provider, self::SUPPORTED_PROVIDERS, true)
+      || !in_array($attemptStatus, ['PERLU_DITINJAU', 'MENUNGGU'], true)
+      || $this->pending($attempt, $actor) !== null)
+    {
+      return false;
+    }
+    if (!$gatewayAvailable)
+    {
+      return true;
+    }
+    return $this->hasRecentGatewayOutage($attempt);
   }
 
   public function propose(int $actor, array $item, array $input, bool $gatewayAvailable): array
@@ -49,23 +135,15 @@ final class ManualPaymentEvidence
       $current = $this->read("SELECT o.versi_kunci_optimis AS version, p.status_percobaan, p.nama_penyedia_gateway,
         o.kode_perlu_penanganan FROM pesanan o JOIN percobaan_pembayaran_pesanan p ON p.pesanan_id = o.id
         WHERE p.id = ? FOR UPDATE", [(int) $item['id']]);
-      if ($current === null || $current['nama_penyedia_gateway'] !== 'MIDTRANS_SANDBOX'
+      if ($current === null || !in_array($current['nama_penyedia_gateway'], self::SUPPORTED_PROVIDERS, true)
         || !in_array($current['status_percobaan'], ['PERLU_DITINJAU', 'MENUNGGU'], true)
         || $this->pending((int) $item['id'], $actor) !== null)
       {
         throw new HttpException(409, 'PAYMENT_REVIEW_CONFLICT', 'Sudah ada usulan aktif atau pembayaran berubah.');
       }
-      if ($gatewayAvailable)
+      if ($gatewayAvailable && !$this->hasRecentGatewayOutage((int) $item['id']))
       {
-        $last = $this->read("SELECT hasil_tindakan, nilai_sesudah_json
-          FROM vw_log_audit WHERE jenis_objek = 'percobaan_pembayaran' AND id_objek = ?
-            AND kode_tindakan = 'PAYMENT_REVIEW_CHECK' AND waktu_kejadian > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)
-          ORDER BY id DESC LIMIT 1", [$item['id']]);
-        $failure = json_decode($last['nilai_sesudah_json'] ?? '{}', true)['gatewayResult'] ?? null;
-        if (($last['hasil_tindakan'] ?? null) !== 'GAGAL' || !in_array($failure, ['UNAVAILABLE', 'TIMEOUT', 'RATE_LIMITED'], true))
-        {
-          throw new HttpException(409, 'GATEWAY_CHECK_REQUIRED', 'Coba verifikasi ke gateway terlebih dahulu.');
-        }
+        throw new HttpException(409, 'GATEWAY_CHECK_REQUIRED', 'Coba verifikasi ke gateway terlebih dahulu.');
       }
       $file = OrderAftercare::photo($this->storage, $input, $actor, true);
       $payload = ['reference' => $reference, 'amount' => $item['expected'], 'version' => (int) $current['version'], 'photo' => $file];
@@ -75,7 +153,12 @@ final class ManualPaymentEvidence
         ->execute([$item['id'], $actor, $reason, json_encode($payload, JSON_THROW_ON_ERROR)]);
       $id = (int) $connection->lastInsertId();
       $audit($this->entry($actor, $id, 'PAYMENT_EVIDENCE_SUBMITTED', $reason));
-      return ['id' => (string) $id, 'canDecide' => false];
+      return [
+        'id' => (string) $id,
+        'approvalId' => 'sen-' . $id,
+        'approvalCode' => SensitiveApprovalService::sensitiveCode($id),
+        'canDecide' => false,
+      ];
     });
   }
 
@@ -119,7 +202,12 @@ final class ManualPaymentEvidence
         catatan_penyetuju_kedua = ?, waktu_diputuskan = UTC_TIMESTAMP(), waktu_dieksekusi = ? WHERE id = ?')
         ->execute([$state, $actor, $reason, $input['approve'] ? gmdate('Y-m-d H:i:s') : null, $id]);
       $audit($this->entry($actor, $id, $input['approve'] ? 'PAYMENT_EVIDENCE_APPROVED' : 'PAYMENT_EVIDENCE_REJECTED', $reason));
-      return ['id' => (string) $id, 'status' => $state];
+      return [
+        'id' => (string) $id,
+        'approvalId' => 'sen-' . $id,
+        'approvalCode' => SensitiveApprovalService::sensitiveCode($id),
+        'status' => $state,
+      ];
     });
   }
 
@@ -132,6 +220,16 @@ final class ManualPaymentEvidence
     }
     $proof = json_decode($row['usulan_perubahan_json'], true, 16, JSON_THROW_ON_ERROR);
     return $this->storage->bytes($proof['photo']);
+  }
+
+  private function hasRecentGatewayOutage(int $attempt): bool
+  {
+    $last = $this->read("SELECT hasil_tindakan, nilai_sesudah_json
+      FROM vw_log_audit WHERE jenis_objek = 'percobaan_pembayaran' AND id_objek = ?
+        AND kode_tindakan = 'PAYMENT_REVIEW_CHECK' AND waktu_kejadian > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)
+      ORDER BY id DESC LIMIT 1", [(string) $attempt]);
+    $failure = json_decode($last['nilai_sesudah_json'] ?? '{}', true)['gatewayResult'] ?? null;
+    return ($last['hasil_tindakan'] ?? null) === 'GAGAL' && in_array($failure, self::UNAVAILABLE_RESULTS, true);
   }
 
   private function read(string $sql, array $values): ?array

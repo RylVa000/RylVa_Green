@@ -262,9 +262,19 @@ final class PaymentConfirmationAlgorithm
       && $status['currency'] === 'IDR'
       && VendorPaymentGatewayAdapter::matchesPaymentMethod($row['metode_pembayaran_utama'], $status['method'])
       && $status['amountRupiah'] === (int) $row['total_tagihan_rupiah'];
-    $entry['after'] = ['gatewayStatus' => $status['status'],
-      'verifiedAmount' => $status['amountRupiah'], 'matched' => $matched];
-    if ($matched && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN')
+    $entry['after'] = [
+      'gatewayStatus' => $status['status'],
+      'gatewayOrder' => $status['orderReference'],
+      'gatewayCurrency' => $status['currency'],
+      'gatewayMethod' => $status['method'],
+      'verifiedAmount' => $status['amountRupiah'],
+      'matched' => $matched,
+    ];
+    $terminalUnpaid = $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN'
+      && in_array($status['status'], ['KEDALUWARSA', 'GAGAL', 'DIBATALKAN'], true)
+      && $status['orderReference'] === $row['nomor_pesanan']
+      && $status['refundStatus'] === null;
+    if (($matched && $row['status_pesanan'] === 'MENUNGGU_PEMBAYARAN') || $terminalUnpaid)
     {
       $this->apply([...$status, 'signed' => false], json_encode($status, JSON_THROW_ON_ERROR), '127.0.0.1', $entry);
     }
@@ -277,8 +287,16 @@ final class PaymentConfirmationAlgorithm
       (new AuditLogService($this->connection))->recordStandalone($entry);
     }
     $current = $this->rows($this->attemptSql() . ' WHERE p.id = ?', [$this->provider, $attempt])[0];
-    return ['gatewayStatus' => $status['status'], 'amount' => $status['amountRupiah'], 'matched' => $matched,
-      'paymentStatus' => $current['status_pembayaran'], 'orderStatus' => $current['status_pesanan']];
+    return [
+      'gatewayStatus' => $status['status'],
+      'gatewayOrder' => $status['orderReference'],
+      'gatewayCurrency' => $status['currency'],
+      'gatewayMethod' => $status['method'],
+      'amount' => $status['amountRupiah'],
+      'matched' => $matched,
+      'paymentStatus' => $current['status_pembayaran'],
+      'orderStatus' => $current['status_pesanan'],
+    ];
   }
 
   private function recoverReviewedMismatch(int $attempt, int $actor, array $entry, array $status): void
@@ -309,7 +327,9 @@ final class PaymentConfirmationAlgorithm
     {
       throw new \LogicException('Manual payment approval requires an atomic transaction.');
     }
-    $row = $this->rows($this->attemptSql() . ' WHERE p.id = ? FOR UPDATE', [$this->provider, $attempt])[0] ?? null;
+    $row = $this->rows("SELECT o.*, p.id AS attempt_id, p.id_transaksi_gateway, p.instruksi_pembayaran_json, p.status_percobaan
+      FROM pesanan o JOIN percobaan_pembayaran_pesanan p ON p.pesanan_id = o.id
+      WHERE p.id = ? AND p.nama_penyedia_gateway IN ('MIDTRANS_SANDBOX', 'MIDTRANS_PRODUCTION') FOR UPDATE", [$attempt])[0] ?? null;
     $before = $row['status_pesanan'] ?? null;
     $mismatch = $before === 'PERLU_PENANGANAN' && $row['kode_perlu_penanganan'] === 'PH_03'
       && $row['status_percobaan'] === 'PERLU_DITINJAU';

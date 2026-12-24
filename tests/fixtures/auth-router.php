@@ -104,14 +104,26 @@ foreach ([false, true] as $staff)
 }
 $routes[] = ['method' => 'GET', 'path' => '/api/superadmin/financial-report',
   'handler' => static fn (Request $request): Response =>
-    (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection))->handle($request)];
+    (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection, $baseUrl, $settings['sessionSecret']))
+      ->handle($request, 'read')];
+$routes[] = ['method' => 'POST', 'path' => '/api/superadmin/financial-report/export',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection, $baseUrl, $settings['sessionSecret']))
+      ->handle($request, 'export')];
+$routes[] = ['method' => 'POST', 'path' => '/api/superadmin/financial-report/export-pdf',
+  'handler' => static fn (Request $request): Response =>
+    (new \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController($connection, $baseUrl, $settings['sessionSecret']))
+      ->handle($request, 'export-pdf')];
 foreach ([['GET', '/api/superadmin/payment-reconciliation', 'read'],
-  ['POST', '/api/superadmin/payment-reconciliation/verify', 'verify']] as [$method, $path, $action])
+  ['POST', '/api/superadmin/payment-reconciliation/verify', 'verify'],
+  ['POST', '/api/superadmin/payment-reconciliation/propose', 'propose'],
+  ['POST', '/api/superadmin/payment-reconciliation/decide', 'decide'],
+  ['GET', '/api/superadmin/payment-reconciliation/evidence', 'evidence']] as [$method, $path, $action])
 {
   $routes[] = ['method' => $method, 'path' => $path,
     'handler' => static fn (Request $request): Response =>
       (new \RylvaGreen\Http\Controllers\SuperAdmin\PaymentReconciliationController($connection, $baseUrl,
-        $settings['sessionSecret'], $gateway))->handle($request, $action)];
+        $settings['sessionSecret'], $gateway, $fixture['directory'] . '/payment-review-evidence'))->handle($request, $action)];
 }
 $sensitiveApprovals = new \RylvaGreen\Http\Controllers\SuperAdmin\SensitiveOperationController(
   $connection,

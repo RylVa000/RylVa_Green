@@ -3,7 +3,7 @@
 (() =>
 {
   if (document.documentElement.dataset.backendEnabled === "true"
-    && ["profile", "notifications", "approvals"].includes(document.body.dataset.staffPage))
+    && ["profile", "notifications", "approvals", "reconciliation"].includes(document.body.dataset.staffPage))
   {
     return;
   }

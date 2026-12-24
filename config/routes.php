@@ -79,7 +79,13 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
     'handler' => new \RylvaGreen\Http\Controllers\PublicStore\ProductDetailController()];
   $routes[] = ['method' => 'GET', 'path' => '/api/superadmin/financial-report',
     'handler' => static fn (Request $request): Response =>
-      \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController::create()->handle($request)];
+      \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController::create()->handle($request, 'read')];
+  $routes[] = ['method' => 'POST', 'path' => '/api/superadmin/financial-report/export',
+    'handler' => static fn (Request $request): Response =>
+      \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController::create()->handle($request, 'export')];
+  $routes[] = ['method' => 'POST', 'path' => '/api/superadmin/financial-report/export-pdf',
+    'handler' => static fn (Request $request): Response =>
+      \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController::create()->handle($request, 'export-pdf')];
   foreach ([['GET', '/api/superadmin/payment-reconciliation', 'read'],
     ['POST', '/api/superadmin/payment-reconciliation/verify', 'verify'],
     ['POST', '/api/superadmin/payment-reconciliation/propose', 'propose'],

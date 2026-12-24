@@ -49,7 +49,12 @@ function checkoutFixtureGateway(string $directory, string $mode = 'sandbox'): Ve
       $file = $directory . '/provider-' . $parts[1] . '.json';
       if (is_file($file))
       {
-        return ['status' => 200, 'body' => json_decode(file_get_contents($file), true, 32, JSON_THROW_ON_ERROR)];
+        $state = json_decode(file_get_contents($file), true, 32, JSON_THROW_ON_ERROR);
+        if (isset($state['fixture_status_http']))
+        {
+          return ['status' => (int) $state['fixture_status_http'], 'body' => ['status_code' => (string) $state['fixture_status_http']]];
+        }
+        return ['status' => 200, 'body' => $state];
       }
     }
     if ($method === 'POST' && preg_match('~/v2/([A-Za-z0-9-]+)/(cancel|refund)$~D', $url, $parts))

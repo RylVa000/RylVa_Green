@@ -49,6 +49,7 @@
     {
       display: grid;
     }
+    [hidden] { display: none !important; }
     :root { color-scheme: light; }
     html { scroll-behavior: smooth; }
     body { font-family: Poppins, sans-serif; }
@@ -304,14 +305,33 @@
             <h1 id="page-title" class="mt-2 text-[27px] font-semibold leading-tight tracking-tight text-primary-dark sm:text-[32px]">Laporan keuangan</h1>
             <p id="headline-finding" class="mt-2 max-w-[760px] text-[14px] leading-6 text-muted-ink" aria-live="polite">Pembayaran tercatat naik dibanding periode sebelumnya; satu selisih rekonsiliasi memerlukan pemeriksaan.</p>
           </div>
-          <div class="flex flex-wrap items-end gap-3">
+          <div class="flex flex-wrap items-end gap-3 lg:shrink-0">
             <div>
               <label for="period-select" class="mb-1.5 block text-[12px] font-medium text-muted-ink">Periode laporan</label>
-              <select id="period-select" class="h-11 min-w-[200px] rounded-xl border border-[#C9D6CA] bg-white px-3 text-[13px] font-semibold text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <select id="period-select" class="h-11 min-w-[180px] rounded-xl border border-[#C9D6CA] bg-white px-3 text-[13px] font-semibold text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 <option value="oct">1–28 Oktober 2026</option>
                 <option value="sep">1–28 September 2026</option>
               </select>
             </div>
+            <div id="finance-custom-range" hidden class="flex flex-wrap items-end gap-2">
+              <div>
+                <label for="finance-start-date" class="mb-1.5 block text-[12px] font-medium text-muted-ink">Dari</label>
+                <input id="finance-start-date" type="date" class="h-11 rounded-xl border border-[#C9D6CA] bg-white px-3 text-[13px] font-medium text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              </div>
+              <div>
+                <label for="finance-end-date" class="mb-1.5 block text-[12px] font-medium text-muted-ink">Sampai</label>
+                <input id="finance-end-date" type="date" class="h-11 rounded-xl border border-[#C9D6CA] bg-white px-3 text-[13px] font-medium text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              </div>
+              <button id="finance-apply-range" type="button" class="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-[13px] font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                Terapkan
+              </button>
+            </div>
+            <button id="finance-export-pdf-btn" type="button" hidden class="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-[13px] font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">
+              Ekspor PDF
+            </button>
+            <button id="finance-export-btn" type="button" hidden class="inline-flex h-11 items-center gap-2 rounded-xl border border-[#C9D6CA] bg-white px-4 text-[13px] font-semibold text-primary-dark transition-colors hover:bg-soft-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50">
+              Ekspor CSV
+            </button>
             <a href="../staff/admin-dashboard.html?role=superadmin" class="inline-flex h-11 items-center gap-2 rounded-xl border border-[#C9D6CA] bg-white px-4 text-[13px] font-semibold text-primary-dark transition-colors hover:bg-soft-green focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               Lihat operasional <svg class="h-4 w-4 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><use href="#i-arrow"/></svg>
             </a>
@@ -409,7 +429,7 @@
                   Perlu tinjauan
                 </span>
                 <span id="recon-case" class="text-[12px] font-medium text-muted-ink">DEMO-006</span>
-                <a href="../superadmin/payment-reconciliation.html?role=superadmin" class="inline-flex min-h-11 items-center text-[12px] font-semibold text-primary underline underline-offset-4">
+                <a id="recon-open-link" href="../superadmin/payment-reconciliation.html?role=superadmin" class="inline-flex min-h-11 items-center text-[12px] font-semibold text-primary underline underline-offset-4">
                   Buka daftar
                 </a>
               </div>
@@ -512,9 +532,12 @@
               </dl>
             </div>
             
+            <div id="channel-breakdown" hidden class="mt-4 flex flex-wrap gap-2"></div>
+
             <p id="pending-cod" class="mt-4 rounded-xl bg-[#EAF2F3] p-3 text-[12px] leading-5 text-[#28525F]">
               COD menunggu Rp 560.000 · tidak termasuk pembayaran tercatat.
             </p>
+            <p id="finance-extra-notes" hidden class="mt-2 rounded-xl border border-[#E7C3AD] bg-[#FFF3EB] p-3 text-[12px] leading-5 text-[#9A431F]"></p>
             
             <div class="mt-4 border-t border-[#E5EBE4] pt-4">
               <h3 class="text-[13px] font-semibold">Alasan refund</h3>
@@ -535,6 +558,39 @@
       </main>
     </div>
   </div>
+
+  <dialog id="finance-export-dialog" class="w-full max-w-md rounded-2xl border border-[#DDE6DC] bg-white p-6 text-primary-dark shadow-xl backdrop:bg-primary-dark/40" aria-labelledby="finance-export-title">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="finance-export-title" class="text-[18px] font-semibold">Ekspor laporan keuangan</h2>
+      <button id="finance-export-close" type="button" class="grid h-9 w-9 place-items-center rounded-lg text-primary-dark hover:bg-soft-green" aria-label="Tutup dialog">
+        <svg class="h-5 w-5 fill-none stroke-current stroke-2" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <p id="finance-export-period" class="mt-2 text-[12px] font-medium text-muted-ink"></p>
+    <p class="mt-1 text-[12px] leading-5 text-muted-ink">Ekspor dicatat pada audit log SuperAdmin dan tidak menyertakan data pribadi sensitif pelanggan.</p>
+    <div id="finance-export-error" hidden role="alert" class="mt-3 rounded-xl border border-[#E7C3AD] bg-[#FFF3EB] px-3 py-2 text-[12px] font-medium text-[#9A431F]"></div>
+    <form id="finance-export-form" class="mt-4 space-y-3" novalidate>
+      <div>
+        <label for="finance-export-format" class="mb-1 block text-[12px] font-semibold text-primary-dark">Format berkas</label>
+        <select id="finance-export-format" name="format" class="h-11 w-full rounded-xl border border-[#C9D6CA] bg-white px-3 text-[13px] font-medium text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          <option value="pdf">PDF Berdesain (.pdf) — ringkasan, grafik &amp; tabel siap cetak</option>
+          <option value="csv">CSV Spreadsheet (.csv) — data mentah untuk Excel/Sheets</option>
+        </select>
+      </div>
+      <div>
+        <label for="finance-export-reason" class="mb-1 block text-[12px] font-semibold text-primary-dark">Alasan ekspor (wajib)</label>
+        <textarea id="finance-export-reason" name="reason" rows="3" maxlength="500" required placeholder="Contoh: Rekonsiliasi pembukuan bulanan SuperAdmin" class="w-full rounded-xl border border-[#C9D6CA] px-3 py-2 text-[13px] text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"></textarea>
+      </div>
+      <div>
+        <label for="finance-export-password" class="mb-1 block text-[12px] font-semibold text-primary-dark">Kata sandi SuperAdmin (wajib)</label>
+        <input id="finance-export-password" name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required class="h-11 w-full rounded-xl border border-[#C9D6CA] px-3 text-[13px] text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="finance-export-cancel" type="button" class="inline-flex h-10 items-center rounded-xl border border-[#C9D6CA] bg-white px-4 text-[13px] font-semibold text-primary-dark hover:bg-soft-green">Batal</button>
+        <button id="finance-export-submit" type="submit" class="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-[13px] font-semibold text-white hover:bg-primary-dark">Unduh</button>
+      </div>
+    </form>
+  </dialog>
 
   <script>
     const reports = {
@@ -786,120 +842,38 @@
     }
 
     const select = document.getElementById('period-select');
-    const params = new URLSearchParams(window.location.search);
-    
-    if (params.get('period') === 'sep')
-    {
-      select.value = 'sep';
-    }
-    
-    select.addEventListener('change', function ()
-    {
-      loadReport();
-      const url = new URL(window.location.href);
-      
-      if (select.value === 'oct')
-      {
-        url.searchParams.delete('period');
-      }
-      else
-      {
-        url.searchParams.set('period', select.value);
-      }
-      
-      window.history.replaceState(null, '', url);
-    });
-    
-    let reportRequest = 0;
     const live = document.documentElement.dataset.backendEnabled === 'true';
-    const displayDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-    const dateLabel = (iso) => displayDate.format(new Date(iso + 'T00:00:00Z'));
-    const rangeLabel = (start, end) => dateLabel(start) + '–' + dateLabel(end);
-    const reasonNames = {
-      BATAL_SIAP_DIPROSES: 'Pembatalan sebelum disiapkan',
-      BATAL_DISETUJUI: 'Pembatalan disetujui',
-      BATAL_TOKO: 'Pembatalan oleh toko',
-      PH_PENUH: 'Penanganan pesanan penuh',
-      PH_SEBAGIAN: 'Penanganan pesanan sebagian',
-      PH_TIMEOUT: 'Batas waktu penanganan',
-      PEMBAYARAN_GANDA: 'Pembayaran ganda',
-      KELEBIHAN_BAYAR: 'Kelebihan bayar',
-      HILANG_RUSAK: 'Hilang atau rusak',
-      KOMPLAIN: 'Komplain',
-      RETUR_LAYAK: 'Retur',
-      PEMBAYARAN_TERLAMBAT: 'Pembayaran terlambat'
-    };
+    const params = new URLSearchParams(window.location.search);
 
-    async function loadReport()
+    if (!live)
     {
-      if (!live)
+      if (params.get('period') === 'sep')
+      {
+        select.value = 'sep';
+      }
+
+      select.addEventListener('change', function ()
       {
         render(select.value);
-        return;
-      }
-      const version = ++reportRequest;
-      const period = select.value;
-      const section = document.getElementById('finance-report-content');
-      const note = document.getElementById('finance-data-note');
-      section.dataset.ready = 'false';
-      setText('headline-finding', 'Pembayaran, refund, dan rekonsiliasi dalam rupiah.');
-      note.textContent = 'Memuat laporan keuangan…';
-      try
-      {
-        const data = await window.RylvaBackend.request('/api/superadmin/financial-report?period=' + (period === 'sep' ? 'previous' : 'current'));
-        if (version !== reportRequest)
-        {
-          return;
-        }
-        const month = rangeLabel(data.start, data.end);
-        const previous = rangeLabel(data.previousStart, data.previousEnd);
-        reports[period] = {
-          month, previous, shortMonth: '', periodLabel: month + ' dibanding ' + previous + ' · WIB',
-          weekLabels: data.weeks.map((week) => rangeLabel(week.start, week.end)),
-          weeks: data.weeks.map((week) => week.paid),
-          priorWeeks: data.weeks.map((week) => week.previous),
-          refunds: data.weeks.map((week) => week.refund),
-          online: sum(data.weeks.map((week) => week.online)),
-          codPaid: sum(data.weeks.map((week) => week.codPaid)),
-          codPending: data.codPending,
-          reasons: Object.entries(data.refundReasons).map(([key, amount]) => [reasonNames[key] || 'Refund', amount]),
-          unmatched: data.review.difference,
-          caseId: data.review.count + ' kasus terbuka',
-          reviewCount: data.review.count
-        };
-        render(period);
-        if (!Object.keys(data.refundReasons).length)
-        {
-          setText('refund-reasons', 'Belum ada refund selesai pada periode ini.');
-        }
-        note.textContent = 'Posisi COD dan antrean rekonsiliasi dihitung saat laporan dimuat.';
-        section.dataset.ready = 'true';
-      }
-      catch (error)
-      {
-        if (version === reportRequest)
-        {
-          note.textContent = error.message;
-          const retry = document.createElement('button');
-          retry.type = 'button';
-          retry.className = 'ml-3 underline';
-          retry.textContent = 'Muat ulang';
-          retry.addEventListener('click', loadReport);
-          note.append(' ', retry);
-        }
-      }
-    }
+        const url = new URL(window.location.href);
 
-    document.addEventListener('DOMContentLoaded', () =>
-    {
-      if (live)
+        if (select.value === 'oct')
+        {
+          url.searchParams.delete('period');
+        }
+        else
+        {
+          url.searchParams.set('period', select.value);
+        }
+
+        window.history.replaceState(null, '', url);
+      });
+
+      document.addEventListener('DOMContentLoaded', () =>
       {
-        select.options[0].textContent = '28 hari terakhir';
-        select.options[1].textContent = '28 hari sebelumnya';
-        setText('finance-footer', 'Khusus SuperAdmin');
-      }
-      loadReport();
-    });
+        render(select.value);
+      });
+    }
 
     // Sidebar & Mobile Menu Logic
     const sidebar = document.getElementById('sidebar');
@@ -974,6 +948,7 @@
       }
     });
   </script>
+  <script src="../../assets/js/staff/superadmin/financial-report-live.js" defer></script>
   <script src="../../assets/js/shared/admin-audit-nav.js" defer></script>
   <link rel="stylesheet" href="../../assets/css/shared/notification-popover.css">
   <script src="../../assets/js/shared/notification-popover.js" defer></script>
