@@ -37,7 +37,8 @@ final class BouquetProduction
       $jobs = [];
       foreach ($this->repository->rows("SELECT j.*, i.nama_produk_snapshot AS name, i.kuantitas, i.subtotal_baris_rupiah,
         o.nomor_pesanan, o.status_pesanan, o.tanggal_pengiriman, o.slot_pengiriman_kode, a.nama_lengkap AS customer,
-        c.ringkasan_konfigurasi_json, c.catatan_perangkai_snapshot
+        c.ringkasan_konfigurasi_json, c.nama_label_buket_snapshot, c.tema_warna_dominan_snapshot,
+        c.pesan_kartu_ucapan_buket_snapshot, c.nama_pengirim_kartu_buket_snapshot, c.catatan_perangkai_snapshot
         FROM produksi_buket_pesanan j JOIN item_pesanan i ON i.id = j.item_pesanan_id
         JOIN pesanan o ON o.id = j.pesanan_id JOIN akun_pengguna a ON a.id = o.akun_pengguna_id
         LEFT JOIN konfigurasi_buket_pesanan c ON c.id = j.konfigurasi_buket_pesanan_id
@@ -50,18 +51,36 @@ final class BouquetProduction
         $history = $this->repository->rows("SELECT h.*, a.nama_lengkap AS actor FROM riwayat_status_produksi_buket h
           LEFT JOIN akun_pengguna a ON a.id = h.pelaku_akun_id WHERE h.produksi_buket_pesanan_id = ? ORDER BY h.id", [$row['id']]);
         $status = $row['status_produksi_buket'];
-        $jobs[] = ['id' => (string) $row['id'], 'code' => $row['nomor_instruksi_kerja'], 'orderId' => $row['nomor_pesanan'],
-          'orderKey' => (string) $row['pesanan_id'], 'locationId' => (string) $row['lokasi_stok_id'], 'customer' => $row['customer'],
-          'name' => $row['name'], 'recipeId' => $snapshot['recipeId'] ?? '', 'recipeVersion' => $snapshot['version'] ?? 0,
-          'quantity' => (int) $row['kuantitas'], 'choices' => $snapshot['choices'] ?? [], 'price' => (int) $row['subtotal_baris_rupiah'],
+        $jobs[] = [
+          'id' => (string) $row['id'],
+          'code' => $row['nomor_instruksi_kerja'],
+          'orderId' => $row['nomor_pesanan'],
+          'orderKey' => (string) $row['pesanan_id'],
+          'locationId' => (string) $row['lokasi_stok_id'],
+          'customer' => $row['customer'],
+          'name' => $row['name'],
+          'label' => trim((string) ($row['nama_label_buket_snapshot'] ?? '')),
+          'theme' => trim((string) ($row['tema_warna_dominan_snapshot'] ?? '')),
+          'cardMessage' => trim((string) ($row['pesan_kartu_ucapan_buket_snapshot'] ?? '')),
+          'cardSender' => trim((string) ($row['nama_pengirim_kartu_buket_snapshot'] ?? '')),
+          'baseMaterials' => $snapshot['baseMaterials'] ?? [],
+          'layoutPreview' => is_string($snapshot['draft']['layout']['previewImage'] ?? null) ? $snapshot['draft']['layout']['previewImage'] : '',
+          'hasCustomLayout' => !empty($snapshot['draft']['layout']['offsets']) || !empty($snapshot['draft']['layout']['layers']),
+          'recipeId' => $snapshot['recipeId'] ?? '',
+          'recipeVersion' => $snapshot['version'] ?? 0,
+          'quantity' => (int) $row['kuantitas'],
+          'choices' => $snapshot['choices'] ?? [],
+          'price' => (int) $row['subtotal_baris_rupiah'],
           'slot' => trim(($row['tanggal_pengiriman'] ?? '') . ' ' . ($row['slot_pengiriman_kode'] ?? '')) ?: 'Tanpa jadwal',
           'deadline' => $row['waktu_target_selesai'] ? self::iso($row['waktu_target_selesai']) : null,
           'status' => match ($status) { 'MENUNGGU_JADWAL', 'BAHAN_DISIAPKAN' => 'ready', 'SELESAI_DIRANGKAI' => 'complete', default => 'preparing' },
           'issue' => !$needs ? 'Snapshot kebutuhan bahan belum tersedia.' : ($status === 'TERKENDALA_BAHAN' ? ($row['catatan_produksi'] ?: 'Kendala bahan') : ''),
-          'note' => $row['catatan_perangkai_snapshot'] ?? '', 'needs' => array_map(fn (array $need): array =>
+          'note' => trim((string) ($row['catatan_perangkai_snapshot'] ?? '')),
+          'needs' => array_map(fn (array $need): array =>
             ['materialId' => (string) $need['bahan_produksi_id'], 'units' => Materials::minor($need['total_kuantitas_bahan_dibutuhkan'])], $needs),
           'history' => array_map(fn (array $event): array => ['label' => self::label($event['status_baru']), 'reason' => $event['catatan_perubahan'] ?? '',
-            'actor' => $event['actor'] ?? 'Sistem', 'at' => self::iso($event['dibuat_pada'])], $history)];
+            'actor' => $event['actor'] ?? 'Sistem', 'at' => self::iso($event['dibuat_pada'])], $history),
+        ];
       }
       return [...$inventory, 'jobs' => $jobs, 'recipes' => $this->recipes->all(), 'products' => $this->recipes->products()];
     });
@@ -76,6 +95,10 @@ final class BouquetProduction
       if ($action === 'save')
       {
         return $this->recipes->save($actor, $body, $audit);
+      }
+      if ($action === 'delete')
+      {
+        return $this->recipes->delete($actor, $body, $audit);
       }
       TaxonomyInput::fields($body, ['id', 'action', 'reason', 'quantities', 'idempotencyKey']);
       $id = TaxonomyInput::id($body['id'] ?? null);

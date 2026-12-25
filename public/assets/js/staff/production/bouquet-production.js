@@ -64,6 +64,7 @@ async function bLoadLive()
 }
 let bouquetSequence = 100;
 let bouquetConfirmAction = null;
+let bouquetDialogFeedback = "";
 let bouquetLastTrigger = null;
 
 function bNode(tag, className = "", text = "")
@@ -557,11 +558,85 @@ function bRenderJob(job)
   main.append(history);
   const side = bPanel("Pekerjaan yang dipilih");
   side.append(bJobBadge(job), bNode("h3", "", job.name), bNode("p", "", `${job.quantity} buket — ${job.customer}`));
-  const list = bNode("ul", "bouquet-choices");
-  job.choices.forEach((choice) => list.append(bNode("li", "", choice)));
+  if (job.label || job.theme)
+  {
+    const meta = bNode("dl", "bouquet-brief-meta");
+    if (job.label)
+    {
+      meta.append(bNode("dt", "", "Nama rakitan"), bNode("dd", "", job.label));
+    }
+    if (job.theme)
+    {
+      meta.append(bNode("dt", "", "Tema / acara"), bNode("dd", "", job.theme));
+    }
+    side.append(meta);
+  }
+  if (typeof job.layoutPreview === "string" && /^data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(job.layoutPreview))
+  {
+    const refSection = bNode("section", "bouquet-layout-ref");
+    refSection.dataset.bouquetLayoutRef = "true";
+    const refHead = bNode("div", "bouquet-layout-ref-head");
+    refHead.append(
+      bNode("h4", "", "Patokan tata letak pelanggan"),
+      bNode("span", "bouquet-layout-ref-tag", job.hasCustomLayout ? "Susunan disesuaikan" : "Susunan pratinjau")
+    );
+    const img = document.createElement("img");
+    img.src = job.layoutPreview;
+    img.alt = `Patokan tata letak buket ${job.name}`;
+    img.className = "bouquet-layout-ref-img";
+    refSection.append(
+      refHead,
+      img,
+      bNode("p", "secondary-text", "Gunakan gambar ini sebagai acuan posisi bunga, daun, pelengkap, dan lapisan saat merangkai.")
+    );
+    side.append(refSection);
+  }
+  if (Array.isArray(job.baseMaterials) && job.baseMaterials.length)
+  {
+    const baseBlock = bNode("div", "bouquet-brief-section");
+    baseBlock.append(bNode("h4", "", "Bahan dasar tetap"));
+    const baseList = bNode("ul", "bouquet-choices bouquet-choices--base");
+    job.baseMaterials.forEach((item) =>
+    {
+      const label = typeof item === "string"
+        ? item
+        : `${item.name || ""}${item.quantity !== undefined ? ` (${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(item.quantity)} ${item.unit || ""})` : ""}`;
+      baseList.append(bNode("li", "", label.trim()));
+    });
+    baseBlock.append(baseList);
+    side.append(baseBlock);
+  }
+  if (job.choices.length)
+  {
+    const choiceBlock = bNode("div", "bouquet-brief-section");
+    choiceBlock.append(bNode("h4", "", "Pilihan pelanggan"));
+    const list = bNode("ul", "bouquet-choices");
+    job.choices.forEach((choice) => list.append(bNode("li", "", choice)));
+    choiceBlock.append(list);
+    side.append(choiceBlock);
+  }
+  if (job.cardMessage || job.cardSender)
+  {
+    const card = bNode("section", "bouquet-card-sheet");
+    card.dataset.bouquetCardSheet = "true";
+    card.append(bNode("h4", "", "Kartu Ucapan"));
+    if (job.cardMessage)
+    {
+      card.append(bNode("p", "bouquet-card-message", `"${job.cardMessage}"`));
+    }
+    if (job.cardSender)
+    {
+      card.append(bNode("p", "bouquet-card-sender", `Dari: ${job.cardSender}`));
+    }
+    side.append(card);
+  }
+  if (job.note)
+  {
+    const noteBox = bNode("div", "bouquet-florist-note");
+    noteBox.append(bNode("strong", "", "Catatan florist"), bNode("p", "", job.note));
+    side.append(noteBox);
+  }
   side.append(
-    list,
-    bNode("p", "", job.note),
     bNode("p", "secondary-text", `Konfigurasi versi ${job.recipeVersion}; harga snapshot ${bMoney(job.price)}.`)
   );
   const shortage = bShortages(job);
@@ -771,6 +846,7 @@ async function bCommit(container, mutation)
 function bOpenJobAction(job, action)
 {
   bouquetLastTrigger = document.activeElement;
+  bouquetDialogFeedback = "";
   const body = document.getElementById("bouquet-dialog-body");
   body.replaceChildren();
   const titles =
@@ -968,10 +1044,12 @@ document.getElementById("bouquet-dialog-form").addEventListener("submit", async 
   const success = await bCommit(event.currentTarget, bouquetConfirmAction);
   if (success)
   {
+    const feedback = bouquetDialogFeedback || (bouquetLive ? "Tindakan produksi berhasil dicatat." : "Tindakan produksi tercatat pada pratinjau ini.");
     bouquetConfirmAction = null;
+    bouquetDialogFeedback = "";
     bouquetDialog.close();
     renderBouquetPage();
-    bFeedback(bouquetLive ? "Tindakan produksi berhasil dicatat." : "Tindakan produksi tercatat pada pratinjau ini.");
+    bFeedback(feedback);
   }
 });
 document.getElementById("bouquet-dialog-cancel").addEventListener("click", () =>

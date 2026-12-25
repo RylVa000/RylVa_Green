@@ -227,6 +227,188 @@
 .bouquet-choices
 {
   padding-left: var(--space-lg);
+  margin: 0;
+}
+
+.bouquet-brief-meta
+{
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2xs) var(--space-md);
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-input);
+  background: var(--color-paper-2);
+  font-size: var(--queue-small);
+}
+
+.bouquet-brief-meta dt
+{
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.bouquet-brief-meta dd
+{
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.bouquet-brief-section
+{
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.bouquet-brief-section h4
+{
+  margin: 0;
+  font-size: var(--queue-small);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.bouquet-card-sheet
+{
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-input);
+  background: var(--color-paper-2);
+}
+
+.bouquet-card-sheet h4
+{
+  margin: 0;
+  font-size: var(--queue-small);
+  font-weight: 600;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bouquet-card-message
+{
+  margin: 0;
+  font-size: var(--queue-body);
+  font-style: italic;
+  color: var(--color-ink);
+  white-space: pre-wrap;
+}
+
+.bouquet-card-sender
+{
+  margin: 0;
+  font-size: var(--queue-small);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.bouquet-florist-note
+{
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px dashed var(--color-rule);
+  border-radius: var(--radius-input);
+  font-size: var(--queue-small);
+}
+
+.bouquet-florist-note p
+{
+  margin: 0;
+}
+
+.bouquet-layout-ref
+{
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+  background: var(--color-paper-2);
+}
+
+.bouquet-layout-ref-head
+{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.bouquet-layout-ref-head h4
+{
+  margin: 0;
+  font-size: var(--queue-small);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.bouquet-layout-ref-tag
+{
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e1ede3;
+  color: var(--primary-dark);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bouquet-layout-ref-img
+{
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #edf0e8;
+}
+
+.bouquet-color-control
+{
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.bouquet-color-picker
+{
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-input);
+  background: var(--queue-surface);
+  cursor: pointer;
+  flex: none;
+}
+
+.bouquet-color-control input[type="text"]
+{
+  flex: 1;
+  min-width: 0;
+}
+
+.bouquet-color-clear
+{
+  flex: none;
+  padding-inline: var(--space-xs);
+  font-size: var(--queue-small);
+}
+
+.bouquet-button-danger
+{
+  color: var(--queue-critical-ink);
+  border-color: var(--queue-critical-ink);
+}
+
+.bouquet-button-danger:hover
+{
+  background: var(--queue-critical-soft);
 }
 
 .bouquet-action-list > .queue-button

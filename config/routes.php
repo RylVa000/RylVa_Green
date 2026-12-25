@@ -180,7 +180,12 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
       'handler' => static fn (Request $request): Response =>
         \RylvaGreen\Http\Controllers\Staff\ProductAdminController::create()->handle($request, $action)];
   }
-  foreach ([['GET', '/api/staff/bouquets', 'read'], ['POST', '/api/staff/bouquets/save', 'save'], ['POST', '/api/staff/bouquets/job', 'job']] as [$method, $path, $action])
+  foreach ([
+    ['GET', '/api/staff/bouquets', 'read'],
+    ['POST', '/api/staff/bouquets/save', 'save'],
+    ['POST', '/api/staff/bouquets/delete', 'delete'],
+    ['POST', '/api/staff/bouquets/job', 'job'],
+  ] as [$method, $path, $action])
   {
     $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\Staff\BouquetProductionController::create()->handle($request, $action)];

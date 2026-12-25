@@ -237,7 +237,7 @@ foreach ([['GET', '/api/staff/products', 'read'], ['POST', '/api/staff/products/
       (new \RylvaGreen\Http\Controllers\Staff\ProductAdminController($connection,
         [...$settings, 'catalogMediaDirectory' => $fixture['directory'] . '/catalog-media']))->handle($request, $action)];
 }
-foreach ([['GET', '/api/staff/bouquets', 'read'], ['POST', '/api/staff/bouquets/save', 'save'], ['POST', '/api/staff/bouquets/job', 'job']] as [$method, $path, $action])
+foreach ([['GET', '/api/staff/bouquets', 'read'], ['POST', '/api/staff/bouquets/save', 'save'], ['POST', '/api/staff/bouquets/delete', 'delete'], ['POST', '/api/staff/bouquets/job', 'job']] as [$method, $path, $action])
 {
   $routes[] = ['method' => $method, 'path' => $path, 'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\Staff\BouquetProductionController($connection, $settings))->handle($request, $action)];

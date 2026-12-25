@@ -378,9 +378,22 @@ final class CartService
       }
       $service = new BouquetOrders($this->connection);
       $quote = $service->quote($input['draft']);
-      if (($input['unitPrice'] ?? null) !== $quote['unitPrice'] || ($input['version'] ?? null) !== $quote['version'])
+      if (($input['unitPrice'] ?? null) !== $quote['unitPrice'])
       {
-        throw new HttpException(409, 'CART_CHANGED', 'Harga atau konfigurasi berubah. Hitung ulang dan setujui pilihan terbaru.');
+        throw new HttpException(
+          409,
+          'BOUQUET_PRICE_CHANGED',
+          'Harga rakitan berubah. Tinjau harga terbaru sebelum menyimpan.',
+          [
+            'oldPrice' => is_int($input['unitPrice'] ?? null) ? $input['unitPrice'] : null,
+            'newPrice' => $quote['unitPrice'],
+            'version' => $quote['version'],
+          ]
+        );
+      }
+      if (($input['version'] ?? null) !== $quote['version'])
+      {
+        throw new HttpException(409, 'CART_CHANGED', 'Konfigurasi berubah. Hitung ulang dan setujui pilihan terbaru.');
       }
       $settings = new SystemParameterStore($this->connection);
       $limits = $settings->value('P-05');

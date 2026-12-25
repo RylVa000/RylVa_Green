@@ -61,19 +61,34 @@ final class CartController
       $checkoutAvailable = CheckoutController::available();
       if (str_starts_with($action, 'bouquet-'))
       {
-        if ($owner === null)
-        {
-          throw new HttpException(401, 'AUTHENTICATION_REQUIRED', 'Masuk sebagai pelanggan untuk meracik buket.');
-        }
         $bouquets = new BouquetOrders($this->connection);
         if ($action === 'bouquet-read')
         {
-          return Response::json(['recipes' => $bouquets->configurations(), 'cart' => [...$service->read($owner), 'checkoutAvailable' => $checkoutAvailable]]);
+          $cartPayload = $owner !== null
+            ? [...$service->read($owner), 'checkoutAvailable' => $checkoutAvailable]
+            : ['mode' => 'guest', 'items' => [], 'revision' => '', 'limits' => ['perProduct' => 20, 'perOrder' => 50], 'checkoutAvailable' => $checkoutAvailable];
+          return Response::json([
+            'mode' => $owner !== null ? 'account' : 'guest',
+            'authenticated' => $owner !== null,
+            'csrfToken' => $csrf,
+            'recipes' => $bouquets->configurations(),
+            'cart' => $cartPayload,
+          ]);
         }
         if ($action === 'bouquet-quote')
         {
           $quote = $bouquets->quote($input, false);
-          return Response::json(['unitPrice' => $quote['unitPrice'], 'subtotal' => $quote['subtotal'], 'version' => $quote['version']]);
+          return Response::json([
+            'unitPrice' => $quote['unitPrice'],
+            'subtotal' => $quote['subtotal'],
+            'version' => $quote['version'],
+            'availableStock' => $quote['availableStock'],
+            'stockSufficient' => $quote['stockSufficient'],
+          ]);
+        }
+        if ($owner === null)
+        {
+          throw new HttpException(401, 'AUTHENTICATION_REQUIRED', 'Masuk sebagai pelanggan untuk menyimpan rakitan buket ke keranjang.');
         }
         $result = $service->saveBouquet($owner, $input);
         return Response::json([...$result, 'cart' => [...$result['cart'], 'checkoutAvailable' => $checkoutAvailable]]);

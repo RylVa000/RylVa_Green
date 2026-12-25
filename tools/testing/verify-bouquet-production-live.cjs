@@ -34,7 +34,8 @@ async function verify()
       const source = path.join(entry.parentPath || entry.path, entry.name);
       const target = path.join(fixture.directory, "query", path.relative("public", source));
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, adaptJavaScript(fs.readFileSync(source, "utf8")));
+      const raw = fs.readFileSync(source, "utf8");
+      fs.writeFileSync(target, entry.name === "konva.min.js" ? raw : adaptJavaScript(raw));
     }
   }
   for (const logical of ["/pages/staff/products.html", "/pages/staff/bouquet-production.html", "/pages/auth/staff-login.html",
@@ -223,7 +224,14 @@ async function verify()
     await owner.$eval('[data-bouquet-action="add-option"]', (button) => button.click());
     await owner.waitForSelector('[data-option-id]');
     const optionId = await owner.$eval('[data-option-id]', (control) => control.dataset.optionId);
-    await setFields({ [optionId + "-name"]: "Mawar tambahan R2", [optionId + "-price"]: 10000 });
+    await setFields({
+      [optionId + "-name"]: "Mawar tambahan R2",
+      [optionId + "-price"]: 10000,
+      [optionId + "-pack"]: "Paket 5 tangkai",
+      [optionId + "-max"]: 3,
+      [optionId + "-visualColor"]: "#B8293D"
+    });
+    await owner.select('select[id="' + optionId + '-visualType"]', "flower-rose");
     await owner.$eval('[data-bouquet-action="add-ingredient"][data-key="' + optionId + '"]', (button) => button.click());
     await owner.select('select[id="' + optionId + '-material-0"]', material.id);
     await setFields({ "bouquet-change-reason": "Resep pengujian R2 melalui antarmuka" });
@@ -232,6 +240,10 @@ async function verify()
     const newRecipe = (await api(owner, "/api/staff/bouquets")).recipes.find((entry) => entry.productId === productId);
     assert.equal(newRecipe.active, true);
     assert.equal(newRecipe.base[0].units, 100);
+    assert.equal(newRecipe.groups[0].options[0].pack, "Paket 5 tangkai");
+    assert.equal(newRecipe.groups[0].options[0].max, 3);
+    assert.equal(newRecipe.groups[0].options[0].visualType, "flower-rose");
+    assert.equal(newRecipe.groups[0].options[0].visualColor, "#B8293D");
     await owner.goto(route("/pages/staff/products.html?product=" + productId));
     await owner.waitForSelector('[data-product-live="edit"]');
     await owner.click('[data-product-live="edit"]');
@@ -250,6 +262,54 @@ async function verify()
     const activated = (await api(owner, "/api/staff/products?id=" + productId)).item;
     assert.equal(activated.active, true);
     assert.equal(activated.type, "BUKET_KUSTOM");
+
+    // Uji mode tamu pada halaman Buket Kustom (Konva.js + harga real-time + pemulihan draft setelah login)
+    const guestContext = await browser.createBrowserContext();
+    const guestPage = await guestContext.newPage();
+    guestPage.on("pageerror", (error) => errors.push("guest:" + error.message));
+    await guestPage.setViewport({ width: 1440, height: 900 });
+    await guestPage.goto(route("/pages/customer/bouquet-customizer.html?product=" + productId));
+    await guestPage.waitForSelector('#bouquet-stage [data-renderer="konva-bouquet"] canvas', { visible: true });
+    assert.match(await guestPage.$eval("#bouquet-submit", (node) => node.textContent), /Masuk & Tambah ke Keranjang/);
+    await guestPage.click('[data-bq-option="' + optionId + '"]');
+    await guestPage.evaluate(() =>
+    {
+      const msg = document.getElementById("bouquet-message");
+      const sender = document.getElementById("bouquet-sender");
+      msg.value = "Selamat Ulang Tahun!";
+      msg.dispatchEvent(new Event("input", { bubbles: true }));
+      sender.value = "Berryl Tamu";
+      sender.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await guestPage.waitForFunction(() => !document.getElementById("bouquet-submit").disabled);
+    // Uji tombol Perbesar merender PNG dari kanvas Konva.js
+    await guestPage.click('[data-bq-action="zoom"]');
+    await guestPage.waitForSelector(".bq-zoom-image");
+    const zoomSrc = await guestPage.$eval(".bq-zoom-image", (img) => img.getAttribute("src") || "");
+    assert.match(zoomSrc, /^data:image\/png;base64,/);
+    await guestPage.click('#home-dialog [data-home-close]');
+    await guestPage.screenshot({ path: path.join(output, "guest-konva.png"), fullPage: true });
+    await Promise.all([guestPage.waitForNavigation(), guestPage.click("#bouquet-submit")]);
+    const loginUrlAfterGuest = await guestPage.evaluate(() => location.href);
+    assert.match(loginUrlAfterGuest, /customer-login\.html/);
+    const returnToAfterGuest = await guestPage.evaluate(() => new URL(location.href).searchParams.get("returnTo") || "");
+    assert.match(returnToAfterGuest, /recovery=[a-f0-9-]{36}/);
+    const guestLoginRes = await guestPage.evaluate((password) => window.RylvaBackend.request("/auth/login",
+      { email: "customer@auth.example.test", password, captchaToken: "local-fixture-login" }), fixture.password);
+    assert.equal(guestLoginRes.outcome, "authenticated");
+    await guestPage.goto(route(returnToAfterGuest));
+    await guestPage.waitForSelector('#bouquet-stage [data-renderer="konva-bouquet"] canvas');
+    assert.equal(await guestPage.$eval("#bouquet-message", (node) => node.value), "Selamat Ulang Tahun!");
+    assert.equal(await guestPage.$eval("#bouquet-sender", (node) => node.value), "Berryl Tamu");
+    assert.match(await guestPage.$eval("#bouquet-submit", (node) => node.textContent), /Tambah ke Keranjang/);
+    // Uji responsif seluler (390x844) pada kanvas Konva.js tanpa overflow horizontal
+    await guestPage.setViewport({ width: 390, height: 844 });
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const mobileOverflow = await guestPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(mobileOverflow <= 1, "Horizontal overflow on 390px mobile bouquet studio: " + mobileOverflow);
+    await guestPage.screenshot({ path: path.join(output, "mobile-konva.png"), fullPage: true });
+    await guestContext.close();
+
     const customerContext = await browser.createBrowserContext();
     const customer = await customerContext.newPage();
     customer.on("pageerror", (error) => errors.push(error.message));
@@ -280,9 +340,16 @@ async function verify()
     await customer.screenshot({ path: path.join(output, "product-detail-r3.png"), fullPage: true });
     await customer.click("#product-racik");
     await customer.waitForSelector('#bouquet-submit');
+    await customer.waitForSelector('#bouquet-stage [data-renderer="konva-bouquet"] canvas');
     assert.equal(await customer.$eval("#live-bouquet-recipe", (select) => select.value), newRecipe.id);
     assert.match(await customer.$eval(".bq-base-materials", (section) => section.textContent), /Mawar uji buket/);
     await customer.click('[data-bq-option="' + optionId + '"]');
+    // Uji stepper multi-paket (+1 -> 2 paket, lalu -1 -> 1 paket)
+    await customer.waitForSelector('[data-bq-option-step="' + optionId + '"][data-step="1"]');
+    await customer.click('[data-bq-option-step="' + optionId + '"][data-step="1"]');
+    await customer.waitForFunction((id) =>
+      document.querySelector('[data-bq-option-step="' + id + '"][data-step="-1"]')?.nextElementSibling?.textContent?.trim() === "2", {}, optionId);
+    await customer.click('[data-bq-option-step="' + optionId + '"][data-step="-1"]');
     await customer.click('[data-bq-action="more-bouquets"]');
     await customer.waitForFunction(() => !document.getElementById("bouquet-submit").disabled);
     await customer.screenshot({ path: path.join(output, "customizer.png"), fullPage: true });

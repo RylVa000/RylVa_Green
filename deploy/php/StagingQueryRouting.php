@@ -13,20 +13,29 @@ final class StagingQueryRouting
   public const CLIENT_SCRIPT_DEFAULT = '/assets/js/shared/query-routing.js';
 
   private const VERSIONED_STOREFRONT_SCRIPTS = [
+    'shared/backend-client' => '/assets/js/shared/backend-client.v20261225-buket-konva.js',
     'storefront/orders-live-repository' => '/assets/js/storefront/orders-live-repository.v20261225-p5-seo-r3.js',
     'storefront/my-orders' => '/assets/js/storefront/my-orders.v20261225-p5-seo-r3.js',
     'storefront/order-detail' => '/assets/js/storefront/order-detail.v20261225-p5-seo-r3.js',
     'storefront/order-invoice' => '/assets/js/storefront/order-invoice.v20261225-p5-seo-r3.js',
     'storefront/checkout' => '/assets/js/storefront/checkout.v20261225-p5-seo-r3.js',
+    'storefront/bouquet-konva-stage' => '/assets/js/storefront/bouquet-konva-stage.v20261225-buket-konva-r5.js',
+    'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261225-buket-konva-r6.js',
+    'staff/production/bouquet-production' => '/assets/js/staff/production/bouquet-production.v20261225-buket-konva-r4.js',
+    'staff/production/bouquet-editor' => '/assets/js/staff/production/bouquet-editor.v20261225-buket-konva-r3.js',
   ];
 
   private const VERSIONED_STOREFRONT_STYLES = [
     'storefront/homepage' => '/assets/css/storefront/homepage.v20261225-p5-seo-r5.css',
+    'storefront/bouquet-customizer' => '/assets/css/storefront/bouquet-customizer.v20261225-buket-konva-r6.css',
+    'staff/production/bouquet-production' => '/assets/css/staff/production/bouquet-production.v20261225-buket-konva-r4.css',
   ];
 
   private const PUBLIC_PAGE_LINKS = [
     'Beranda' => ['logical' => '/pages/public/home.html', 'replaceAttr' => true],
     'Semua Produk' => ['logical' => '/pages/public/catalog.html', 'replaceAttr' => true],
+    'Buket Kustom' => ['logical' => '/pages/customer/bouquet-customizer.html', 'replaceAttr' => true],
+    'Buket Costum' => ['logical' => '/pages/customer/bouquet-customizer.html', 'replaceAttr' => true],
     'Koleksi Baru' => ['logical' => '/pages/public/new-collection.html', 'replaceAttr' => true],
     'Promo Spesial' => ['logical' => '/pages/public/special-offers.html', 'replaceAttr' => true],
     'Mitra Florist' => ['logical' => '/pages/public/florist-partners.html', 'replaceAttr' => true],
@@ -324,6 +333,10 @@ final class StagingQueryRouting
           $ariaCurrent = ' aria-current="page"';
         }
 
+        if ($label === 'Buket Costum' && trim($innerHtml) === 'Buket Costum')
+        {
+          $innerHtml = 'Buket Kustom';
+        }
         return '<a' . $attrs . ' href="' . $safeHref . '"' . $ariaCurrent . '>' . $innerHtml . '</a>';
       },
       $html

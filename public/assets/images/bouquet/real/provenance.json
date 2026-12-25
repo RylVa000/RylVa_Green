@@ -1,0 +1,128 @@
+[
+    {
+        "file": "sunflower.webp",
+        "source": "Wikimedia Commons File:A sunflower-Edited.png",
+        "license": "Public domain",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "tulip.webp",
+        "source": "Wikimedia Commons File:Pink tulip on black.jpg",
+        "license": "CC BY 4.0",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "peony.webp",
+        "source": "Wikimedia Commons File:White Paeonia (9498556157).jpg & (9498556907).jpg",
+        "license": "CC BY-SA 2.0",
+        "poses": "3-angle multi-view from same peony specimen"
+    },
+    {
+        "file": "hydrangea.webp",
+        "source": "Wikimedia Commons File:Hydrangea-heads-pale.png",
+        "license": "Public domain",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "lily.webp",
+        "source": "Wikimedia Commons File:Lily flower on white background.jpg",
+        "license": "Public domain",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "orchid.webp",
+        "source": "Wikimedia Commons File:Phalaenopsis Orchid Flower.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "gerbera.webp",
+        "source": "Wikimedia Commons File:Gerbera black background.jpg",
+        "license": "CC BY-SA 3.0",
+        "poses": "3-angle 3D perspective (left, overhead, right)"
+    },
+    {
+        "file": "eucalyptus.webp",
+        "source": "RylVa Green bouquet/components.png",
+        "license": "Project asset",
+        "poses": "Alpha cutout studio eucalyptus"
+    },
+    {
+        "file": "babybreath.webp",
+        "source": "RylVa Green bouquet/components.png",
+        "license": "Project asset",
+        "poses": "Alpha cutout studio baby breath"
+    },
+    {
+        "file": "fern.webp",
+        "source": "Wikimedia Commons File:2020 year. Herbarium. Pteridium aquilinum. img-020.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "Alpha cutout real fern frond"
+    },
+    {
+        "file": "addon-doll.webp",
+        "source": "Wikimedia Commons File:Handmade teddy bear.jpg",
+        "license": "CC BY-SA",
+        "poses": "Alpha cutout real plush teddy bear"
+    },
+    {
+        "file": "addon-chocolate.webp",
+        "source": "Wikimedia Commons File:2023 Ferrero Rocher (2).jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "Alpha cutout 3-truffle cluster"
+    },
+    {
+        "file": "carnation.webp",
+        "source": "Wikimedia Commons File:Beauty Of White Flowers.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "3-angle 3D perspective"
+    },
+    {
+        "file": "chrysanthemum.webp",
+        "source": "Wikimedia Commons File:- Flower 14 -.jpg",
+        "license": "CC BY-SA 2.5",
+        "poses": "3-angle 3D perspective"
+    },
+    {
+        "file": "lavender.webp",
+        "source": "Wikimedia Commons File:Lavanda (27492794791).jpg",
+        "license": "CC BY 2.0",
+        "poses": "Alpha cutout real lavender spike"
+    },
+    {
+        "file": "anemone.webp",
+        "source": "Wikimedia Commons File:Anemone-Coronaria-MK-ZE-Calanit002.png",
+        "license": "CC BY-SA 4.0",
+        "poses": "3-angle 3D perspective"
+    },
+    {
+        "file": "chamomile.webp",
+        "source": "Wikimedia Commons File:Asteracea poster.jpg",
+        "license": "CC BY-SA 3.0",
+        "poses": "3-angle 3D perspective"
+    },
+    {
+        "file": "foliage-tropical.webp",
+        "source": "Wikimedia Commons File:2020 year. Herbarium. Pteridium aquilinum. img-010.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "Alpha cutout tropical fern fan"
+    },
+    {
+        "file": "foliage-ruscus.webp",
+        "source": "Wikimedia Commons File:2020 year. Herbarium. Shrub leaf. img-003.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "Alpha cutout leafy ruscus sprig"
+    },
+    {
+        "file": "addon-butterfly.webp",
+        "source": "Wikimedia Commons File:Danaus plexippus MHNT.jpg",
+        "license": "CC BY-SA 4.0",
+        "poses": "Alpha cutout real butterfly"
+    },
+    {
+        "file": "wrap-cone.webp",
+        "source": "RylVa Green bouquet/components.png",
+        "license": "Project asset",
+        "poses": "Alpha cutout pointed florist wrap cone"
+    }
+]

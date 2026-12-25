@@ -1,5 +1,47 @@
 "use strict";
 
+const BOUQUET_VISUAL_OPTIONS = [
+  ["auto", "Otomatis dari nama opsi"],
+  ["flower-rose", "Bunga — Mawar"],
+  ["flower-tulip", "Bunga — Tulip"],
+  ["flower-sunflower", "Bunga — Bunga Matahari"],
+  ["flower-lily", "Bunga — Lily"],
+  ["flower-hydrangea", "Bunga — Hydrangea"],
+  ["flower-peony", "Bunga — Peony"],
+  ["flower-gerbera", "Bunga — Gerbera / Daisy"],
+  ["flower-orchid", "Bunga — Anggrek"],
+  ["flower-carnation", "Bunga — Anyelir / Carnation"],
+  ["flower-chrysanthemum", "Bunga — Krisan Pompom"],
+  ["flower-lavender", "Bunga — Lavender"],
+  ["flower-anemone", "Bunga — Anemone"],
+  ["foliage-eucalyptus", "Daun — Eucalyptus"],
+  ["foliage-babybreath", "Pengisi — Baby's Breath"],
+  ["foliage-fern", "Daun — Pakis / Fern"],
+  ["foliage-tropical", "Daun — Pakis Tropis Lebar"],
+  ["foliage-ruscus", "Daun — Ruscus / Olive"],
+  ["foliage-chamomile", "Pengisi — Chamomile / Aster Kecil"],
+  ["wrap-korean", "Pembungkus — Model Korean Fan"],
+  ["wrap-kraft", "Pembungkus — Model Kerucut Kraft Rustic"],
+  ["wrap-transparent", "Pembungkus — Model Organza / Tile Puff"],
+  ["wrap-linen", "Pembungkus — Model Kain Linen / Goni Berenda"],
+  ["wrap-round", "Pembungkus — Model French Round Scalloped"],
+  ["ribbon-satin", "Pita — Model Satin Ekor Panjang"],
+  ["ribbon-organza", "Pita — Model Organza Lebar Transparan"],
+  ["ribbon-twine", "Pita — Model Tali Goni / Jute Rustic"],
+  ["ribbon-pearl", "Pita — Model Sutra + Bros & Rantai Mutiara"],
+  ["card-greeting", "Kartu — Model Linen Minimalis"],
+  ["card-arch", "Kartu — Model Lengkung Emas (Arch)"],
+  ["card-kraft", "Kartu — Model Tag Kraft + Segel Lilin"],
+  ["card-floral", "Kartu — Model Scalloped Floral Romantis"],
+  ["addon-doll", "Pelengkap — Boneka Mini"],
+  ["addon-chocolate", "Pelengkap — Cokelat Ferrero / Praline"],
+  ["addon-topper", "Pelengkap — Topper Ucapan Akrilik"],
+  ["addon-lights", "Pelengkap — Lampu LED Mini"],
+  ["addon-butterfly", "Pelengkap — Kupu-Kupu 3D"],
+  ["addon-crown", "Pelengkap — Mini Mahkota / Tiara Emas"],
+  ["addon-pearls", "Pelengkap — Tusuk & Rantai Mutiara"]
+];
+
 let bouquetPreviewChoices = null;
 let bouquetPreviewQuantity = 1;
 
@@ -62,6 +104,21 @@ function bRecipeErrors(recipe)
       if (!option.name.trim() || !Number.isSafeInteger(option.price) || option.price < 0 || option.price > 100000000)
       {
         errors.push(`${group.name}: isi nama opsi dan harga tambahan rupiah bulat yang valid.`);
+      }
+      const optionPack = String(option.pack ?? "").trim();
+      if (optionPack.length > 60)
+      {
+        errors.push(`${option.name || "Opsi"}: keterangan paket maksimal 60 karakter.`);
+      }
+      const optionMax = option.max === undefined ? 1 : option.max;
+      if (!Number.isInteger(optionMax) || optionMax < 1 || optionMax > 20)
+      {
+        errors.push(`${option.name || "Opsi"}: maksimal paket per buket harus antara 1 sampai 20.`);
+      }
+      const optionColor = String(option.visualColor ?? "").trim();
+      if (optionColor && !/^#[0-9a-f]{6}$/i.test(optionColor))
+      {
+        errors.push(`${option.name || "Opsi"}: warna visual harus berupa kode hex 6 digit (#RRGGBB).`);
       }
       if (option.active && !option.ingredients.length)
       {
@@ -268,6 +325,64 @@ function bRenderGroups(section)
           { type: "number", min: "0", max: "100000000", step: "1" }))
       );
       content.append(fields);
+      const packFields = bNode("div", "bouquet-two-fields");
+      packFields.append(
+        bField(
+          "Keterangan paket",
+          bInput(`${option.id}-pack`, option.pack ?? "1 pilihan", (value) => option.pack = value,
+            { maxLength: 60, placeholder: "Contoh: Paket 5 tangkai" }),
+          "Ditampilkan ke pelanggan pada label opsi."
+        ),
+        bField(
+          "Maks. paket per buket",
+          bInput(`${option.id}-max`, option.max ?? 1, (value) => option.max = value === "" ? NaN : Number(value),
+            { type: "number", min: "1", max: "20", step: "1" }),
+          "Isi lebih dari 1 agar pelanggan dapat menambah jumlah paket opsi ini."
+        )
+      );
+      content.append(packFields);
+      const visualSelect = bSelect(`${option.id}-visualType`, BOUQUET_VISUAL_OPTIONS, option.visualType || "auto", true);
+      visualSelect.addEventListener("change", () =>
+      {
+        option.visualType = visualSelect.value || "auto";
+        bDraftChanged();
+      });
+      const colorWrap = bNode("div", "bouquet-color-control");
+      const colorPicker = bNode("input");
+      colorPicker.type = "color";
+      colorPicker.className = "bouquet-color-picker";
+      colorPicker.setAttribute("aria-label", `Pilih warna untuk ${option.name || "opsi"}`);
+      colorPicker.value = /^#[0-9a-f]{6}$/i.test(option.visualColor || "") ? option.visualColor : "#375534";
+      const colorText = bInput(`${option.id}-visualColor`, option.visualColor || "", (value) =>
+      {
+        option.visualColor = value.trim().toUpperCase();
+        if (/^#[0-9a-f]{6}$/i.test(option.visualColor))
+        {
+          colorPicker.value = option.visualColor;
+        }
+      }, { maxLength: 7, placeholder: "Otomatis (#RRGGBB)" });
+      colorPicker.addEventListener("input", () =>
+      {
+        const picked = colorPicker.value.toUpperCase();
+        option.visualColor = picked;
+        colorText.value = picked;
+        bDraftChanged();
+      });
+      const colorClear = bNode("button", "queue-text-button bouquet-color-clear", "Otomatis");
+      colorClear.type = "button";
+      colorClear.addEventListener("click", () =>
+      {
+        option.visualColor = "";
+        colorText.value = "";
+        bDraftChanged();
+      });
+      colorWrap.append(colorPicker, colorText, colorClear);
+      const visualFields = bNode("div", "bouquet-two-fields");
+      visualFields.append(
+        bField("Tampilan visual (Konva)", visualSelect, "Menentukan bentuk elemen pada kanvas rakit buket."),
+        bField("Warna visual (opsional)", colorWrap, "Kosongkan untuk deteksi otomatis dari nama opsi.")
+      );
+      content.append(visualFields);
       const active = bSelect(`${option.id}-active`, [["true", "Aktif"], ["false", "Nonaktif"]], String(option.active));
       active.addEventListener("change", () =>
       {
@@ -355,7 +470,9 @@ function renderBouquetPreview()
         document.getElementById(`preview-${option.id}`)?.focus({ preventScroll: true });
       });
       input.id = `preview-${option.id}`;
-      label.append(input, bNode("span", "", `${option.name || "Opsi baru"} (+${bMoney(option.price || 0)})`));
+      const packHint = option.pack && option.pack !== "1 pilihan" ? ` · ${option.pack}` : "";
+      const maxHint = (option.max || 1) > 1 ? ` (maks. ${option.max})` : "";
+      label.append(input, bNode("span", "", `${option.name || "Opsi baru"}${packHint}${maxHint} (+${bMoney(option.price || 0)})`));
       fieldset.append(label);
     });
     const selected = active.filter((option) => bouquetPreviewChoices.includes(option.id));
@@ -539,6 +656,19 @@ function renderBouquetEditor(recipe, editing)
           {
             delete payload.id;
           }
+          delete payload.inUse;
+          delete payload.slug;
+          delete payload.image;
+          payload.groups = payload.groups.map((entry) => ({
+            ...entry,
+            options: entry.options.map((item) => ({
+              ...item,
+              pack: String(item.pack ?? "").trim() || "1 pilihan",
+              max: Number.isInteger(item.max) ? item.max : 1,
+              visualType: item.visualType || "auto",
+              visualColor: String(item.visualColor ?? "").trim().toUpperCase()
+            }))
+          }));
           const result = await bouquetClient.request("/api/staff/bouquets/save", payload);
           await bReadLive();
           bouquetDirty = false;
@@ -588,9 +718,21 @@ function renderBouquetEditor(recipe, editing)
     readonly.disabled = true;
     readonly.append(information, base, options);
     nav.after(readonly);
-    form.prepend(bNotice(`Versi ${recipe.version}. Buka Edit konfigurasi untuk menyesuaikan pilihan baru.`));
+    const noteMessage = bouquetLive && !recipe.active && !recipe.inUse
+      ? `Versi ${recipe.version} (Nonaktif & belum dipakai). Anda dapat mengedit atau menghapus konfigurasi ini.`
+      : bouquetLive && recipe.inUse
+        ? `Versi ${recipe.version}. Konfigurasi ini sudah pernah dipakai pada keranjang atau pesanan sehingga tidak dapat dihapus, tetapi tetap dapat diedit atau dinonaktifkan.`
+        : `Versi ${recipe.version}. Buka Edit konfigurasi untuk menyesuaikan pilihan baru.`;
+    form.prepend(bNotice(noteMessage));
+    const headingActions = document.getElementById("bouquet-heading-actions");
+    if (bouquetLive && !recipe.active && !recipe.inUse)
+    {
+      const removeButton = bButton("Hapus konfigurasi", "delete-recipe", false, { id: recipe.id });
+      removeButton.classList.add("bouquet-button-danger");
+      headingActions.append(removeButton);
+    }
     const action = bButton("Edit konfigurasi", "edit-recipe", true, { id: recipe.id });
-    document.getElementById("bouquet-heading-actions").append(action);
+    headingActions.append(action);
     if (recipe.history?.length)
     {
       const history = bPanel("Riwayat konfigurasi");
@@ -619,11 +761,59 @@ function renderBouquetEditor(recipe, editing)
   });
 }
 
+function bOpenDeleteRecipe(recipe)
+{
+  bouquetLastTrigger = document.activeElement;
+  const body = document.getElementById("bouquet-dialog-body");
+  body.replaceChildren();
+  document.getElementById("bouquet-dialog-title").textContent = "Hapus konfigurasi buket?";
+  body.append(bNode("p", "", `${recipe.productCode} — ${recipe.name} (Versi ${recipe.version})`));
+  const reason = bNode("textarea");
+  reason.id = "bouquet-action-reason";
+  reason.rows = 2;
+  reason.maxLength = 500;
+  body.append(
+    bField("Alasan penghapusan (wajib)", reason, "Minimal 5 karakter, maksimal 500 karakter."),
+    bNotice("Konfigurasi nonaktif yang belum dipakai ini akan dihapus permanen dan dicatat di log audit.", true)
+  );
+  bouquetDialogFeedback = "Konfigurasi buket berhasil dihapus.";
+  bouquetConfirmAction = async () =>
+  {
+    const text = reason.value.trim();
+    if (text.length < 5)
+    {
+      throw new Error("Tulis alasan penghapusan minimal 5 karakter.");
+    }
+    await bouquetClient.request("/api/staff/bouquets/delete", {
+      id: recipe.id,
+      version: recipe.version,
+      reason: text
+    });
+    await bReadLive();
+    bouquetDirty = false;
+    bouquetDraft = null;
+    bouquetState.recipe = "";
+    bouquetState.mode = "view";
+    history.replaceState({}, "", bUrl());
+  };
+  bouquetDialog.showModal();
+  reason.focus();
+}
+
 function handleBouquetEditorAction(action, dataset)
 {
   if (action === "recipe-view" || action === "edit-recipe")
   {
     bNavigate({ workspace: "configuration", recipe: dataset.id, mode: action === "edit-recipe" ? "edit" : "view", job: "" });
+    return;
+  }
+  if (action === "delete-recipe" && bouquetLive)
+  {
+    const target = bouquetRecipes.find((entry) => entry.id === dataset.id);
+    if (target && !target.active && !target.inUse)
+    {
+      bOpenDeleteRecipe(target);
+    }
     return;
   }
   if (!bouquetDraft || bouquetState.mode !== "edit")
@@ -650,6 +840,10 @@ function handleBouquetEditorAction(action, dataset)
       id: bouquetLive ? crypto.randomUUID() : `option-${++bouquetSequence}`,
       name: "",
       price: 0,
+      pack: "1 pilihan",
+      max: 1,
+      visualType: "auto",
+      visualColor: "",
       active: true,
       incompatible: "",
       ingredients: []

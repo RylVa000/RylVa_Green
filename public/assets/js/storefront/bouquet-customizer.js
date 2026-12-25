@@ -5,11 +5,106 @@
   const data = window.RylvaBouquetPreviewData;
   const previewRepository = window.RylvaBouquetPreviewRepository;
   const live = Boolean(window.RylvaBackend && !previewRepository.workbench);
+  const hasKonva = Boolean(window.RylvaBouquetKonvaStage && window.Konva);
   let liveRecipes = [];
   let liveRecipe = null;
   let liveRevision = "";
+  let liveAuthenticated = false;
   let liveQuote = null;
   let lastSave = null;
+  let konvaController = null;
+
+  function inferGroupIcon(group, index)
+  {
+    const text = `${group.name || ""} ${group.id || ""}`.toLowerCase();
+    if (/kartu|ucapan|card/.test(text) && !/pelengkap|hiasan|aksesori/.test(text)) return "card";
+    if (/pelengkap|hiasan|aksesori|addon|boneka|cokelat|gift/.test(text)) return "addon";
+    if (/kartu|ucapan|card/.test(text)) return "card";
+    if (/kain|kertas|wrap|pembungkus|cellophane|kraft/.test(text)) return "paper-wrap";
+    if (/pita|ribbon|tali/.test(text)) return "ribbon";
+    if (/daun|foliage|pendamping|filler|hijau/.test(text)) return "foliage";
+    if (/bunga|flower|utama/.test(text)) return "flower";
+    return ["flower", "foliage", "paper-wrap", "ribbon", "card", "addon"][index % 6];
+  }
+
+  function applyLiveRecipe(recipe)
+  {
+    liveRecipe = recipe;
+    data.groups.splice(0, data.groups.length, ...liveRecipe.groups.map((group, index) =>
+      ({
+        id: group.id,
+        name: group.name,
+        icon: inferGroupIcon(group, index),
+        required: group.min > 0,
+        mode: group.max === 1 ? "one" : "many",
+        min: group.min,
+        max: group.max
+      })));
+    data.options.splice(0, data.options.length, ...liveRecipe.groups.flatMap((group) => group.options.map((option) =>
+    {
+      const configuredMax = Number.isInteger(option.max) && option.max >= 1 ? option.max : 1;
+      const availablePacks = Number.isInteger(option.availablePacks) ? option.availablePacks : configuredMax;
+      const visualType = window.RylvaBouquetKonvaStage
+        ? window.RylvaBouquetKonvaStage.inferVisualType(option, group)
+        : (option.visualType || "auto");
+      const visualColor = window.RylvaBouquetKonvaStage
+        ? window.RylvaBouquetKonvaStage.inferColor(option, visualType)
+        : (option.visualColor || "#375534");
+      return {
+        ...option,
+        groupId: group.id,
+        pack: option.pack || "1 pilihan",
+        max: configuredMax,
+        availablePacks,
+        available: option.available !== false && availablePacks > 0,
+        visualType,
+        visualColor
+      };
+    })));
+    data.emptyDraft = () => ({ productId: liveRecipe.id, selections: {}, quantity: 1, label: "", theme: "", message: "", sender: "", note: "" });
+    data.price = (value) => liveRecipe.price + data.options.reduce((sum, option) => sum + option.price * (value.selections[option.id] || 0), 0);
+    data.validate = (value, requireComplete = true) =>
+    {
+      const errors = [];
+      if (value.productId !== liveRecipe.id || !Number.isInteger(value.quantity) || value.quantity < 1 || value.quantity > 20)
+      {
+        errors.push("Jumlah atau konfigurasi buket tidak valid.");
+      }
+      for (const [key, limit] of Object.entries(data.fields))
+      {
+        if (typeof value[key] !== "string" || Array.from(value[key]).length > limit)
+        {
+          errors.push("Catatan melampaui batas karakter.");
+        }
+      }
+      for (const [id, quantity] of Object.entries(value.selections))
+      {
+        const option = data.options.find((entry) => entry.id === id);
+        if (!option || !Number.isInteger(quantity) || quantity < 1 || quantity > option.max)
+        {
+          errors.push("Pilihan atau jumlah paket tidak valid.");
+        }
+        else if (!option.available || quantity > option.availablePacks)
+        {
+          errors.push(`${option.name}: stok bahan tidak mencukupi untuk ${quantity} paket.`);
+        }
+        else if (option.incompatible && value.selections[option.incompatible])
+        {
+          errors.push("Ada pilihan yang tidak dapat digabung.");
+        }
+      }
+      for (const group of data.groups)
+      {
+        const count = data.options.filter((option) => option.groupId === group.id && value.selections[option.id]).length;
+        if (count > group.max || (requireComplete && count < group.min))
+        {
+          errors.push(`${group.name}: pilih ${group.min === group.max ? group.min : group.min + "–" + group.max} jenis.`);
+        }
+      }
+      return [...new Set(errors)];
+    };
+  }
+
   const liveRepository =
   {
     workbench: false,
@@ -17,65 +112,41 @@
     async load()
     {
       const response = await window.RylvaBackend.request("/api/bouquet");
-      liveRecipes = response.recipes;
+      liveRecipes = response.recipes || [];
+      liveAuthenticated = Boolean(response.authenticated);
       const query = new URLSearchParams(location.search);
       const edit = query.get("edit");
-      const item = edit ? response.cart.items.find((entry) => entry.lineId === edit && entry.configurationDraft) : null;
-      const recipeId = item?.configurationDraft.productId || query.get("recipe");
+      const item = edit && liveAuthenticated
+        ? response.cart.items.find((entry) => entry.lineId === edit && entry.configurationDraft)
+        : null;
+      if (edit && !liveAuthenticated)
+      {
+        throw Object.assign(new Error("Masuk dengan akun pelanggan untuk mengubah rakitan di keranjang."), { code: "guest" });
+      }
       if (edit && !item)
       {
         throw Object.assign(new Error("Rakitan tidak tersedia di keranjang."), { code: "removed" });
       }
+      const recipeId = item?.configurationDraft.productId || query.get("recipe");
       const productId = query.get("product");
-      liveRecipe = liveRecipes.find((entry) => entry.id === recipeId)
-        || (!recipeId ? (productId ? liveRecipes.find((entry) => entry.productId === productId) : liveRecipes[0]) : null);
-      if (!liveRecipe)
+      const chosen = liveRecipes.find((entry) => entry.id === recipeId)
+        || (!recipeId ? (productId ? liveRecipes.find((entry) => entry.productId === productId || entry.slug === productId) : liveRecipes[0]) : null);
+      if (!chosen)
       {
         throw Object.assign(new Error("Konfigurasi buket aktif belum tersedia."), { code: "unavailable" });
       }
-      data.groups.splice(0, data.groups.length, ...liveRecipe.groups.map((group, index) =>
-        ({ id: group.id, name: group.name, icon: ["flower", "foliage", "wrap", "ribbon"][index % 4],
-          required: group.min > 0, mode: group.max === 1 ? "one" : "many", min: group.min, max: group.max })));
-      data.options.splice(0, data.options.length, ...liveRecipe.groups.flatMap((group) => group.options.map((option) =>
-        ({ ...option, groupId: group.id, pack: "1 pilihan", max: 1, available: true }))));
-      data.emptyDraft = () => ({ productId: liveRecipe.id, selections: {}, quantity: 1, label: "", theme: "", message: "", sender: "", note: "" });
-      data.price = (value) => liveRecipe.price + data.options.reduce((sum, option) => sum + option.price * (value.selections[option.id] || 0), 0);
-      data.validate = (value, requireComplete = true) =>
-      {
-        const errors = [];
-        if (value.productId !== liveRecipe.id || !Number.isInteger(value.quantity) || value.quantity < 1 || value.quantity > 20)
-        {
-          errors.push("Jumlah atau konfigurasi buket tidak valid.");
-        }
-        for (const [key, limit] of Object.entries(data.fields))
-        {
-          if (typeof value[key] !== "string" || Array.from(value[key]).length > limit)
-          {
-            errors.push("Catatan melampaui batas karakter.");
-          }
-        }
-        for (const [id, quantity] of Object.entries(value.selections))
-        {
-          const option = data.options.find((entry) => entry.id === id);
-          if (!option || quantity !== 1 || (option.incompatible && value.selections[option.incompatible]))
-          {
-            errors.push("Pilihan tidak tersedia atau tidak cocok.");
-          }
-        }
-        for (const group of data.groups)
-        {
-          const count = data.options.filter((option) => option.groupId === group.id && value.selections[option.id]).length;
-          if (count > group.max || requireComplete && count < group.min)
-          {
-            errors.push(`${group.name}: lengkapi pilihan.`);
-          }
-        }
-        return [...new Set(errors)];
+      applyLiveRecipe(chosen);
+      liveRevision = response.cart.revision || "";
+      return {
+        draft: item ? structuredClone(item.configurationDraft) : data.emptyDraft(),
+        cart: response.cart,
+        authenticated: liveAuthenticated,
+        editLineId: item?.lineId || null,
+        editRevision: item?.configurationRevision || null,
+        groups: data.groups,
+        options: data.options,
+        previewAvailable: hasKonva
       };
-      liveRevision = response.cart.revision;
-      return { draft: item ? structuredClone(item.configurationDraft) : data.emptyDraft(), cart: response.cart,
-        editLineId: item?.lineId || null, editRevision: item?.configurationRevision || null,
-        groups: data.groups, options: data.options, previewAvailable: false };
     },
     async quote(value)
     {
@@ -84,10 +155,44 @@
     },
     async save(value, lineId, revision, requestId)
     {
-      const payload = { draft: value, lineId, revision: liveRevision, idempotencyKey: requestId,
-        unitPrice: liveQuote.unitPrice, version: liveQuote.version };
+      const payload = {
+        draft: value,
+        lineId,
+        revision: liveRevision,
+        idempotencyKey: requestId,
+        unitPrice: liveQuote.unitPrice,
+        version: liveQuote.version
+      };
       lastSave = payload;
-      return window.RylvaBackend.request("/api/bouquet/save", payload);
+      try
+      {
+        return await window.RylvaBackend.request("/api/bouquet/save", payload);
+      }
+      catch (error)
+      {
+        if (error.code === "BOUQUET_PRICE_CHANGED" && Number.isSafeInteger(error.newPrice))
+        {
+          throw Object.assign(error, {
+            code: "priceChanged",
+            oldPrice: Number.isSafeInteger(error.oldPrice) ? error.oldPrice : liveQuote.unitPrice,
+            newPrice: error.newPrice,
+            version: Number.isInteger(error.version) ? error.version : liveQuote.version
+          });
+        }
+        if (error.status === 401)
+        {
+          throw Object.assign(error, { code: "session" });
+        }
+        if (error.code === "CART_ITEM_MISSING")
+        {
+          throw Object.assign(error, { code: "removed" });
+        }
+        if (error.code === "CART_CHANGED")
+        {
+          throw Object.assign(error, { code: "conflict" });
+        }
+        throw error;
+      }
     },
     async reconcile()
     {
@@ -104,6 +209,7 @@
       window.RylvaBackend.recover();
     }
   };
+
   const repository = window.RylvaBouquetAdapter || (live ? liveRepository : previewRepository);
   const root = document.getElementById("bouquet-content");
   const dialog = document.getElementById("home-dialog");
@@ -128,11 +234,413 @@
   let opener = null;
   let barObserver = null;
   let selectionObserver = null;
-  let imageFailed = live || repository.scenario === "brokenImage";
-  let compositionLoading = true;
+  let imageFailed = (live && !hasKonva) || repository.scenario === "brokenImage";
+  let compositionLoading = !live;
   let imageRecoveryPending = false;
   let compositionImages = null;
+  const STUDIO_STORAGE_KEY = "rylva:bouquet-studio:v1";
+  const STUDIO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const MAX_STUDIO_TABS = 6;
+  let studioTabs = [];
+  let activeTabId = "";
+  let nextTabSeq = 1;
+  let pendingInitialLayout = null;
+  let thumbCaptureTimer = null;
   const spriteUrl = "/assets/images/bouquet/components.png";
+
+  function usesStudioPersistence()
+  {
+    return Boolean(live && !repository.workbench && !model?.editLineId);
+  }
+
+  function cardOptionGroup()
+  {
+    if (!live || !model?.options?.length)
+    {
+      return null;
+    }
+    const cardOpt = model.options.find((option) => String(option.visualType || "").startsWith("card-"));
+    return cardOpt ? (model.groups.find((g) => g.id === cardOpt.groupId) || null) : null;
+  }
+
+  function hasSelectedCard()
+  {
+    if (!live || !draft || !model?.options?.length)
+    {
+      return true;
+    }
+    return model.options.some((option) =>
+      String(option.visualType || "").startsWith("card-") && Boolean(draft.selections?.[option.id]));
+  }
+
+  function cardTextLocked()
+  {
+    return Boolean(cardOptionGroup() && !hasSelectedCard());
+  }
+
+  function draftHasContent(candidate)
+  {
+    if (!candidate || typeof candidate !== "object")
+    {
+      return false;
+    }
+    if (Object.keys(candidate.selections || {}).length > 0)
+    {
+      return true;
+    }
+    if ((candidate.quantity || 1) > 1)
+    {
+      return true;
+    }
+    return ["label", "theme", "message", "sender", "note"].some((key) => String(candidate[key] || "").trim() !== "");
+  }
+
+  function sanitizeLayoutState(raw)
+  {
+    const clean = { offsets: {}, layers: {} };
+    if (!raw || typeof raw !== "object")
+    {
+      return clean;
+    }
+    if (raw.offsets && typeof raw.offsets === "object")
+    {
+      let count = 0;
+      for (const [key, point] of Object.entries(raw.offsets))
+      {
+        if (count >= 60) break;
+        if (typeof key === "string" && key.length <= 120 && point && Number.isFinite(point.x) && Number.isFinite(point.y))
+        {
+          clean.offsets[key] = { x: Math.round(point.x), y: Math.round(point.y) };
+          count++;
+        }
+      }
+    }
+    if (raw.layers && typeof raw.layers === "object")
+    {
+      let count = 0;
+      for (const [key, value] of Object.entries(raw.layers))
+      {
+        if (count >= 60) break;
+        if (typeof key === "string" && key.length <= 120 && Number.isFinite(value))
+        {
+          clean.layers[key] = Math.round(value);
+          count++;
+        }
+      }
+    }
+    return clean;
+  }
+
+  function sanitizeDraftForRecipe(rawDraft, recipe)
+  {
+    const clean = {
+      productId: recipe.id,
+      selections: {},
+      quantity: 1,
+      label: "",
+      theme: "",
+      message: "",
+      sender: "",
+      note: ""
+    };
+    if (!rawDraft || typeof rawDraft !== "object")
+    {
+      return clean;
+    }
+    const qty = Number.parseInt(rawDraft.quantity, 10);
+    if (Number.isInteger(qty) && qty >= 1 && qty <= 20)
+    {
+      clean.quantity = qty;
+    }
+    for (const [key, limit] of Object.entries(data.fields))
+    {
+      if (typeof rawDraft[key] === "string")
+      {
+        clean[key] = Array.from(rawDraft[key]).slice(0, limit).join("");
+      }
+    }
+    const rawSelections = rawDraft.selections && typeof rawDraft.selections === "object" ? rawDraft.selections : {};
+    for (const group of recipe.groups || [])
+    {
+      let picked = 0;
+      for (const option of group.options || [])
+      {
+        if (picked >= group.max) break;
+        const count = Number.parseInt(rawSelections[option.id], 10);
+        const max = Number.isInteger(option.max) && option.max >= 1 ? option.max : 1;
+        if (Number.isInteger(count) && count >= 1)
+        {
+          clean.selections[option.id] = Math.min(count, max);
+          picked++;
+        }
+      }
+    }
+    return clean;
+  }
+
+  function getActiveStudioTab()
+  {
+    return studioTabs.find((tab) => tab.id === activeTabId) || null;
+  }
+
+  function nextDefaultTabTitle()
+  {
+    const used = new Set();
+    studioTabs.forEach((tab) =>
+    {
+      const match = /^Buket (\d+)$/.exec((tab.title || "").trim());
+      if (match)
+      {
+        used.add(Number.parseInt(match[1], 10));
+      }
+    });
+    let num = 1;
+    while (used.has(num))
+    {
+      num++;
+    }
+    return "Buket " + num;
+  }
+
+  function renumberDefaultTabTitles()
+  {
+    let seq = 1;
+    studioTabs.forEach((tab) =>
+    {
+      if (/^Buket \d+$/.test((tab.title || "").trim()))
+      {
+        tab.title = "Buket " + seq;
+      }
+      seq++;
+    });
+    nextTabSeq = studioTabs.length + 1;
+  }
+
+  function createStudioTab(recipeId, initialDraft = null, overrides = {})
+  {
+    const seq = nextTabSeq++;
+    const recipe = liveRecipes.find((entry) => entry.id === recipeId) || liveRecipe;
+    const baseDraft = initialDraft
+      ? sanitizeDraftForRecipe(initialDraft, recipe)
+      : { productId: recipe.id, selections: {}, quantity: 1, label: "", theme: "", message: "", sender: "", note: "" };
+    return {
+      id: overrides.id || ("tab-" + Date.now().toString(36) + "-" + seq + "-" + Math.random().toString(36).slice(2, 6)),
+      title: overrides.title || nextDefaultTabTitle(),
+      recipeId: recipe.id,
+      draft: baseDraft,
+      layout: sanitizeLayoutState(overrides.layout),
+      groupId: overrides.groupId || (recipe.groups?.[0]?.id || groupId),
+      thumbnail: typeof overrides.thumbnail === "string" && overrides.thumbnail.startsWith("data:image/") ? overrides.thumbnail : "",
+      savedToCart: Boolean(overrides.savedToCart),
+      updatedAt: Date.now()
+    };
+  }
+
+  function computeTabSummary(tab)
+  {
+    const recipe = liveRecipes.find((entry) => entry.id === tab.recipeId) || liveRecipe;
+    if (!recipe)
+    {
+      return { selectedCount: 0, unitPrice: 0, subtotal: 0, isComplete: false, items: [] };
+    }
+    const optionMap = new Map();
+    const groups = recipe.groups || [];
+    groups.forEach((group) =>
+    {
+      (group.options || []).forEach((option) => optionMap.set(option.id, { option, group }));
+    });
+    let extra = 0;
+    const items = [];
+    for (const [optId, qty] of Object.entries(tab.draft?.selections || {}))
+    {
+      const found = optionMap.get(optId);
+      if (!found || !Number.isInteger(qty) || qty < 1) continue;
+      extra += (found.option.price || 0) * qty;
+      items.push({
+        name: found.option.name,
+        pack: found.option.pack || "1 pilihan",
+        qty,
+        price: (found.option.price || 0) * qty,
+        groupName: found.group.name
+      });
+    }
+    const isComplete = groups.every((group) =>
+    {
+      const count = (group.options || []).filter((option) => tab.draft?.selections?.[option.id]).length;
+      return count >= group.min && count <= group.max;
+    });
+    const quantity = Math.max(1, Math.min(20, Number.parseInt(tab.draft?.quantity, 10) || 1));
+    const unitPrice = (recipe.price || 0) + extra;
+    return {
+      selectedCount: items.length,
+      unitPrice,
+      subtotal: unitPrice * quantity,
+      quantity,
+      isComplete,
+      items
+    };
+  }
+
+  function syncActiveTabFromEditor()
+  {
+    if (!usesStudioPersistence() || !draft)
+    {
+      return;
+    }
+    const current = getActiveStudioTab();
+    if (!current)
+    {
+      return;
+    }
+    current.recipeId = liveRecipe?.id || current.recipeId;
+    current.draft = structuredClone(draft);
+    current.groupId = groupId;
+    if (konvaController)
+    {
+      current.layout = sanitizeLayoutState(konvaController.getLayout());
+    }
+    current.updatedAt = Date.now();
+  }
+
+  function captureActiveTabThumbnail()
+  {
+    if (!usesStudioPersistence() || !konvaController || !draft)
+    {
+      return;
+    }
+    const current = getActiveStudioTab();
+    if (!current)
+    {
+      return;
+    }
+    if (!draftHasContent(draft))
+    {
+      current.thumbnail = "";
+      return;
+    }
+    try
+    {
+      current.thumbnail = konvaController.toDataURL({ mimeType: "image/jpeg", quality: 0.72, pixelRatio: 0.65 });
+    }
+    catch
+    {
+      // Keep existing thumbnail if canvas capture fails.
+    }
+  }
+
+  function scheduleThumbCapture()
+  {
+    clearTimeout(thumbCaptureTimer);
+    if (!usesStudioPersistence())
+    {
+      return;
+    }
+    thumbCaptureTimer = setTimeout(() =>
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+    }, 450);
+  }
+
+  function clearStudioStorage()
+  {
+    try { localStorage.removeItem(STUDIO_STORAGE_KEY); } catch {}
+    try { sessionStorage.removeItem(STUDIO_STORAGE_KEY); } catch {}
+  }
+
+  function readStudioStorage()
+  {
+    const parseFrom = (storage) =>
+    {
+      try
+      {
+        const raw = storage.getItem(STUDIO_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.tabs)) return null;
+        if (!Number.isFinite(parsed.updatedAt) || (Date.now() - parsed.updatedAt) > STUDIO_TTL_MS)
+        {
+          storage.removeItem(STUDIO_STORAGE_KEY);
+          return null;
+        }
+        return parsed;
+      }
+      catch
+      {
+        return null;
+      }
+    };
+    return parseFrom(localStorage) || parseFrom(sessionStorage);
+  }
+
+  function persistStudioState(refreshBadge = true)
+  {
+    if (!usesStudioPersistence())
+    {
+      return;
+    }
+    syncActiveTabFromEditor();
+    const unsavedTabs = studioTabs.filter((tab) => !tab.savedToCart);
+    const hasAnything = unsavedTabs.length > 1
+      || (unsavedTabs.length === 1 && (draftHasContent(unsavedTabs[0].draft)
+        || Object.keys(unsavedTabs[0].layout?.offsets || {}).length > 0
+        || Object.keys(unsavedTabs[0].layout?.layers || {}).length > 0));
+    if (!hasAnything)
+    {
+      clearStudioStorage();
+    }
+    else
+    {
+      const resolvedActive = unsavedTabs.some((tab) => tab.id === activeTabId)
+        ? activeTabId
+        : unsavedTabs[0].id;
+      const payload = {
+        version: 1,
+        updatedAt: Date.now(),
+        activeTabId: resolvedActive,
+        nextTabSeq,
+        tabs: unsavedTabs.map((tab) => ({
+          id: tab.id,
+          title: tab.title,
+          recipeId: tab.recipeId,
+          draft: tab.draft,
+          layout: tab.layout,
+          groupId: tab.groupId,
+          thumbnail: tab.thumbnail || "",
+          updatedAt: tab.updatedAt || Date.now()
+        }))
+      };
+      const write = (storage, dataObj) =>
+      {
+        try
+        {
+          storage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(dataObj));
+          return true;
+        }
+        catch
+        {
+          return false;
+        }
+      };
+      if (!write(localStorage, payload))
+      {
+        const compact = { ...payload, tabs: payload.tabs.map((tab) => ({ ...tab, thumbnail: "" })) };
+        if (!write(localStorage, compact))
+        {
+          write(sessionStorage, compact);
+        }
+      }
+    }
+    if (refreshBadge)
+    {
+      const badge = document.getElementById("bouquet-autosave-badge");
+      if (badge)
+      {
+        badge.textContent = hasAnything ? "✓ Tersimpan otomatis" : "Siap meracik";
+      }
+    }
+  }
+
   const header = window.RylvaHomepageHeader.init(
   {
     readCart: () => repository.workbench
@@ -204,12 +712,20 @@
 
   dialog.addEventListener("close", () =>
   {
+    dialog.classList.remove("is-compare");
     opener?.isConnected && opener.focus({ preventScroll: true });
     dialogAction = null;
   });
 
   function confirmLeave(callback)
   {
+    if (usesStudioPersistence())
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+      callback();
+      return;
+    }
     if (!dirty())
     {
       callback();
@@ -222,6 +738,8 @@
 
   function state(title, description, code)
   {
+    konvaController?.destroy();
+    konvaController = null;
     root.setAttribute("aria-busy", "false");
     const access = ["guest", "session", "verification"].includes(code);
     const login = new URL("/pages/auth/customer-login.html", location.origin);
@@ -239,31 +757,367 @@
     return '<span class="bq-sprite bq-sprite-' + option.visual + " " + className + '" aria-hidden="true"></span>';
   }
 
+  function optionVisualMark(option, className = "")
+  {
+    if (live)
+    {
+      if (window.RylvaBouquetKonvaStage?.getOptionThumbnailHtml)
+      {
+        return window.RylvaBouquetKonvaStage.getOptionThumbnailHtml(option, className);
+      }
+      return '<span class="bq-swatch ' + className + '" style="--bq-swatch:' + escapeHtml(option.visualColor || "#375534") + '" aria-hidden="true"></span>';
+    }
+    return imageFailed ? "" : sprite(option, className);
+  }
+
+  function incompatibleBlocker(option)
+  {
+    if (option.incompatible && draft.selections[option.incompatible])
+    {
+      return data.options.find((candidate) => candidate.id === option.incompatible) || null;
+    }
+    return data.options.find((candidate) => draft.selections[candidate.id] && candidate.incompatible === option.id) || null;
+  }
+
+  function buildLoginRecoveryUrl()
+  {
+    if (usesStudioPersistence())
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+    }
+    const target = new URL("/pages/auth/customer-login.html", location.origin);
+    const returnUrl = new URL("/pages/customer/bouquet-customizer.html", location.origin);
+    if (live && liveRecipe)
+    {
+      returnUrl.searchParams.set("recipe", liveRecipe.id);
+    }
+    try
+    {
+      const recoveryId = crypto.randomUUID();
+      sessionStorage.setItem("rylva-bouquet-recovery-" + recoveryId, JSON.stringify(
+      {
+        version: 2,
+        expiresAt: Date.now() + 30 * 60000,
+        recipeId: live && liveRecipe ? liveRecipe.id : draft.productId,
+        draft,
+        layout: konvaController ? sanitizeLayoutState(konvaController.getLayout()) : null,
+        editLineId: model.editLineId,
+        editRevision: model.editRevision
+      }));
+      returnUrl.searchParams.set("recovery", recoveryId);
+    }
+    catch
+    {
+      // Fall back to returning directly to the recipe page without stored draft.
+    }
+    target.searchParams.set("returnTo", returnUrl.pathname + returnUrl.search);
+    return target.pathname + target.search;
+  }
+
+  function renderTabsBar()
+  {
+    const bar = document.getElementById("bouquet-tabs-bar");
+    if (!bar || !usesStudioPersistence())
+    {
+      return;
+    }
+    syncActiveTabFromEditor();
+    const canAdd = studioTabs.length < MAX_STUDIO_TABS;
+    const canDuplicate = canAdd && draftHasContent(draft);
+    const unsavedHasContent = studioTabs.some((tab) => !tab.savedToCart && draftHasContent(tab.draft));
+    bar.innerHTML = `
+      <div class="bq-tabs-list" role="tablist" aria-label="Daftar tab rakitan buket">
+        ${studioTabs.map((tab) =>
+        {
+          const isActive = tab.id === activeTabId;
+          const summary = computeTabSummary(tab);
+          const displayTitle = (tab.draft?.label || "").trim() || tab.title;
+          const metaText = tab.savedToCart
+            ? "✓ Masuk keranjang"
+            : summary.selectedCount > 0
+              ? `${summary.selectedCount} jenis · ${money(summary.subtotal)}`
+              : "Belum dipilih";
+          return `
+            <div class="bq-tab ${isActive ? "is-active" : ""} ${tab.savedToCart ? "is-saved" : ""}">
+              <button type="button" class="bq-tab-select" role="tab" aria-selected="${isActive}"
+                data-bq-tab="${escapeHtml(tab.id)}" title="${escapeHtml(displayTitle)}">
+                <span class="bq-tab-title">${escapeHtml(displayTitle)}</span>
+                <span class="bq-tab-meta">${escapeHtml(metaText)}</span>
+              </button>
+              ${studioTabs.length > 1 ? `
+                <button type="button" class="bq-tab-close" data-bq-close-tab="${escapeHtml(tab.id)}"
+                  aria-label="Tutup ${escapeHtml(displayTitle)}" title="Tutup tab">×</button>` : ""}
+            </div>`;
+        }).join("")}
+      </div>
+      <div class="bq-tabs-actions">
+        <button type="button" class="bq-tab-btn" data-bq-action="new-tab" ${canAdd ? "" : "disabled"}
+          title="${canAdd ? "Buat tab buket baru" : `Maksimal ${MAX_STUDIO_TABS} tab perbandingan`}">+ Tab Baru</button>
+        <button type="button" class="bq-tab-btn" data-bq-action="duplicate-tab" ${canDuplicate ? "" : "disabled"}
+          title="Gandakan susunan tab aktif untuk dibandingkan">Duplikat</button>
+        ${studioTabs.length >= 2 ? `
+          <button type="button" class="bq-tab-btn is-primary" data-bq-action="compare-tabs">Bandingkan (${studioTabs.length})</button>` : ""}
+        <span class="bq-autosave-badge" id="bouquet-autosave-badge" aria-live="polite">${unsavedHasContent ? "✓ Tersimpan otomatis" : "Siap meracik"}</span>
+      </div>`;
+  }
+
+  function syncFormInputsFromDraft()
+  {
+    const qtyInput = document.getElementById("bouquet-quantity");
+    if (qtyInput)
+    {
+      qtyInput.value = String(draft.quantity);
+    }
+    for (const [key, limit] of Object.entries(data.fields))
+    {
+      const el = document.getElementById("bouquet-" + key);
+      if (el)
+      {
+        el.value = draft[key] || "";
+        const len = Array.from(el.value).length;
+        el.setAttribute("aria-invalid", String(len > limit));
+        const counter = document.getElementById("bouquet-" + key + "-count");
+        if (counter)
+        {
+          counter.textContent = len + "/" + limit;
+        }
+      }
+    }
+  }
+
+  function switchToTab(targetId, { saveCurrent = true } = {})
+  {
+    if (!usesStudioPersistence() || pending || uncertain)
+    {
+      return;
+    }
+    const target = studioTabs.find((tab) => tab.id === targetId);
+    if (!target || target.id === activeTabId)
+    {
+      return;
+    }
+    clearTimeout(thumbCaptureTimer);
+    if (saveCurrent && activeTabId)
+    {
+      syncActiveTabFromEditor();
+      captureActiveTabThumbnail();
+      const previous = getActiveStudioTab();
+      if (previous && previous.savedToCart && studioTabs.length > 1)
+      {
+        studioTabs = studioTabs.filter((tab) => tab.id !== previous.id);
+        renumberDefaultTabTitles();
+      }
+    }
+    activeTabId = target.id;
+    const matchedRecipe = liveRecipes.find((entry) => entry.id === target.recipeId) || liveRecipe;
+    if (matchedRecipe && matchedRecipe.id !== liveRecipe?.id)
+    {
+      applyLiveRecipe(matchedRecipe);
+      model.groups = data.groups;
+      model.options = data.options;
+      const recipeSelect = document.getElementById("live-bouquet-recipe");
+      if (recipeSelect)
+      {
+        recipeSelect.value = matchedRecipe.id;
+      }
+    }
+    draft = sanitizeDraftForRecipe(target.draft, liveRecipe);
+    groupId = model.groups.some((g) => g.id === target.groupId) ? target.groupId : (model.groups[0]?.id || groupId);
+    filter = "";
+    const filterInput = document.getElementById("bouquet-filter");
+    if (filterInput) filterInput.value = "";
+    saved = Boolean(target.savedToCart);
+    requestId = null;
+    priceChange = null;
+    uncertain = false;
+    baseline = JSON.stringify(draft);
+    if (konvaController)
+    {
+      konvaController.setLayout(target.layout || { offsets: {}, layers: {} }, false);
+    }
+    else
+    {
+      pendingInitialLayout = sanitizeLayoutState(target.layout);
+    }
+    syncFormInputsFromDraft();
+    renderTabsBar();
+    renderCategories();
+    renderOptions();
+    renderSelection();
+    renderPreview();
+    feedback("");
+    updateQuote();
+    persistStudioState();
+  }
+
+  function createNewTab()
+  {
+    if (!usesStudioPersistence() || studioTabs.length >= MAX_STUDIO_TABS || pending || uncertain)
+    {
+      return;
+    }
+    syncActiveTabFromEditor();
+    captureActiveTabThumbnail();
+    const tab = createStudioTab(liveRecipe.id);
+    studioTabs.push(tab);
+    switchToTab(tab.id);
+  }
+
+  function duplicateActiveTab()
+  {
+    if (!usesStudioPersistence() || studioTabs.length >= MAX_STUDIO_TABS || !draftHasContent(draft) || pending || uncertain)
+    {
+      return;
+    }
+    syncActiveTabFromEditor();
+    captureActiveTabThumbnail();
+    const current = getActiveStudioTab();
+    const baseName = ((current?.draft?.label || "").trim() || current?.title || "Buket");
+    const clonedDraft = structuredClone(draft);
+    if (clonedDraft.label)
+    {
+      clonedDraft.label = Array.from(`${clonedDraft.label} (Salinan)`).slice(0, data.fields.label).join("");
+    }
+    const tab = createStudioTab(liveRecipe.id, clonedDraft, {
+      title: `${baseName} (Salinan)`,
+      layout: current?.layout || {},
+      groupId,
+      thumbnail: current?.thumbnail || ""
+    });
+    studioTabs.push(tab);
+    switchToTab(tab.id);
+  }
+
+  function performCloseTab(targetId)
+  {
+    clearTimeout(thumbCaptureTimer);
+    const idx = studioTabs.findIndex((tab) => tab.id === targetId);
+    if (idx === -1)
+    {
+      return;
+    }
+    const wasActive = studioTabs[idx].id === activeTabId;
+    if (!wasActive)
+    {
+      syncActiveTabFromEditor();
+      studioTabs.splice(idx, 1);
+      renumberDefaultTabTitles();
+      renderTabsBar();
+      persistStudioState();
+      return;
+    }
+    studioTabs.splice(idx, 1);
+    renumberDefaultTabTitles();
+    if (!studioTabs.length)
+    {
+      const fresh = createStudioTab(liveRecipe.id);
+      studioTabs = [fresh];
+      activeTabId = "";
+      switchToTab(fresh.id, { saveCurrent: false });
+      return;
+    }
+    const fallback = studioTabs[Math.max(0, idx - 1)];
+    activeTabId = "";
+    switchToTab(fallback.id, { saveCurrent: false });
+  }
+
+  function openCompareDialog()
+  {
+    if (!usesStudioPersistence() || studioTabs.length < 2)
+    {
+      return;
+    }
+    syncActiveTabFromEditor();
+    captureActiveTabThumbnail();
+    persistStudioState(false);
+    const cardsHtml = studioTabs.map((tab) =>
+    {
+      const isCurrent = tab.id === activeTabId;
+      const summary = computeTabSummary(tab);
+      const displayTitle = (tab.draft?.label || "").trim() || tab.title;
+      const statusLabel = tab.savedToCart
+        ? "Di keranjang"
+        : isCurrent
+          ? "Sedang dibuka"
+          : summary.isComplete
+            ? "Siap pesan"
+            : "Belum lengkap";
+      const statusClass = !tab.savedToCart && !summary.isComplete ? "is-warn" : "";
+      const listHtml = summary.items.length
+        ? `<ul class="bq-compare-items">${summary.items.map((item) =>
+          `<li>${escapeHtml(item.name)}${item.qty > 1 ? ` × ${item.qty}` : ""}</li>`).join("")}</ul>`
+        : '<p class="bq-compare-thumb-empty">Belum ada bunga atau pembungkus dipilih.</p>';
+      return `
+        <article class="bq-compare-card ${isCurrent ? "is-current" : ""}">
+          <div class="bq-compare-head">
+            <strong title="${escapeHtml(displayTitle)}">${escapeHtml(displayTitle)}</strong>
+            <span class="bq-compare-pill ${statusClass}">${escapeHtml(statusLabel)}</span>
+          </div>
+          <div class="bq-compare-thumb">
+            ${tab.thumbnail
+              ? `<img src="${tab.thumbnail}" alt="Pratinjau ${escapeHtml(displayTitle)}">`
+              : '<span class="bq-compare-thumb-empty">Buka tab ini sebentar untuk memuat gambar pratinjau</span>'}
+          </div>
+          ${listHtml}
+          <div class="bq-compare-price">
+            <span>${summary.quantity} buket</span>
+            <strong>${money(summary.subtotal)}</strong>
+          </div>
+          <button type="button" class="bq-button ${isCurrent ? "bq-secondary" : ""}" data-bq-compare-pick="${escapeHtml(tab.id)}">
+            ${isCurrent ? "Lanjut edit tab ini" : "Pilih tab ini"}
+          </button>
+        </article>`;
+    }).join("");
+    dialog.classList.add("is-compare");
+    showDialog(
+      "Bandingkan Rakitan Buket",
+      `<p class="bq-compare-intro">Bandingkan susunan, isi bahan, dan estimasi harga dari seluruh tab Anda sebelum memasukkan ke keranjang.</p>
+       <div class="bq-compare-grid">${cardsHtml}</div>
+       <div class="bq-dialog-actions">${action("close", "Tutup", true)}</div>`
+    );
+  }
+
   function renderEditor()
   {
+    konvaController?.destroy();
+    konvaController = null;
     root.setAttribute("aria-busy", "false");
+    const useKonva = live && hasKonva;
+    const referenceImage = live && liveRecipe?.image
+      ? (window.RylvaQueryRouting?.physicalUrl(liveRecipe.image) || liveRecipe.image)
+      : null;
     root.innerHTML = `
       <div class="bq-heading">
         <div>
           <h1>${model.editLineId ? "Ubah rakitan buket" : "Racik buket Anda"}</h1>
-          <p>Pilih bunganya, lengkapi dengan sentuhan Anda.</p>
-          ${live && !model.editLineId ? '<div class="bq-field bq-recipe-field"><label for="live-bouquet-recipe">Konfigurasi buket</label><select id="live-bouquet-recipe">' + liveRecipes.map((recipe) => '<option value="' + escapeHtml(recipe.id) + '"' + (recipe.id === liveRecipe.id ? ' selected' : '') + '>' + escapeHtml(recipe.name + " · " + recipe.variant) + '</option>').join("") + '</select></div>' : ""}
+          <p>Pilih bunga, kain pembungkus, pita, kartu ucapan, dan pelengkap sesuai selera Anda.</p>
+          ${live && !model.editLineId ? '<div class="bq-field bq-recipe-field"' + (liveRecipes.length <= 1 ? ' hidden' : '') + '><label for="live-bouquet-recipe">Pilih paket dasar buket</label><select id="live-bouquet-recipe">' + liveRecipes.map((recipe) => '<option value="' + escapeHtml(recipe.id) + '"' + (recipe.id === liveRecipe.id ? ' selected' : '') + '>' + escapeHtml(recipe.name + " · " + recipe.variant) + '</option>').join("") + '</select></div>' : ""}
         </div>
         <div class="bq-heading-actions">
           ${model.editLineId ? '<a class="bq-text-button" href="/pages/customer/cart.html">Batal & kembali ke Keranjang</a>' : ""}
           <button class="bq-text-button" type="button" data-bq-action="reset">Reset rakitan</button>
         </div>
       </div>
+      ${usesStudioPersistence() ? '<section class="bq-tabs-bar" id="bouquet-tabs-bar" aria-label="Tab rakitan buket"></section>' : ""}
       <div class="bq-layout">
         <nav class="bq-categories" aria-label="Kategori pilihan buket" id="bouquet-categories"></nav>
         <div class="bq-center">
           <section class="bq-preview" aria-labelledby="bouquet-preview-title">
             <div class="bq-section-heading">
               <h2 id="bouquet-preview-title">Pratinjau buket</h2>
-              <button type="button" class="bq-text-button" data-bq-action="zoom" ${live ? "hidden" : ""}>Perbesar</button>
+              <div class="bq-preview-actions">
+                ${useKonva ? '<button type="button" class="bq-text-button" id="bouquet-tidy" data-bq-action="tidy-stage" hidden>Rapikan susunan</button>' : ""}
+                <button type="button" class="bq-text-button" data-bq-action="zoom" ${live && !useKonva ? "hidden" : ""}>Perbesar</button>
+              </div>
             </div>
             <div class="bq-stage" id="bouquet-stage" role="img" aria-label="Belum ada bunga dipilih"></div>
-            <p class="bq-caption" id="bouquet-preview-caption" ${live ? "hidden" : ""}>Susunan ilustratif otomatis. Hasil rangkaian florist dapat berbeda.</p>
+            <p class="bq-caption" id="bouquet-preview-caption" ${live && !useKonva ? "hidden" : ""}>${useKonva ? "Geser bunga, daun, pelengkap, atau kartu untuk menata posisi. Klik kanan elemen untuk mengatur lapisan (depan/belakang). Susunan ini menjadi patokan tata letak untuk florist." : "Susunan ilustratif otomatis. Hasil rangkaian florist dapat berbeda."}</p>
+            ${referenceImage ? `
+              <div class="bq-reference-bar">
+                <span>Foto referensi produk ${escapeHtml(liveRecipe.name)}</span>
+                <button type="button" class="bq-text-button" data-bq-action="view-reference">Lihat foto produk</button>
+              </div>` : ""}
           </section>
           ${live && liveRecipe.baseMaterials?.length ? `
             <section class="bq-base-materials" aria-labelledby="bouquet-base-title">
@@ -306,7 +1160,11 @@
             <div class="bq-note-fields">
               ${noteField("label", "Nama rakitan", false, "Untuk memudahkan Anda mengenali buket ini.")}
               ${noteField("theme", "Tema atau acara", false, "Contoh: wisuda atau ulang tahun.")}
-              ${noteField("message", "Pesan kartu", true, "Satu pesan untuk setiap buket dalam rakitan ini.")}
+              <div class="bq-card-lock-note" id="bouquet-card-lock-note" hidden>
+                <p>Pilih <strong>Model Kartu Ucapan</strong> terlebih dahulu untuk menulis pesan kartu &amp; nama pengirim.</p>
+                <button type="button" class="bq-text-button" data-bq-action="goto-card-group">Pilih Kartu Ucapan</button>
+              </div>
+              ${noteField("message", "Pesan kartu", true, "Tampil langsung pada pratinjau kartu di buket.")}
               ${noteField("sender", "Nama pengirim", false, "Kosongkan bila tidak ingin dicantumkan.")}
               ${noteField("note", "Catatan untuk florist", true, "Ketersediaan bahan mengikuti pilihan yang tersedia.")}
             </div>
@@ -321,7 +1179,7 @@
             <p class="bq-caption" id="bouquet-group-help"></p>
             <label class="bq-search" for="bouquet-filter">
               <span>Cari pilihan</span>
-              <input type="search" id="bouquet-filter" placeholder="Cari bunga atau bahan…" autocomplete="off">
+              <input type="search" id="bouquet-filter" placeholder="Cari bunga, kain, pita, atau pelengkap…" autocomplete="off">
             </label>
             <div id="bouquet-options"></div>
             <div class="bq-group-navigation">
@@ -344,14 +1202,16 @@
               </div>
             </div>
             <p class="bq-caption">Maksimal 20 buket per produk. Belum termasuk ongkir.</p>
+            <p class="bq-stock-note" id="bouquet-stock-note" role="status" hidden></p>
             <div id="bouquet-validation" class="bq-validation" role="status"></div>
+            ${live && !liveAuthenticated ? '<p class="bq-guest-hint">Anda dapat meracik dan melihat harga langsung. Masuk akun pelanggan saat menambahkan ke keranjang agar rakitan tersimpan otomatis.</p>' : ""}
             <div class="bq-purchase-bar" id="bouquet-purchase-bar">
               <div class="bq-total">
                 <span>Subtotal</span>
                 <strong id="bouquet-subtotal" role="status" aria-live="polite" aria-atomic="true">Menghitung…</strong>
               </div>
               <button class="bq-button" type="button" id="bouquet-submit" data-bq-action="save" disabled>
-                ${model.editLineId ? "Simpan perubahan" : "Tambah ke Keranjang"}
+                ${live && !liveAuthenticated ? "Masuk & Tambah ke Keranjang" : (model.editLineId ? "Simpan perubahan" : "Tambah ke Keranjang")}
               </button>
             </div>
             <div class="bq-feedback" id="bouquet-feedback" role="status" tabindex="-1"></div>
@@ -364,11 +1224,13 @@
       {
         const url = new URL(location.href);
         url.searchParams.set("recipe", event.target.value);
+        url.searchParams.delete("recovery");
         const depart = () => { bypassLeave = true; location.assign(url.href); };
         if (dirty()) confirmLeave(depart);
         else depart();
       });
     }
+    renderTabsBar();
     renderCategories();
     renderOptions();
     renderSelection();
@@ -378,7 +1240,10 @@
     barObserver = new ResizeObserver(() =>
     {
       const bar = document.getElementById("bouquet-purchase-bar");
-      document.body.style.setProperty("--bouquet-bar-height", Math.ceil(bar.getBoundingClientRect().height) + "px");
+      if (bar)
+      {
+        document.body.style.setProperty("--bouquet-bar-height", Math.ceil(bar.getBoundingClientRect().height) + "px");
+      }
     });
     barObserver.observe(document.getElementById("bouquet-purchase-bar"));
     if (repository.scenario === "noResults")
@@ -406,14 +1271,38 @@
 
   function renderCategories()
   {
-    document.getElementById("bouquet-categories").innerHTML = model.groups.map((group) =>
+    const container = document.getElementById("bouquet-categories");
+    if (!container)
+    {
+      return;
+    }
+    const existing = [...container.querySelectorAll("[data-bq-group]")];
+    const sameGroups = existing.length === model.groups.length
+      && existing.every((el, idx) => el.dataset.bqGroup === model.groups[idx].id);
+    if (sameGroups)
+    {
+      model.groups.forEach((group, idx) =>
+      {
+        const btn = existing[idx];
+        const selected = model.options.filter((option) => option.groupId === group.id && draft.selections[option.id]).length;
+        btn.setAttribute("aria-pressed", String(groupId === group.id));
+        const meta = btn.querySelector("small");
+        if (meta)
+        {
+          meta.textContent = `${group.required ? "Wajib" : "Opsional"} · ${selected} dipilih`;
+        }
+      });
+      return;
+    }
+    const prevScroll = container.scrollTop;
+    container.innerHTML = model.groups.map((group) =>
     {
       const selected = model.options.filter((option) => option.groupId === group.id && draft.selections[option.id]).length;
       const name = group.id === "foliage" ? "Pendamping" : group.name;
       return `
-        <button type="button" class="bq-category" data-bq-group="${group.id}" aria-pressed="${groupId === group.id}">
+        <button type="button" class="bq-category" data-bq-group="${escapeHtml(group.id)}" aria-pressed="${groupId === group.id}">
           <span class="bq-category-icon" aria-hidden="true">
-            <span class="bq-category-glyph" style="--category-icon: url('/assets/images/bouquet/${group.icon}.svg')"></span>
+            <span class="bq-category-glyph" style="--category-icon: url('/assets/images/bouquet/${escapeHtml(group.icon)}.svg')"></span>
           </span>
           <span>
             ${escapeHtml(name)}
@@ -421,11 +1310,16 @@
           </span>
         </button>`;
     }).join("");
+    container.scrollTop = prevScroll;
   }
 
   function renderOptions()
   {
     const group = model.groups.find((candidate) => candidate.id === groupId);
+    if (!group)
+    {
+      return;
+    }
     document.getElementById("bouquet-group-title").textContent = group.name;
     document.getElementById("bouquet-required").textContent = group.required ? "Wajib" : "Opsional";
     document.getElementById("bouquet-group-help").textContent = "Pilih "
@@ -436,28 +1330,39 @@
     document.getElementById("bouquet-options").innerHTML = matches.length ? matches.map((option) =>
     {
       const quantity = draft.selections[option.id] || 0;
-      const disabled = !option.available || (!quantity && group.mode === "many" && count >= group.max);
+      const blocker = !quantity ? incompatibleBlocker(option) : null;
+      const effectiveMax = live ? Math.min(option.max, option.availablePacks || option.max) : option.max;
+      const disabled = (!quantity && (!option.available || Boolean(blocker)))
+        || (!quantity && group.mode === "many" && count >= group.max);
+      const statusText = !option.available
+        ? "Stok bahan habis"
+        : blocker
+          ? `Tidak cocok dengan ${blocker.name}`
+          : "";
       return `
         <div class="bq-option ${quantity ? "is-selected" : ""}">
           <label class="bq-option-choice">
-            <input type="${group.mode === "one" ? "radio" : "checkbox"}" name="bq-${groupId}"
-              data-bq-option="${option.id}" ${quantity ? "checked" : ""} ${disabled || pending || saved || uncertain ? "disabled" : ""}>
-            ${imageFailed ? "" : sprite(option, "bq-option-image")}
+            <input type="${group.mode === "one" && group.required ? "radio" : "checkbox"}" name="bq-${escapeHtml(groupId)}"
+              data-bq-option="${escapeHtml(option.id)}" ${quantity ? "checked" : ""} ${disabled || pending || saved || uncertain ? "disabled" : ""}>
+            ${optionVisualMark(option, "bq-option-image")}
             <span>
               <strong>${escapeHtml(option.name)}</strong>
-              <small>${escapeHtml(option.pack)}</small>
-              <span class="bq-option-price">+${money(option.price)}${!option.available ? " · Tidak tersedia" : ""}</span>
+              <small>${escapeHtml(option.pack)}${live && option.max > 1 ? ` · maks ${effectiveMax} paket` : ""}</small>
+              <span class="bq-option-meta">
+                <span class="bq-option-price">+${money(option.price)}</span>
+                ${statusText ? `<span class="bq-option-status">· ${escapeHtml(statusText)}</span>` : ""}
+              </span>
             </span>
           </label>
           ${quantity ? `
             <div class="bq-option-bottom">
               <span>Jumlah paket</span>
               <div class="bq-stepper">
-                <button type="button" data-bq-option-step="${option.id}" data-step="-1"
+                <button type="button" data-bq-option-step="${escapeHtml(option.id)}" data-step="-1"
                   aria-label="Kurangi paket ${escapeHtml(option.name)}" ${quantity <= 1 || pending || saved || uncertain ? "disabled" : ""}>−</button>
                 <output aria-label="Jumlah paket ${escapeHtml(option.name)}">${quantity}</output>
-                <button type="button" data-bq-option-step="${option.id}" data-step="1"
-                  aria-label="Tambah paket ${escapeHtml(option.name)}" ${quantity >= option.max || pending || saved || uncertain ? "disabled" : ""}>+</button>
+                <button type="button" data-bq-option-step="${escapeHtml(option.id)}" data-step="1"
+                  aria-label="Tambah paket ${escapeHtml(option.name)}" ${quantity >= effectiveMax || pending || saved || uncertain ? "disabled" : ""}>+</button>
               </div>
             </div>` : ""}
         </div>`;
@@ -466,12 +1371,20 @@
     const index = model.groups.indexOf(group);
     root.querySelector('[data-bq-action="previous-group"]').disabled = index === 0;
     root.querySelector('[data-bq-action="next-group"]').disabled = index === model.groups.length - 1;
+    if (live)
+    {
+      window.RylvaBouquetKonvaStage?.hydrateOptionThumbnails?.(document.getElementById("bouquet-options"));
+    }
   }
 
   function updateSelectionNavigation()
   {
     const list = document.getElementById("bouquet-selected-list");
     const controls = document.getElementById("bouquet-selected-controls");
+    if (!controls)
+    {
+      return;
+    }
     const overflow = list && list.scrollWidth > list.clientWidth + 2;
     controls.hidden = !overflow;
     if (!list)
@@ -491,19 +1404,19 @@
       <ul class="bq-selected-list" id="bouquet-selected-list" tabindex="0" aria-label="Pilihan buket, geser untuk melihat semua komponen">
         ${selected.map((option) => `
           <li>
-            ${imageFailed ? "" : sprite(option, "bq-selected-image")}
+            ${optionVisualMark(option, "bq-selected-image")}
             <div class="bq-selected-copy">
-              <button type="button" class="bq-selected-edit" data-bq-edit-group="${option.groupId}"
+              <button type="button" class="bq-selected-edit" data-bq-edit-group="${escapeHtml(option.groupId)}"
                 title="${escapeHtml(option.name)}" aria-label="Ubah ${escapeHtml(option.name)}">${escapeHtml(option.name)}</button>
               <p>${draft.selections[option.id]} × ${escapeHtml(option.pack)}</p>
               <strong>${money(option.price * draft.selections[option.id])}</strong>
             </div>
-            <button type="button" class="bq-remove" data-bq-remove="${option.id}"
+            <button type="button" class="bq-remove" data-bq-remove="${escapeHtml(option.id)}"
               aria-label="Hapus ${escapeHtml(option.name)}" ${pending || saved || uncertain ? "disabled" : ""}>
               <img src="/assets/images/bouquet/remove.svg" width="11" height="11" alt="">
             </button>
           </li>`).join("")}
-      </ul>` : '<p class="bq-empty-copy">Mulai dengan bunga utama. Pilihan Anda akan tersusun di sini.</p>';
+      </ul>` : '<p class="bq-empty-copy">Mulai dengan bunga utama, kain pembungkus, pita, atau pelengkap. Pilihan Anda akan tersusun di sini.</p>';
     selectionObserver?.disconnect();
     const list = document.getElementById("bouquet-selected-list");
     if (list)
@@ -514,14 +1427,74 @@
       selectionObserver.observe(list);
     }
     updateSelectionNavigation();
+    if (live)
+    {
+      window.RylvaBouquetKonvaStage?.hydrateOptionThumbnails?.(document.getElementById("bouquet-selected"));
+    }
   }
 
   function renderPreview()
   {
     const stage = document.getElementById("bouquet-stage");
+    if (!stage)
+    {
+      return;
+    }
     const selected = data.options.filter((option) => draft.selections[option.id]);
     const description = selected.map((option) => option.name + " " + draft.selections[option.id] + " paket").join(", ");
     stage.setAttribute("aria-label", description ? "Ilustrasi rakitan: " + description : "Belum ada bunga dipilih");
+
+    if (live && hasKonva && !imageFailed && model.previewAvailable)
+    {
+      stage.setAttribute("role", "img");
+      stage.setAttribute("aria-busy", "false");
+      if (!konvaController)
+      {
+        konvaController = window.RylvaBouquetKonvaStage.create(stage,
+        {
+          onDragHint()
+          {
+            const tidy = document.getElementById("bouquet-tidy");
+            if (tidy)
+            {
+              tidy.hidden = false;
+            }
+          },
+          onLayoutChange()
+          {
+            if (usesStudioPersistence())
+            {
+              persistStudioState();
+              scheduleThumbCapture();
+            }
+          }
+        });
+        if (konvaController && pendingInitialLayout)
+        {
+          konvaController.setLayout(pendingInitialLayout, false);
+          pendingInitialLayout = null;
+        }
+      }
+      if (konvaController)
+      {
+        const previewDraft = cardTextLocked() ? { ...draft, message: "", sender: "" } : draft;
+        konvaController.update({
+          groups: model.groups,
+          options: data.options,
+          selections: draft.selections,
+          draft: previewDraft,
+          baseMaterials: liveRecipe?.baseMaterials || []
+        });
+        const tidy = document.getElementById("bouquet-tidy");
+        if (tidy)
+        {
+          tidy.hidden = !konvaController.hasCustomOffsets();
+        }
+        scheduleThumbCapture();
+        return;
+      }
+    }
+
     stage.setAttribute("role", imageFailed || !model.previewAvailable ? "group" : "img");
     stage.setAttribute("aria-busy", String(compositionLoading));
     if (imageFailed || !model.previewAvailable)
@@ -559,17 +1532,52 @@
         ? '<div><dt>Penyesuaian harga</dt><dd>' + money(quote.unitPrice - data.price(draft)) + '</dd></div>' : "")
       + '<div class="bq-unit-price"><dt>Harga per buket</dt><dd>' + (quote ? money(quote.unitPrice) : "Belum tersedia") + "</dd></div>";
     document.getElementById("bouquet-subtotal").textContent = quotePending ? "Menghitung…" : quote ? money(quote.subtotal) : "Belum tersedia";
+
+    const stockNote = document.getElementById("bouquet-stock-note");
+    const stockShortage = Boolean(live && quote && quote.stockSufficient === false);
+    if (stockNote)
+    {
+      if (live && quote && Number.isInteger(quote.availableStock))
+      {
+        stockNote.hidden = false;
+        stockNote.classList.toggle("is-warning", stockShortage);
+        stockNote.textContent = stockShortage
+          ? (quote.availableStock === 0
+            ? "Stok bahan untuk komposisi ini sedang habis. Ubah pilihan atau coba nanti."
+            : `Stok bahan saat ini cukup untuk maksimal ${quote.availableStock} buket. Kurangi jumlah buket atau sesuaikan pilihan.`)
+          : `Stok bahan tersedia untuk hingga ${quote.availableStock} buket.`;
+      }
+      else
+      {
+        stockNote.hidden = true;
+        stockNote.textContent = "";
+      }
+    }
+
     const errors = data.validate(draft);
     document.getElementById("bouquet-validation").textContent = errors.length ? errors.join(" ") : "";
     const submit = document.getElementById("bouquet-submit");
-    submit.disabled = pending || saved || quotePending || !quote || errors.length > 0 || uncertain;
-    submit.textContent = pending ? "Menyimpan…" : saved ? "Tersimpan di Keranjang" : model.editLineId ? "Simpan perubahan" : "Tambah ke Keranjang";
+    submit.disabled = pending || saved || quotePending || !quote || errors.length > 0 || stockShortage || uncertain;
+    submit.textContent = pending
+      ? "Menyimpan…"
+      : saved
+        ? "Tersimpan di Keranjang"
+        : (live && !liveAuthenticated)
+          ? "Masuk & Tambah ke Keranjang"
+          : (model.editLineId ? "Simpan perubahan" : "Tambah ke Keranjang");
     root.querySelector('[data-bq-action="less-bouquets"]').disabled = pending || saved || draft.quantity <= 1;
     root.querySelector('[data-bq-action="more-bouquets"]').disabled = pending || saved || draft.quantity >= 20;
     document.getElementById("bouquet-quantity").disabled = pending || saved || uncertain;
+    const lockedCard = cardTextLocked();
+    const lockNote = document.getElementById("bouquet-card-lock-note");
+    if (lockNote)
+    {
+      lockNote.hidden = !lockedCard;
+    }
     root.querySelectorAll("[data-bq-field]").forEach((field) =>
     {
-      field.disabled = pending || saved || uncertain;
+      const isCardField = field.dataset.bqField === "message" || field.dataset.bqField === "sender";
+      field.disabled = pending || saved || uncertain || (isCardField && lockedCard);
     });
     root.querySelector('[data-bq-action="reset"]').disabled = pending || saved;
   }
@@ -578,7 +1586,7 @@
   {
     const element = document.getElementById("bouquet-feedback");
     element.setAttribute("role", alert ? "alert" : "status");
-    element.innerHTML = '<p>' + escapeHtml(message) + "</p>" + (actions ? '<div class="bq-feedback-actions">' + actions + "</div>" : "");
+    element.innerHTML = message ? '<p>' + escapeHtml(message) + "</p>" + (actions ? '<div class="bq-feedback-actions">' + actions + "</div>" : "") : "";
   }
 
   async function updateQuote()
@@ -625,12 +1633,19 @@
     requestId = null;
     priceChange = null;
     saved = false;
+    if (usesStudioPersistence())
+    {
+      const current = getActiveStudioTab();
+      if (current) current.savedToCart = false;
+    }
+    renderTabsBar();
     renderCategories();
     renderOptions();
     renderSelection();
     renderPreview();
     feedback("");
     updateQuote();
+    persistStudioState();
   }
 
   function finish(result)
@@ -639,6 +1654,16 @@
     saved = true;
     pending = false;
     baseline = JSON.stringify(draft);
+    if (usesStudioPersistence())
+    {
+      const current = getActiveStudioTab();
+      if (current)
+      {
+        current.savedToCart = true;
+      }
+      persistStudioState();
+      renderTabsBar();
+    }
     if (result.cart)
     {
       model.cart = result.cart;
@@ -656,9 +1681,25 @@
 
   async function save(acceptPriceChange = false)
   {
-    if (pending || saved || uncertain || !quote || data.validate(draft).length)
+    if (pending || saved || uncertain || !quote || data.validate(draft).length || (live && quote.stockSufficient === false))
     {
       return;
+    }
+    if (live && !liveAuthenticated)
+    {
+      bypassLeave = true;
+      location.assign(buildLoginRecoveryUrl());
+      return;
+    }
+    if (acceptPriceChange && priceChange && live)
+    {
+      liveQuote = {
+        ...liveQuote,
+        unitPrice: priceChange.newPrice,
+        subtotal: priceChange.newPrice * draft.quantity,
+        version: priceChange.version ?? liveQuote.version
+      };
+      requestId = null;
     }
     requestId ||= crypto.randomUUID();
     pending = true;
@@ -668,14 +1709,41 @@
     feedback("Menyimpan rakitan…");
     try
     {
-      finish(await repository.save(structuredClone(draft), model.editLineId, model.editRevision, requestId, acceptPriceChange));
+      const draftToSave = structuredClone(draft);
+      if (cardTextLocked())
+      {
+        draftToSave.message = "";
+        draftToSave.sender = "";
+      }
+      if (live && konvaController)
+      {
+        const layoutState = sanitizeLayoutState(konvaController.getLayout());
+        let previewImage = "";
+        try
+        {
+          previewImage = konvaController.toDataURL({ mimeType: "image/jpeg", quality: 0.80, pixelRatio: 0.9 });
+        }
+        catch
+        {
+          previewImage = "";
+        }
+        if (previewImage || Object.keys(layoutState.offsets).length || Object.keys(layoutState.layers).length)
+        {
+          draftToSave.layout = {
+            ...(Object.keys(layoutState.offsets).length ? { offsets: layoutState.offsets } : {}),
+            ...(Object.keys(layoutState.layers).length ? { layers: layoutState.layers } : {}),
+            ...(previewImage ? { previewImage } : {})
+          };
+        }
+      }
+      finish(await repository.save(draftToSave, model.editLineId, model.editRevision, requestId, acceptPriceChange));
     }
     catch (error)
     {
       if (error.code === "priceChanged")
       {
         priceChange = error;
-        quote = { unitPrice: error.newPrice, subtotal: error.newPrice * draft.quantity };
+        quote = { ...quote, unitPrice: error.newPrice, subtotal: error.newPrice * draft.quantity };
         feedback("Harga berubah. Tinjau dan setujui harga terbaru sebelum menyimpan.");
         showDialog("Harga rakitan berubah", "<p>Harga per buket berubah dari <del>" + money(error.oldPrice)
           + "</del> menjadi <strong>" + money(error.newPrice) + "</strong>.</p><p>Tinjau perubahan ini sebelum melanjutkan.</p>"
@@ -689,26 +1757,9 @@
       }
       else if (error.code === "session")
       {
-        const target = new URL("/pages/auth/customer-login.html", location.origin);
-        target.searchParams.set("returnTo", location.pathname);
-        let recoveryNote = " Pilihan Anda tetap ada di tab ini.";
-        try
-        {
-          const recoveryId = crypto.randomUUID();
-          sessionStorage.setItem("rylva-bouquet-recovery-" + recoveryId, JSON.stringify(
-          {
-            owner: "customer-example", expiresAt: Date.now() + 30 * 60000,
-            draft, editLineId: model.editLineId, editRevision: model.editRevision
-          }));
-          target.searchParams.set("returnTo", location.pathname + "?recovery=" + recoveryId);
-          recoveryNote = " Pilihan akan dipulihkan setelah kembali dari masuk di tab ini.";
-        }
-        catch
-        {
-          recoveryNote = " Penyimpanan tab tidak tersedia. Salin catatan Anda sebelum masuk kembali.";
-        }
-        feedback(error.message + recoveryNote,
-          '<a class="bq-button bq-secondary" href="' + escapeHtml(target.pathname + target.search) + '">Masuk kembali</a>', true);
+        const loginHref = buildLoginRecoveryUrl();
+        feedback(error.message + " Pilihan Anda akan dipulihkan otomatis setelah masuk kembali di tab ini.",
+          '<a class="bq-button bq-secondary" href="' + escapeHtml(loginHref) + '">Masuk kembali</a>', true);
       }
       else
       {
@@ -751,20 +1802,51 @@
       }
       model = await repository.load();
       draft = model.draft;
-      if (live) groupId = model.groups[0].id;
-      const recoveryId = new URLSearchParams(location.search).get("recovery");
+      pendingInitialLayout = model.draft?.layout ? sanitizeLayoutState(model.draft.layout) : null;
+      if (draft && "layout" in draft)
+      {
+        delete draft.layout;
+      }
+      if (live && model.groups.length)
+      {
+        groupId = model.groups[0].id;
+      }
+      let recoveredDraft = null;
+      let recoveredLayout = null;
+      let recoveredRecipeId = null;
+      const urlParams = new URLSearchParams(location.search);
+      const recoveryId = urlParams.get("recovery");
       if (recoveryId && /^[a-f0-9-]{36}$/.test(recoveryId))
       {
         try
         {
           const key = "rylva-bouquet-recovery-" + recoveryId;
           const stored = JSON.parse(sessionStorage.getItem(key));
-          if (stored?.owner === "customer-example" && stored.expiresAt > Date.now()
-            && !data.validate(stored.draft, false).length)
+          const validStored = stored && stored.expiresAt > Date.now()
+            && (stored.version === 2 || stored.owner === "customer-example");
+          if (validStored)
           {
-            draft = stored.draft;
-            model.editLineId = stored.editLineId;
-            model.editRevision = stored.editRevision;
+            if (live && stored.recipeId && stored.recipeId !== liveRecipe?.id)
+            {
+              const matched = liveRecipes.find((entry) => entry.id === stored.recipeId);
+              if (matched)
+              {
+                applyLiveRecipe(matched);
+                model.groups = data.groups;
+                model.options = data.options;
+                if (model.groups.length) groupId = model.groups[0].id;
+              }
+            }
+            if (!data.validate(stored.draft, false).length)
+            {
+              recoveredDraft = stored.draft;
+              recoveredLayout = stored.layout ? sanitizeLayoutState(stored.layout) : null;
+              recoveredRecipeId = stored.recipeId || liveRecipe?.id;
+              draft = stored.draft;
+              pendingInitialLayout = recoveredLayout;
+              model.editLineId = stored.editLineId || null;
+              model.editRevision = stored.editRevision || null;
+            }
           }
           sessionStorage.removeItem(key);
         }
@@ -772,8 +1854,87 @@
         {
           // The editor still opens with its valid initial draft.
         }
+        try
+        {
+          const cleanUrl = new URL(location.href);
+          cleanUrl.searchParams.delete("recovery");
+          history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        }
+        catch
+        {
+          // Keep current URL if history API is restricted.
+        }
       }
-      baseline = JSON.stringify(model.draft);
+
+      if (usesStudioPersistence())
+      {
+        const persisted = readStudioStorage();
+        studioTabs = [];
+        nextTabSeq = Math.max(1, Number.parseInt(persisted?.nextTabSeq, 10) || 1);
+        if (persisted?.tabs?.length)
+        {
+          for (const rawTab of persisted.tabs.slice(0, MAX_STUDIO_TABS))
+          {
+            const matched = liveRecipes.find((entry) => entry.id === rawTab.recipeId) || liveRecipe;
+            if (!matched) continue;
+            studioTabs.push({
+              id: typeof rawTab.id === "string" && rawTab.id ? rawTab.id : ("tab-" + (nextTabSeq++)),
+              title: typeof rawTab.title === "string" && rawTab.title.trim() ? rawTab.title.trim() : ("Buket " + (studioTabs.length + 1)),
+              recipeId: matched.id,
+              draft: sanitizeDraftForRecipe(rawTab.draft, matched),
+              layout: sanitizeLayoutState(rawTab.layout),
+              groupId: rawTab.groupId || matched.groups?.[0]?.id || groupId,
+              thumbnail: typeof rawTab.thumbnail === "string" && rawTab.thumbnail.startsWith("data:image/") ? rawTab.thumbnail : "",
+              savedToCart: false,
+              updatedAt: Number.isFinite(rawTab.updatedAt) ? rawTab.updatedAt : Date.now()
+            });
+          }
+          nextTabSeq = Math.max(nextTabSeq, studioTabs.length + 1);
+          renumberDefaultTabTitles();
+        }
+        if (!studioTabs.length)
+        {
+          const initial = createStudioTab(
+            recoveredRecipeId || liveRecipe.id,
+            recoveredDraft || draft,
+            { layout: recoveredLayout || {} }
+          );
+          studioTabs = [initial];
+          activeTabId = initial.id;
+        }
+        else
+        {
+          activeTabId = studioTabs.some((tab) => tab.id === persisted?.activeTabId)
+            ? persisted.activeTabId
+            : studioTabs[0].id;
+          if (recoveredDraft)
+          {
+            const current = getActiveStudioTab();
+            if (current && !draftHasContent(current.draft))
+            {
+              current.recipeId = recoveredRecipeId || current.recipeId;
+              current.draft = sanitizeDraftForRecipe(recoveredDraft, liveRecipes.find((e) => e.id === current.recipeId) || liveRecipe);
+              if (recoveredLayout) current.layout = recoveredLayout;
+            }
+          }
+        }
+        const active = getActiveStudioTab();
+        if (active)
+        {
+          const activeRecipe = liveRecipes.find((entry) => entry.id === active.recipeId) || liveRecipe;
+          if (activeRecipe && activeRecipe.id !== liveRecipe?.id)
+          {
+            applyLiveRecipe(activeRecipe);
+            model.groups = data.groups;
+            model.options = data.options;
+          }
+          draft = sanitizeDraftForRecipe(active.draft, liveRecipe);
+          groupId = model.groups.some((g) => g.id === active.groupId) ? active.groupId : (model.groups[0]?.id || groupId);
+          pendingInitialLayout = sanitizeLayoutState(active.layout);
+        }
+      }
+
+      baseline = JSON.stringify(draft);
       updateCount(model.cart);
       renderEditor();
       if (!live)
@@ -806,17 +1967,17 @@
     renderCategories();
     renderOptions();
     document.getElementById("bouquet-options").scrollTop = 0;
-    const heading = document.getElementById("bouquet-group-title");
-    const position = heading.getBoundingClientRect();
-    if (position.top < 16 || position.top > innerHeight - 160)
+    persistStudioState(false);
+    if (window.innerWidth <= 960)
     {
-      heading.tabIndex = -1;
-      heading.scrollIntoView({ block: "start", behavior: "auto" });
-      heading.focus({ preventScroll: true });
-    }
-    else
-    {
-      root.querySelector('[data-bq-group="' + groupId + '"]')?.focus({ preventScroll: true });
+      const heading = document.getElementById("bouquet-group-title");
+      const position = heading.getBoundingClientRect();
+      if (position.top < 16 || position.top > innerHeight - 160)
+      {
+        heading.tabIndex = -1;
+        heading.scrollIntoView({ block: "start", behavior: "auto" });
+        heading.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -858,7 +2019,9 @@
       draft.quantity = Number(target.value);
       requestId = null;
       priceChange = null;
+      renderTabsBar();
       updateQuote();
+      persistStudioState();
     }
     else if (target.dataset.bqField && !pending && !saved && !uncertain)
     {
@@ -869,7 +2032,16 @@
       const length = Array.from(target.value).length;
       target.setAttribute("aria-invalid", String(length > data.fields[key]));
       document.getElementById(target.id + "-count").textContent = length + "/" + data.fields[key];
+      if (key === "label")
+      {
+        renderTabsBar();
+      }
+      if (live && hasKonva && (key === "message" || key === "sender"))
+      {
+        renderPreview();
+      }
       renderPrice();
+      persistStudioState();
     }
   });
 
@@ -883,7 +2055,7 @@
 
   document.addEventListener("click", async (event) =>
   {
-    const target = event.target.closest("[data-bq-action], [data-bq-group], [data-bq-remove], [data-bq-edit-group], [data-bq-option-step]");
+    const target = event.target.closest("[data-bq-action], [data-bq-group], [data-bq-remove], [data-bq-edit-group], [data-bq-option-step], [data-bq-tab], [data-bq-close-tab], [data-bq-compare-pick]");
     if (!target || target.disabled)
     {
       return;
@@ -892,7 +2064,67 @@
     {
       return;
     }
+    if (target.dataset.bqTab)
+    {
+      switchToTab(target.dataset.bqTab);
+      return;
+    }
+    if (target.dataset.bqComparePick)
+    {
+      const picked = target.dataset.bqComparePick;
+      dialog.close();
+      switchToTab(picked);
+      return;
+    }
+    if (target.dataset.bqCloseTab)
+    {
+      event.stopPropagation();
+      syncActiveTabFromEditor();
+      const closeId = target.dataset.bqCloseTab;
+      const tab = studioTabs.find((entry) => entry.id === closeId);
+      if (!tab) return;
+      if (tab.savedToCart || !draftHasContent(tab.draft))
+      {
+        performCloseTab(closeId);
+      }
+      else
+      {
+        const displayTitle = (tab.draft?.label || "").trim() || tab.title;
+        showDialog(
+          `Tutup ${displayTitle}?`,
+          `<p>Susunan pada tab <strong>${escapeHtml(displayTitle)}</strong> belum dimasukkan ke keranjang dan akan dihapus.</p>`
+            + '<div class="bq-dialog-actions">' + action("close", "Batal", true)
+            + action("confirm", "Tutup tab") + "</div>",
+          () => performCloseTab(closeId)
+        );
+      }
+      return;
+    }
     const actionName = target.dataset.bqAction;
+    if (actionName === "new-tab")
+    {
+      createNewTab();
+      return;
+    }
+    if (actionName === "duplicate-tab")
+    {
+      duplicateActiveTab();
+      return;
+    }
+    if (actionName === "compare-tabs")
+    {
+      openCompareDialog();
+      return;
+    }
+    if (actionName === "goto-card-group")
+    {
+      const cardGroup = cardOptionGroup();
+      if (cardGroup)
+      {
+        goGroup(cardGroup.id);
+      }
+      return;
+    }
     if (target.dataset.bqGroup || target.dataset.bqEditGroup)
     {
       goGroup(target.dataset.bqGroup || target.dataset.bqEditGroup);
@@ -912,7 +2144,8 @@
     else if (target.dataset.bqOptionStep && !saved)
     {
       const option = data.options.find((candidate) => candidate.id === target.dataset.bqOptionStep);
-      draft.selections[option.id] = Math.max(1, Math.min(option.max, draft.selections[option.id] + Number(target.dataset.step)));
+      const effectiveMax = live ? Math.min(option.max, option.availablePacks || option.max) : option.max;
+      draft.selections[option.id] = Math.max(1, Math.min(effectiveMax, draft.selections[option.id] + Number(target.dataset.step)));
       changed();
       root.querySelector('[data-bq-option-step="' + option.id + '"][data-step="' + target.dataset.step + '"]')?.focus({ preventScroll: true });
     }
@@ -962,15 +2195,82 @@
       draft.quantity = Math.max(1, Math.min(20, draft.quantity + (actionName === "more-bouquets" ? 1 : -1)));
       document.getElementById("bouquet-quantity").value = draft.quantity;
       requestId = null;
+      renderTabsBar();
       updateQuote();
+      persistStudioState();
     }
     else if (actionName === "reset")
     {
-      confirmLeave(() =>
+      const doReset = () =>
       {
         draft = data.emptyDraft();
+        saved = false;
+        requestId = null;
+        priceChange = null;
+        konvaController?.resetArrangement();
+        if (usesStudioPersistence())
+        {
+          const current = getActiveStudioTab();
+          if (current)
+          {
+            current.draft = structuredClone(draft);
+            current.layout = { offsets: {}, layers: {} };
+            current.thumbnail = "";
+            current.savedToCart = false;
+          }
+          syncFormInputsFromDraft();
+          renderTabsBar();
+          renderCategories();
+          renderOptions();
+          renderSelection();
+          renderPreview();
+          feedback("");
+          updateQuote();
+          persistStudioState();
+          return;
+        }
         renderEditor();
-      });
+      };
+      if (usesStudioPersistence())
+      {
+        if (!draftHasContent(draft) && !konvaController?.hasCustomOffsets())
+        {
+          doReset();
+        }
+        else
+        {
+          showDialog(
+            studioTabs.length > 1 ? "Reset rakitan di tab ini?" : "Reset rakitan buket?",
+            `<p>${studioTabs.length > 1 ? "Hanya pilihan pada tab aktif yang akan dikosongkan; tab perbandingan lain tetap aman." : "Seluruh pilihan bunga, pembungkus, dan susunan pada tab ini akan dikosongkan."}</p>`
+              + '<div class="bq-dialog-actions">' + action("close", "Batal", true)
+              + action("confirm", "Kosongkan rakitan") + "</div>",
+            doReset
+          );
+        }
+      }
+      else
+      {
+        confirmLeave(doReset);
+      }
+    }
+    else if (actionName === "tidy-stage")
+    {
+      konvaController?.resetArrangement();
+      const tidy = document.getElementById("bouquet-tidy");
+      if (tidy)
+      {
+        tidy.hidden = true;
+      }
+      persistStudioState();
+    }
+    else if (actionName === "view-reference")
+    {
+      if (liveRecipe?.image)
+      {
+        const imgUrl = window.RylvaQueryRouting?.physicalUrl(liveRecipe.image) || liveRecipe.image;
+        showDialog("Foto referensi produk", '<img class="bq-zoom-image" src="' + escapeHtml(imgUrl)
+          + '" alt="' + escapeHtml(liveRecipe.name) + '"><p>Foto referensi katalog untuk ' + escapeHtml(liveRecipe.name) + '.</p>');
+      }
     }
     else if (actionName === "continue")
     {
@@ -978,6 +2278,21 @@
       model.editRevision = null;
       requestId = null;
       saved = false;
+      if (usesStudioPersistence())
+      {
+        clearTimeout(thumbCaptureTimer);
+        const current = getActiveStudioTab();
+        if (current)
+        {
+          studioTabs = studioTabs.filter((tab) => tab.id !== current.id);
+        }
+        renumberDefaultTabTitles();
+        const fresh = createStudioTab(liveRecipe.id);
+        studioTabs.push(fresh);
+        activeTabId = "";
+        switchToTab(fresh.id, { saveCurrent: false });
+        return;
+      }
       draft = data.emptyDraft();
       baseline = JSON.stringify(draft);
       history.replaceState(null, "", location.pathname + (repository.workbench ? "?preview=bouquet&state=normal" : ""));
@@ -985,8 +2300,17 @@
     }
     else if (actionName === "zoom")
     {
-      showDialog("Pratinjau rakitan", '<div class="bq-stage bq-zoom-stage">' + document.getElementById("bouquet-stage").innerHTML
-        + "</div><p>Susunan ilustratif otomatis; hasil rangkaian florist dapat berbeda.</p>");
+      if (live && konvaController)
+      {
+        const dataUrl = konvaController.toDataURL();
+        showDialog("Pratinjau rakitan", '<img class="bq-zoom-image" src="' + dataUrl
+          + '" alt="Pratinjau buket rakitan Anda"><p>Patokan tata letak rangkaian untuk florist. Anda dapat menggeser elemen atau klik kanan untuk mengatur lapisan.</p>');
+      }
+      else
+      {
+        showDialog("Pratinjau rakitan", '<div class="bq-stage bq-zoom-stage">' + document.getElementById("bouquet-stage").innerHTML
+          + "</div><p>Susunan ilustratif otomatis; hasil rangkaian florist dapat berbeda.</p>");
+      }
     }
     else if (actionName === "retry-image")
     {
@@ -1070,6 +2394,10 @@
 
   document.addEventListener("click", (event) =>
   {
+    if (usesStudioPersistence())
+    {
+      return;
+    }
     if (bypassLeave || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
       || event.shiftKey || event.altKey || !dirty())
     {
@@ -1105,8 +2433,32 @@
     });
   }, true);
 
+  window.addEventListener("pagehide", () =>
+  {
+    if (usesStudioPersistence())
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () =>
+  {
+    if (document.visibilityState === "hidden" && usesStudioPersistence())
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+    }
+  });
+
   window.addEventListener("beforeunload", (event) =>
   {
+    if (usesStudioPersistence())
+    {
+      captureActiveTabThumbnail();
+      persistStudioState(false);
+      return;
+    }
     if (dirty() && !bypassLeave)
     {
       event.preventDefault();

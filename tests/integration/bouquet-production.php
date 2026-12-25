@@ -186,6 +186,155 @@ if (!in_array('--seed', $argv, true))
   $detail = $orderReader->detail($customer, (string) $placed['orderId']);
   $check(str_contains($detail['items'][0]['configuration'], 'Bahan dasar: Mawar uji buket')
     && str_contains($detail['items'][0]['configuration'], 'Mawar'), 'Customer order exposes purchased configuration.');
+
+  // --- Pengujian Fitur Baru Buket Kustom & Konva.js (Multi-pack, Stok Real-Time, PriceChanged, Kartu Ucapan, Hapus Resep) ---
+  $multiRecipe = [
+    ...$recipe,
+    'id' => $recipeId,
+    'version' => 2,
+    'price' => 40000,
+    'groups' => [[
+      'id' => 'flowers',
+      'name' => 'Bunga',
+      'minimum' => 1,
+      'maximum' => 2,
+      'options' => [
+        [
+          'id' => 'rose',
+          'name' => 'Mawar',
+          'price' => 10000,
+          'pack' => 'Paket 3 tangkai',
+          'max' => 3,
+          'visualType' => 'flower-rose',
+          'visualColor' => '#B8293D',
+          'active' => true,
+          'incompatible' => '',
+          'ingredients' => [['materialId' => $id, 'units' => 100]],
+        ],
+        [
+          'id' => 'tulip',
+          'name' => 'Tulip Pink',
+          'price' => 15000,
+          'pack' => 'Paket 5 tangkai',
+          'max' => 4,
+          'visualType' => 'flower-tulip',
+          'visualColor' => '#E88DA1',
+          'active' => true,
+          'incompatible' => '',
+          'ingredients' => [['materialId' => $id, 'units' => 100]],
+        ],
+      ],
+    ]],
+    'changeReason' => 'Tambah opsi multi-paket dan metadata visual Konva',
+  ];
+  $production->mutate($admin, $adminSession, 'save', $multiRecipe);
+  $configs = $orders->configurations();
+  $cfg = array_values(array_filter($configs, fn (array $entry): bool => $entry['id'] === $recipeId))[0] ?? null;
+  $tulipOpt = $cfg ? (array_values(array_filter($cfg['groups'][0]['options'], fn (array $o): bool => $o['id'] === 'tulip'))[0] ?? null) : null;
+  $check($tulipOpt !== null && $tulipOpt['pack'] === 'Paket 5 tangkai' && $tulipOpt['max'] === 4
+    && $tulipOpt['visualType'] === 'flower-tulip' && $tulipOpt['visualColor'] === '#E88DA1'
+    && $tulipOpt['available'] === true && $tulipOpt['availablePacks'] >= 4,
+    'Configurations expose pack, max, visual metadata, and live stock availability.');
+
+  $draftMulti = [
+    'productId' => $recipeId,
+    'quantity' => 2,
+    'selections' => ['tulip' => 3],
+    'label' => 'Buket Wisuda Spesial',
+    'theme' => 'Pastel Pink',
+    'message' => 'Selamat Wisuda, sukses selalu!',
+    'sender' => 'Sahabat Kampus',
+    'note' => 'Bungkus pita satin pink rapi',
+  ];
+  $multiQuote = $orders->quote($draftMulti);
+  // Base 40000 + 3 * 15000 = 85000 per buket; material = 100 base + 3*100 = 400; stock 900 => availableStock = 2
+  $check($multiQuote['unitPrice'] === 85000 && $multiQuote['subtotal'] === 170000
+    && $multiQuote['needs'][(int) $id] === 400 && $multiQuote['availableStock'] === 2
+    && $multiQuote['stockSufficient'] === true,
+    'Multi-pack quote scales price and material needs accurately with live stock.');
+
+  $shortQuote = $orders->quote([...$draftMulti, 'quantity' => 3]);
+  $check($shortQuote['availableStock'] === 2 && $shortQuote['stockSufficient'] === false,
+    'Quote flags stock shortage when requested bouquets exceed live material stock.');
+
+  $staleCaught = false;
+  try
+  {
+    $cart->saveBouquet($customer, [
+      'draft' => [...$draftMulti, 'quantity' => 1],
+      'revision' => $cart->read($customer)['revision'],
+      'lineId' => null,
+      'idempotencyKey' => $uuid(9),
+      'unitPrice' => 70000,
+      'version' => $multiQuote['version'],
+    ]);
+  }
+  catch (HttpException $error)
+  {
+    $staleCaught = $error->errorCode === 'BOUQUET_PRICE_CHANGED'
+      && ($error->details['oldPrice'] ?? null) === 70000
+      && ($error->details['newPrice'] ?? null) === 85000
+      && ($error->details['version'] ?? null) === 3;
+  }
+  $check($staleCaught, 'saveBouquet returns structured BOUQUET_PRICE_CHANGED payload.');
+
+  $savedMulti = $cart->saveBouquet($customer, [
+    'draft' => [...$draftMulti, 'quantity' => 1],
+    'revision' => $cart->read($customer)['revision'],
+    'lineId' => null,
+    'idempotencyKey' => $uuid(10),
+    'unitPrice' => 85000,
+    'version' => $multiQuote['version'],
+  ])['cart'];
+  $multiLine = array_values(array_filter($savedMulti['items'], fn (array $item): bool => isset($item['configurationRef'])))[0];
+  $multiReq = [...$request, 'revision' => $savedMulti['revision'], 'items' => [['lineId' => $multiLine['lineId'], 'quantity' => 1]], 'method' => 'cod'];
+  $multiCheckoutQuote = $checkout->quote($customer, $multiReq);
+  $checkout->place($customer, [
+    'checkout' => $multiReq,
+    'signature' => $multiCheckoutQuote['signature'],
+    'expires' => $multiCheckoutQuote['expires'],
+    'consent' => true,
+  ], $uuid(11));
+  $latestJob = $production->read($admin, $adminSession)['jobs'][0];
+  $check($latestJob['label'] === 'Buket Wisuda Spesial'
+    && $latestJob['theme'] === 'Pastel Pink'
+    && $latestJob['cardMessage'] === 'Selamat Wisuda, sukses selalu!'
+    && $latestJob['cardSender'] === 'Sahabat Kampus'
+    && $latestJob['note'] === 'Bungkus pita satin pink rapi'
+    && count($latestJob['baseMaterials']) >= 1,
+    'Staff production sheet receives full greeting card, theme, label, note, and base materials.');
+
+  // Uji hapus resep aman (aktif ditolak, pernah dipakai ditolak, nonaktif tak terpakai berhasil)
+  $reject(static fn () => $production->mutate($admin, $adminSession, 'delete', [
+    'id' => $recipeId, 'version' => 3, 'reason' => 'Uji tolak hapus resep aktif',
+  ]), 'BOUQUET_ACTIVE');
+  $production->mutate($admin, $adminSession, 'save', [...$multiRecipe, 'version' => 3, 'active' => false, 'changeReason' => 'Nonaktifkan sementara untuk uji hapus']);
+  $reject(static fn () => $production->mutate($admin, $adminSession, 'delete', [
+    'id' => $recipeId, 'version' => 4, 'reason' => 'Uji tolak hapus resep terpakai',
+  ]), 'BOUQUET_IN_USE');
+
+  $unusedProduct = $insert("INSERT INTO produk (sku,nama_produk,slug_produk,kategori_utama_id,jenis_produk,satuan_jual,deskripsi_produk,
+    harga_dasar_rupiah,berat_gram,panjang_milimeter,lebar_milimeter,tinggi_milimeter,status_produk)
+    VALUES ('BUKET-HAPUS-UJI','Buket Hapus Uji','buket-hapus-uji',?,'BUKET_KUSTOM','BUKET','Buket uji hapus',15000,200,150,150,150,'NONAKTIF')", [$category]);
+  $unusedId = $production->mutate($admin, $adminSession, 'save', [
+    ...$recipe,
+    'productId' => (string) $unusedProduct,
+    'name' => 'Buket Hapus Uji',
+    'productCode' => 'RESEP-HAPUS-UJI',
+    'active' => false,
+    'version' => 0,
+    'changeReason' => 'Buat resep nonaktif untuk uji hapus aman',
+  ])['id'];
+  $deleteRes = $production->mutate($admin, $adminSession, 'delete', [
+    'id' => $unusedId,
+    'version' => 1,
+    'reason' => 'Hapus resep nonaktif yang belum pernah dipakai',
+  ]);
+  $check(($deleteRes['deleted'] ?? false) === true
+    && !in_array($unusedId, array_column($production->read($admin, $adminSession)['recipes'], 'id'), true),
+    'Inactive unused bouquet recipe can be safely deleted.');
+  $auditVerify = (new AuditChainVerifier($connection))->verify();
+  $check($auditVerify['valid'] === true, 'Audit log hash chain remains valid after bouquet recipe delete.');
 }
 else
 {

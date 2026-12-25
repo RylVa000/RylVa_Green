@@ -56,9 +56,12 @@ final class SeoDiscoveryController
       'User-agent: *',
       'Allow: /',
       'Allow: /api/catalog',
+      'Allow: /api/bouquet',
       'Allow: /catalog/image',
       'Allow: /index.php?route=%2Fapi%2Fcatalog',
       'Allow: /index.php?route=/api/catalog',
+      'Allow: /index.php?route=%2Fapi%2Fbouquet',
+      'Allow: /index.php?route=/api/bouquet',
       'Allow: /index.php?route=%2Fcatalog%2Fimage',
       'Allow: /index.php?route=/catalog/image',
       'Disallow: /staf',
@@ -154,7 +157,7 @@ final class SeoDiscoveryController
       {
         '/pages/public/home.html' => '1.0',
         '/pages/public/catalog.html', '/pages/public/category.html' => '0.9',
-        '/pages/public/new-collection.html', '/pages/public/special-offers.html', '/pages/public/care-guides.html' => '0.8',
+        '/pages/public/new-collection.html', '/pages/public/special-offers.html', '/pages/public/care-guides.html', '/pages/customer/bouquet-customizer.html' => '0.8',
         default => '0.6',
       };
       $changefreq = in_array($logicalPath, [

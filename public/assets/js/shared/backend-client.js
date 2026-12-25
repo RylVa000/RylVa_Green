@@ -65,7 +65,7 @@ window.RylvaBackend = (() =>
         const seconds = Number(response.headers.get("retry-after"));
         throw failure(error.code || "HTTP_" + response.status,
           typeof error.message === "string" ? error.message : "Permintaan belum berhasil. Coba lagi.",
-          { status: response.status, field: error.field,
+          { ...error, status: response.status, field: error.field,
             retryAt: Number.isFinite(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : 0 });
       }
       if (!payload || typeof payload !== "object" || Array.isArray(payload))

@@ -41,8 +41,8 @@
     },
     "/pages/customer/bouquet-customizer.html": {
       "title": "Buket Kustom | RylVa Green",
-      "description": "Racik buket dari pilihan bunga, pembungkus, dan pita Anda.",
-      "indexable": false
+      "description": "Racik buket bunga kustom Anda sendiri di RylVa Green dengan pilihan bunga segar, kain pembungkus, pita, kartu ucapan, dan pelengkap.",
+      "indexable": true
     },
     "/pages/customer/cart.html": {
       "title": "Keranjang | RylVa Green",
