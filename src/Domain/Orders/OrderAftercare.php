@@ -27,7 +27,9 @@ final class OrderAftercare
   {
     TaxonomyInput::fields($input, ['order', 'version', 'action', 'reason', 'evidence', 'unpacked']);
     $staff = $actor['peran'] !== 'CUSTOMER';
-    $reference = $staff ? TaxonomyInput::text($input, 'order', 1, 20) : TaxonomyInput::id($input['order'] ?? null);
+    $reference = $staff
+      ? TaxonomyInput::text($input, 'order', 1, 20)
+      : OrderReader::resolveCustomerOrderId($this->connection, (int) $actor['id'], $input['order'] ?? null);
     $version = TaxonomyInput::id($input['version'] ?? null);
     $action = TaxonomyInput::text($input, 'action', 1, 20);
     $actions = $staff ? ['cancel', 'approve-cancel', 'decline-cancel', 'return-received', 'return-saleable',

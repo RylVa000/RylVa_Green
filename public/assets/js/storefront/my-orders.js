@@ -195,7 +195,8 @@
 
   function orderLink(snapshot, label, page, key, primary = false, intent = "")
   {
-    const url = navigation.destination(page, snapshot.orderId, { returnKey: key, from: "orders", intent });
+    const orderRef = !adapter.isPreview && snapshot.orderNo ? snapshot.orderNo : snapshot.orderId;
+    const url = navigation.destination(page, orderRef, { returnKey: key, from: "orders", intent });
     return `<a
       class="button${primary ? "" : " button-secondary"}"
       href="${escapeHtml(url)}"

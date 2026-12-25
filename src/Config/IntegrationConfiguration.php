@@ -190,11 +190,16 @@ final class IntegrationConfiguration
   {
     $baseUrl = rtrim($baseUrl, '/');
     $base = parse_url($baseUrl);
+    $allowedCallbacks = [
+      $baseUrl . '/auth/google/callback',
+      $baseUrl . '/index.php/auth/google/callback',
+      $baseUrl . '/index.php?route=%2Fauth%2Fgoogle%2Fcallback',
+    ];
     if (!is_array($base) || ($base['scheme'] ?? '') !== 'https' || !isset($base['host'])
       || isset($base['user']) || isset($base['pass']) || isset($base['query']) || isset($base['fragment'])
-      || $callback !== $baseUrl . '/index.php?route=%2Fauth%2Fgoogle%2Fcallback')
+      || !in_array($callback, $allowedCallbacks, true))
     {
-      throw new InvalidArgumentException('Google callback must match the HTTPS application query route exactly.');
+      throw new InvalidArgumentException('Google callback must match the HTTPS application callback URL.');
     }
   }
 }

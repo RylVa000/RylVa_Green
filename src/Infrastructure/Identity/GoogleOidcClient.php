@@ -100,6 +100,20 @@ final class GoogleOidcClient
   {
     $parts = parse_url($candidate);
     $path = is_array($parts) ? ($parts['path'] ?? '') : '';
+    if (is_array($parts) && $path !== '' && !isset($parts['scheme']) && !isset($parts['host'])
+      && !str_starts_with($path, '/pages/'))
+    {
+      $query = [];
+      parse_str($parts['query'] ?? '', $query);
+      $mapped = \RylvaGreen\Http\SeoUrlRouter::toLogical($path, $query);
+      if ($mapped['path'] !== $path)
+      {
+        $path = $mapped['path'];
+        $candidate = $path . ($mapped['query'] !== []
+          ? '?' . http_build_query($mapped['query'], '', '&', PHP_QUERY_RFC3986)
+          : '');
+      }
+    }
     if (!is_array($parts) || isset($parts['scheme']) || isset($parts['host']) || isset($parts['fragment'])
       || preg_match('/[\x00-\x20\x7f\\\\]/', $candidate)
       || !preg_match('~^/pages/customer/(?:cart|checkout|account|my-orders|order-detail|payment|bouquet-customizer|wishlist)\.html$~D', $path)

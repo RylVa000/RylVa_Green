@@ -1,7 +1,19 @@
-# Staging review gateway. All existing files are served through the authenticated PHP entry point.
-Options -Indexes
+# Staging & UAT gateway dengan URL Rewriting ramah SEO.
+# Seluruh permintaan halaman dan API diteruskan melalui front controller terautentikasi.
+Options -Indexes -MultiViews
 DirectoryIndex index.php
 RewriteEngine On
+
+# Blokir dotfile kecuali tantangan ACME .well-known
+RewriteRule (^|/)\.(?!well-known/acme-challenge(?:/|$)) - [F,L]
 RewriteRule ^\.well-known/acme-challenge/ - [L]
+
+<FilesMatch "\.(sql|bak|log|ini|lock|md|sh|env)$">
+    Require all denied
+</FilesMatch>
+
+# Jangan tulis ulang permintaan yang sudah masuk ke index.php
 RewriteRule ^index\.php$ - [L]
+
+# Teruskan seluruh alamat bersih (/akun, /katalog, /produk/{slug}, /staf/..., /api/..., /robots.txt, /sitemap.xml) ke index.php
 RewriteRule ^ index.php [QSA,L]

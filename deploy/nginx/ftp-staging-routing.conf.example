@@ -1,12 +1,40 @@
-# Integrate into the EXISTING HTTPS server block for rylvagreen.biz.id.
+# Integrate into the EXISTING HTTPS server block for rylvagreen.biz.id / uat.rylvagreen.biz.id.
 # Keep its certificate, document root, ACME and PHP-FPM configuration.
 # Replace the existing location / rule; do not add a duplicate location.
+# After enabling this rule and reloading Nginx, set URL_REWRITE_MODE=pretty in config/.env.
+
+location ^~ /.well-known/acme-challenge/
+{
+  allow all;
+}
+
+location ~ /\.(?!well-known)
+{
+  deny all;
+  return 403;
+}
+
+location ~* \.(?:sql|bak|log|ini|lock|md|sh|env)$
+{
+  deny all;
+  return 403;
+}
+
+location = /robots.txt
+{
+  try_files /__force_php__ /index.php?$query_string;
+}
+
+location = /sitemap.xml
+{
+  try_files /__force_php__ /index.php?$query_string;
+}
+
 location /
 {
   try_files $uri $uri/ /index.php?$query_string;
 }
 
-# If a separate regex location handles .html, its missing-file fallback
-# must also reach /index.php, rather than returning =404 directly.
-# Keep existing dotfile restrictions and ACME exceptions.
+# If a separate regex location handles .html, route it to /index.php?$query_string
+# so legacy /pages/...html links issue clean 301 canonical redirects instead of 404.
 # Validate with nginx -t, then reload using the hosting's normal procedure.

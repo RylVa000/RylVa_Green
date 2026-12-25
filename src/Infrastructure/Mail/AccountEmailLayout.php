@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Infrastructure\Mail;
 
 use InvalidArgumentException;
+use RylvaGreen\Http\SeoUrlRouter;
 
 final class AccountEmailLayout
 {
@@ -41,7 +42,7 @@ final class AccountEmailLayout
     {
       throw new InvalidArgumentException('Account email links require a configured application URL and known page.');
     }
-    return rtrim($baseUrl, '/') . '/index.php?' . http_build_query(['route' => $route], '', '&', PHP_QUERY_RFC3986);
+    return SeoUrlRouter::absoluteUrl($baseUrl, $route);
   }
 
   public static function action(string $label, string $url): string

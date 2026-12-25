@@ -115,7 +115,7 @@ window.RylvaStorefrontCategories = (() =>
   const compactScreen = window.matchMedia("(max-width: 600px)");
   const header = document.querySelector(".storefront-header");
   if (document.documentElement.dataset.backendEnabled === "true" && previewNote
-    && document.body.matches(".cart-page, .wishlist-page"))
+    && !document.body.classList.contains("product-publishing-preview"))
   {
     previewNote.hidden = true;
   }

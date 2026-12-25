@@ -439,7 +439,7 @@ final class ProductService
     $recipients = $this->repository->rows("SELECT id, email FROM akun_pengguna WHERE status_akun = 'AKTIF'
       AND (peran = 'SUPERADMIN' OR id = ?) ORDER BY id", [$actor['id']]);
     $outbox = new AuthMailOutbox($this->connection, new SecretBoxCrypto($this->settings['appKey'], $this->settings['previousAppKey'] ?? null));
-    $target = '/index.php?route=%2Fpages%2Fstaff%2Fproducts.html&product=' . $id;
+    $target = '/pages/staff/products.html?product=' . $id;
     $message = 'Perubahan harga besar pada produk ' . mb_substr($name, 0, 150) . '. Periksa harga baru dan riwayat audit. Pesanan lama tetap memakai snapshot.';
     foreach ($recipients as $recipient)
     {

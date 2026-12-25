@@ -75,7 +75,7 @@ final class CustomerOrderController
           [], ['Retry-After' => (string) $rate['retryAfter']]);
       }
       $input = $request->jsonObject();
-      $id = TaxonomyInput::id($input['order'] ?? null);
+      $id = OrderReader::resolveCustomerOrderId($this->connection, $owner, $input['order'] ?? null);
       $storage = new CatalogMediaStorage($evidenceDirectory, hash_hmac('sha256', 'complaint:' . $id, $secret));
       return Response::json((new OrderComplaints($this->connection, $storage))->upload($owner, $id, $input));
     }
@@ -101,7 +101,7 @@ final class CustomerOrderController
       $input = $request->jsonObject();
       if ($detail === 'aftercare' && in_array($input['action'] ?? null, ['complain', 'appeal'], true))
       {
-        $id = TaxonomyInput::id($input['order'] ?? null);
+        $id = OrderReader::resolveCustomerOrderId($this->connection, $owner, $input['order'] ?? null);
         $storage = new CatalogMediaStorage($evidenceDirectory, hash_hmac('sha256', 'complaint:' . $id, $secret));
         $complaints = new OrderComplaints($this->connection, $storage);
         if ($input['action'] === 'complain')

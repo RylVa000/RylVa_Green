@@ -1978,6 +1978,25 @@ body.home-page
   }
 }
 
+.home-page a.home-category
+{
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.home-page a.home-text-button
+{
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.home-page a.home-text-button:hover
+{
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 @media (prefers-reduced-motion: reduce)
 {
   .home-page *,

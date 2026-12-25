@@ -56,10 +56,24 @@
   window.RylvaOrderDetailAdapter =
   {
     isPreview: false,
-    getSnapshot()
+    async getSnapshot()
     {
       const orderId = new URLSearchParams(location.search).get("orderId") || "";
-      return read("/api/orders/detail?orderId=" + encodeURIComponent(orderId));
+      const detail = await read("/api/orders/detail?orderId=" + encodeURIComponent(orderId));
+      if (detail?.orderNo && /^[1-9][0-9]{0,19}$/.test(orderId))
+      {
+        try
+        {
+          const current = new URL(location.href);
+          current.searchParams.set("orderId", detail.orderNo);
+          history.replaceState(history.state, "", current.pathname + current.search + current.hash);
+        }
+        catch
+        {
+          // Abaikan bila history.replaceState tidak tersedia.
+        }
+      }
+      return detail;
     },
     payment(operation)
     {

@@ -163,7 +163,7 @@ final class CheckoutController
           throw new HttpException(503, 'PAYMENT_UNAVAILABLE', 'Layanan pembayaran belum tersedia.');
         }
         TaxonomyInput::fields($input, ['orderId', 'operation']);
-        $orderId = TaxonomyInput::id($input['orderId'] ?? null);
+        $orderId = OrderReader::resolveCustomerOrderId($this->connection, $owner, $input['orderId'] ?? null);
         $operation = TaxonomyInput::text($input, 'operation', 4, 8);
         $parameters = (new SystemParameterStore($this->connection))->value('P-41');
         $limiter = new MySqlRateLimiter($this->connection, $this->settings['sessionSecret']);

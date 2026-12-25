@@ -178,7 +178,7 @@ final class OrderFulfillment
   public function complete(int $owner, array $input): string
   {
     TaxonomyInput::fields($input, ['orderId', 'version']);
-    $id = TaxonomyInput::id($input['orderId'] ?? null);
+    $id = OrderReader::resolveCustomerOrderId($this->connection, $owner, $input['orderId'] ?? null);
     $version = TaxonomyInput::id($input['version'] ?? null);
     (new AuditLogService($this->connection))->run(function (PDO $connection, callable $audit) use ($owner, $id, $version): void
     {

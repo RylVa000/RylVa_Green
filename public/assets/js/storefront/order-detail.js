@@ -519,7 +519,7 @@
         <section class="detail-section" aria-labelledby="cost-heading">
           <div class="detail-section-heading">
             <h2 id="cost-heading">Rincian Pembayaran</h2>
-            ${snapshot.invoiceStatus ? `<a class="button button-secondary" href="${escapeHtml(invoiceUrl(snapshot.orderId))}">Lihat Invoice</a>` : ""}
+            ${snapshot.invoiceStatus ? `<a class="button button-secondary" href="${escapeHtml(invoiceUrl(!adapter.isPreview && snapshot.orderNo ? snapshot.orderNo : snapshot.orderId))}">Lihat Invoice</a>` : ""}
             ${snapshot.receiptAvailable ? `<button type="button" class="button button-secondary" data-order-action="receipt" ${busy ? "disabled" : ""}>Bukti Pelunasan</button>` : ""}
           </div>
           <dl class="detail-meta detail-payment-method">

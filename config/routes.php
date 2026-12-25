@@ -45,6 +45,16 @@ foreach ([403 => 'error-403.html', 404 => 'error-404.html', 500 => 'error-500.ht
     'handler' => static fn (Request $request): Response => throw new HttpException($status, 'HTTP_' . $status, 'Halaman tidak tersedia.'),
   ];
 }
+$routes[] = [
+  'method' => 'GET',
+  'path' => '/robots.txt',
+  'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\PublicStore\SeoDiscoveryController::create()->robots($request),
+];
+$routes[] = [
+  'method' => 'GET',
+  'path' => '/sitemap.xml',
+  'handler' => static fn (Request $request): Response => \RylvaGreen\Http\Controllers\PublicStore\SeoDiscoveryController::create()->sitemap($request),
+];
 if (in_array(AppConfig::get('APP_ENV'), ['development', 'testing'], true))
 {
   $routes[] = [

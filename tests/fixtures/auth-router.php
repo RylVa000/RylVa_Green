@@ -23,35 +23,44 @@ if ($reviewAuthorization !== false && !hash_equals($reviewAuthorization, $_SERVE
   return;
 }
 $queryMode = getenv('RYLVA_AUTH_QUERY_MODE') === 'true';
-if ($queryMode)
+$seoMode = getenv('RYLVA_SEO_MODE') ?: ($queryMode ? 'query' : null);
+if ($queryMode || $seoMode !== null)
 {
   require_once $fixture['root'] . '/deploy/php/StagingQueryRouting.php';
-  if ($request->path === '/index.php')
+  $resolved = StagingQueryRouting::resolve($request, $seoMode);
+  if ($resolved['redirect'] !== null)
   {
-    $request = StagingQueryRouting::request($request);
+    (new Response('', 301, [
+      'Location' => $resolved['redirect'],
+      'Cache-Control' => 'no-store',
+    ]))->send($request->method === 'HEAD');
+    return;
   }
+  $request = $resolved['request'];
 }
 $publicRoot = realpath($fixture['root'] . '/public');
+$dynamicOnlyFiles = ['/index.php', '/api_shipping.php', '/robots.txt', '/sitemap.xml'];
 $file = realpath($publicRoot . $request->path);
 if ($file !== false && is_file($file) && str_starts_with($file, $publicRoot . DIRECTORY_SEPARATOR)
+  && !in_array($request->path, $dynamicOnlyFiles, true)
   && in_array($request->method, ['GET', 'HEAD'], true))
 {
   $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
   $types = ['html' => 'text/html; charset=utf-8', 'js' => 'text/javascript; charset=utf-8',
     'css' => 'text/css; charset=utf-8', 'svg' => 'image/svg+xml', 'png' => 'image/png',
-    'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'woff2' => 'font/woff2'];
+    'ico' => 'image/x-icon', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'woff2' => 'font/woff2'];
   if (isset($types[$extension]))
   {
     $prepared = $fixture['directory'] . '/query' . $request->path;
-    $body = file_get_contents($queryMode && is_file($prepared) ? $prepared : $file);
+    $body = file_get_contents(($queryMode || $seoMode !== null) && is_file($prepared) ? $prepared : $file);
     if ($extension === 'html')
     {
       $body = preg_replace('/<html\b/', '<html data-backend-enabled="true"', $body, 1);
     }
     $response = new Response($body, 200, ['Content-Type' => $types[$extension], 'Cache-Control' => 'no-store']);
-    if ($queryMode && $extension === 'html')
+    if (($queryMode || $seoMode !== null) && $extension === 'html')
     {
-      $response = StagingQueryRouting::response($response, $request);
+      $response = StagingQueryRouting::response($response, $request, $seoMode, $publicRoot);
     }
     $response->send($request->method === 'HEAD');
     return;
@@ -83,6 +92,11 @@ $controller = new AuthController($connection, $settings,
     }
   }, static fn (string $password): bool => false, new AuthFixtureMailTransport($fixture['directory']));
 $routes = [];
+$seoDiscovery = new \RylvaGreen\Http\Controllers\PublicStore\SeoDiscoveryController($connection);
+$routes[] = ['method' => 'GET', 'path' => '/robots.txt',
+  'handler' => static fn (Request $request): Response => $seoDiscovery->robots($request)];
+$routes[] = ['method' => 'GET', 'path' => '/sitemap.xml',
+  'handler' => static fn (Request $request): Response => $seoDiscovery->sitemap($request)];
 $routes[] = ['method' => 'GET', 'path' => '/api/staff/dashboard',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\Staff\AdminDashboardController($connection))->handle($request)];
@@ -358,8 +372,8 @@ foreach (['PELANGGAN' => '/auth/', 'STAF' => '/staff/auth/'] as $channel => $pre
   }
 }
 $response = (new Kernel($routes, new ErrorResponder($fixture['root'])))->handle($request);
-if ($queryMode)
+if ($queryMode || $seoMode !== null)
 {
-  $response = StagingQueryRouting::response($response, $request);
+  $response = StagingQueryRouting::response($response, $request, $seoMode, $publicRoot);
 }
 $response->send($request->method === 'HEAD');

@@ -254,17 +254,49 @@ final class OrderReader
     });
   }
 
+  public static function resolveCustomerOrderId(PDO $connection, int $owner, mixed $reference): int
+  {
+    if (self::validOrderNumber($reference))
+    {
+      $statement = $connection->prepare('SELECT id FROM pesanan WHERE nomor_pesanan = ? AND akun_pengguna_id = ? LIMIT 1');
+      $statement->execute([$reference, $owner]);
+    }
+    elseif (self::validCustomerReference($reference))
+    {
+      $statement = $connection->prepare('SELECT id FROM pesanan WHERE id = CAST(? AS UNSIGNED) AND akun_pengguna_id = ? LIMIT 1');
+      $statement->execute([$reference, $owner]);
+    }
+    else
+    {
+      throw new HttpException(404, 'ORDER_NOT_FOUND', 'Pesanan tidak ditemukan atau tidak dapat diakses.');
+    }
+    $id = $statement->fetchColumn();
+    if ($id === false)
+    {
+      throw new HttpException(404, 'ORDER_NOT_FOUND', 'Pesanan tidak ditemukan atau tidak dapat diakses.');
+    }
+    return (int) $id;
+  }
+
+  public static function validOrderNumber(mixed $reference): bool
+  {
+    return is_string($reference) && preg_match('/\A[A-Za-z][A-Za-z0-9-]{3,31}\z/', $reference) === 1;
+  }
+
   public function detail(?int $owner, mixed $reference): array
   {
     $staff = $owner === null;
+    $byOrderNo = !$staff && self::validOrderNumber($reference);
     if ($staff ? !is_string($reference) || !preg_match('/\A[A-Za-z0-9-]{1,20}\z/', $reference)
-      : !self::validCustomerReference($reference))
+      : (!$byOrderNo && !self::validCustomerReference($reference)))
     {
       throw $this->notFound();
     }
-    return (new TransactionManager($this->connection))->run(function () use ($owner, $reference, $staff): array
+    return (new TransactionManager($this->connection))->run(function () use ($owner, $reference, $staff, $byOrderNo): array
     {
-      $criteria = $staff ? 'o.nomor_pesanan = ?' : 'o.id = CAST(? AS UNSIGNED) AND o.akun_pengguna_id = ?';
+      $criteria = $staff
+        ? 'o.nomor_pesanan = ?'
+        : ($byOrderNo ? 'o.nomor_pesanan = ? AND o.akun_pengguna_id = ?' : 'o.id = CAST(? AS UNSIGNED) AND o.akun_pengguna_id = ?');
       $row = $this->read('SELECT ' . self::LIST_COLUMNS . ', ' . self::SHIPPING_COLUMNS . ',
         o.snapshot_alamat_pengiriman, o.tanggal_pengiriman, o.slot_pengiriman_kode, o.waktu_dikirim,
         o.metode_pembayaran_utama, o.pesan_kartu_ucapan, o.subtotal_produk_rupiah, o.biaya_pengiriman_rupiah,
@@ -383,12 +415,9 @@ final class OrderReader
 
   public function handoffPhotoKey(int $owner, mixed $reference): string
   {
-    if (!self::validCustomerReference($reference))
-    {
-      throw $this->notFound();
-    }
+    $id = self::resolveCustomerOrderId($this->connection, $owner, $reference);
     $key = $this->read('SELECT s.kunci_foto_serah_utama FROM pesanan o' . self::SHIPPING_SELECT
-      . ' WHERE o.id = CAST(? AS UNSIGNED) AND o.akun_pengguna_id = ?', [$reference, $owner])[0]['kunci_foto_serah_utama'] ?? null;
+      . ' WHERE o.id = ? AND o.akun_pengguna_id = ?', [$id, $owner])[0]['kunci_foto_serah_utama'] ?? null;
     if (!self::validHandoffPhotoKey($key))
     {
       throw new HttpException(404, 'IMAGE_NOT_FOUND', 'Foto bukti penyerahan tidak tersedia.');

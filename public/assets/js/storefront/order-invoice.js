@@ -17,7 +17,7 @@
 
   async function load()
   {
-    if (!window.RylvaBackend || !/^[1-9][0-9]{0,19}$/.test(orderId || ""))
+    if (!window.RylvaBackend || !/^(?:[1-9][0-9]{0,19}|[A-Za-z][A-Za-z0-9-]{3,31})$/.test(orderId || ""))
     {
       feedback.textContent = "Buka invoice dari detail pesanan yang sudah tervalidasi.";
       return;
@@ -33,7 +33,8 @@
         return;
       }
 
-      back.href = local("/pages/customer/order-detail.html?orderId=" + encodeURIComponent(orderId));
+      const orderRef = order.orderNo || orderId;
+      back.href = local("/pages/customer/order-detail.html?orderId=" + encodeURIComponent(orderRef));
       back.textContent = "Detail Pesanan";
       text("invoice-reference", order.orderNo);
       document.getElementById("invoice-reference").hidden = false;

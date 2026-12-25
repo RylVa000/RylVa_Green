@@ -22,6 +22,16 @@ final class NotificationJobs
       'materialAlerts' => (new MaterialStockAlerts($this->connection))->run()];
   }
 
+  public function runPaymentReminders(): int
+  {
+    return $this->paymentReminders();
+  }
+
+  public function runOverdueCases(): int
+  {
+    return $this->overdueCases();
+  }
+
   private function paymentReminders(): int
   {
     $missing = " NOT EXISTS (SELECT 1 FROM notifikasi n WHERE n.akun_pengguna_id = p.akun_pengguna_id

@@ -26,7 +26,7 @@
     },
     "/pages/auth/staff-login.html": {
       "title": "Masuk staf | RylVa Green",
-      "description": "Pratinjau alur masuk dan aktivasi akun staf RylVa Green.",
+      "description": "Masuk dan aktivasi akun staf RylVa Green.",
       "indexable": false
     },
     "/pages/auth/verify-email.html": {
@@ -211,7 +211,7 @@
     },
     "/pages/staff/operational-report.html": {
       "title": "Laporan Operasional | RylVa Green",
-      "description": "Pratinjau laporan operasional RylVa Green.",
+      "description": "Laporan operasional pemenuhan pesanan, pengiriman, dan stok RylVa Green.",
       "indexable": false
     },
     "/pages/staff/orders-queue.html": {

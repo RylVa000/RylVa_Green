@@ -1,0 +1,21 @@
+# Produksi RylVa Green dengan URL Rewriting ramah SEO.
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+RewriteEngine On
+
+# Blokir dotfile kecuali tantangan ACME .well-known
+RewriteRule (^|/)\.(?!well-known/acme-challenge(?:/|$)) - [F,L]
+RewriteRule ^\.well-known/acme-challenge/ - [L]
+
+<FilesMatch "\.(sql|bak|log|ini|lock|md|sh|env)$">
+    Require all denied
+</FilesMatch>
+
+# Sajikan aset statis (/assets/*) langsung oleh web server
+RewriteCond %{REQUEST_URI} ^/assets/ [NC]
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# robots.txt, sitemap.xml, dan seluruh rute ramah SEO melalui front controller
+RewriteRule ^index\.php$ - [L]
+RewriteRule ^ index.php [QSA,L]

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Serve private release pages through the query router and the normal application kernel.
+// Serve private release pages through the SEO/query router and the normal application kernel.
 use RylvaGreen\Http\ErrorResponder;
 use RylvaGreen\Http\HttpException;
 use RylvaGreen\Http\Request;
@@ -27,9 +27,14 @@ try
   if (!$productionFrontController)
   {
     $webhook = false;
-    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
-      && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/index.php'
-      && ($_GET['route'] ?? null) === '/webhooks/midtrans')
+    $requestUriPath = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    $isMidtransWebhook = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+      && (
+        $requestUriPath === '/webhooks/midtrans'
+        || $requestUriPath === '/index.php/webhooks/midtrans'
+        || ($requestUriPath === '/index.php' && ($_GET['route'] ?? null) === '/webhooks/midtrans')
+      );
+    if ($isMidtransWebhook)
     {
       require_once $releaseRoot . '/vendor/autoload.php';
       AppConfig::boot($releaseRoot . '/config/.env', preferFileForShipping: true);
@@ -75,16 +80,26 @@ try
   }
   date_default_timezone_set('UTC');
   require_once $releaseRoot . '/deploy/php/StagingQueryRouting.php';
-  $request = StagingQueryRouting::request(Request::fromGlobals());
+  $resolved = StagingQueryRouting::resolve(Request::fromGlobals());
+  if ($resolved['redirect'] !== null)
+  {
+    (new Response('', 301, [
+      'Location' => $resolved['redirect'],
+      'Cache-Control' => $productionFrontController ? 'public, max-age=300' : 'no-store',
+    ]))->send(($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD');
+    return;
+  }
+  $request = $resolved['request'];
   if (preg_match('~(?:^|/)\.(?!well-known(?:/|$))~', $request->path))
   {
     throw new HttpException(403, 'ACCESS_DENIED', 'Akses tidak diizinkan.');
   }
   $errorPages = ['/pages/public/error-403.html', '/pages/public/error-404.html',
     '/pages/public/error-500.html', '/pages/public/maintenance.html'];
+  $dynamicOnlyFiles = ['/index.php', '/api_shipping.php', '/robots.txt', '/sitemap.xml'];
   $publicRoot = realpath($releaseRoot . '/public');
   $file = realpath($releaseRoot . '/public' . $request->path);
-  if ($file === false && str_starts_with($request->path, '/assets/'))
+  if ($file === false && (str_starts_with($request->path, '/assets/') || $request->path === '/favicon.ico'))
   {
     $publicRoot = realpath($webAssets);
     $file = realpath($webAssets . $request->path);
@@ -98,7 +113,7 @@ try
     'txt' => 'text/plain; charset=utf-8', 'xml' => 'application/xml',
     'webmanifest' => 'application/manifest+json', 'mp4' => 'video/mp4', 'webm' => 'video/webm',
   ];
-  if ($file !== false && is_file($file) && !in_array($request->path, ['/index.php', '/api_shipping.php'], true)
+  if ($file !== false && is_file($file) && !in_array($request->path, $dynamicOnlyFiles, true)
     && !in_array($request->path, $errorPages, true))
   {
     $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
@@ -115,7 +130,7 @@ try
     $response = new Response(file_get_contents($file), 200, [
       'Content-Type' => $mimeTypes[$extension], 'Cache-Control' => 'no-store',
     ]);
-    StagingQueryRouting::response($response, $request)->send($request->method === 'HEAD');
+    StagingQueryRouting::response($response, $request, $resolved['mode'], $webAssets)->send($request->method === 'HEAD');
     return;
   }
   if ($file !== false && is_dir($file) && $request->path !== '/')
@@ -123,7 +138,7 @@ try
     throw new HttpException(403, 'ACCESS_DENIED', 'Daftar direktori tidak tersedia.');
   }
   $kernel = require $releaseRoot . '/src/Bootstrap.php';
-  StagingQueryRouting::response($kernel->handle($request), $request)->send($request->method === 'HEAD');
+  StagingQueryRouting::response($kernel->handle($request), $request, $resolved['mode'], $webAssets)->send($request->method === 'HEAD');
 }
 catch (Throwable $error)
 {
@@ -138,7 +153,7 @@ catch (Throwable $error)
       ->withHeader('X-Request-Id', $requestId);
     if (class_exists(StagingQueryRouting::class))
     {
-      $response = StagingQueryRouting::response($response, $request ?? new Request('GET', '/'));
+      $response = StagingQueryRouting::response($response, $request ?? new Request('GET', '/'), null, $webAssets);
     }
     $response->send(($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD');
   }

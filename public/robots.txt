@@ -1,1 +1,33 @@
-# Berkas RylVa Green v2.6: public/robots.txt
+User-agent: *
+Allow: /
+Allow: /api/catalog
+Allow: /catalog/image
+Allow: /index.php?route=%2Fapi%2Fcatalog
+Allow: /index.php?route=/api/catalog
+Allow: /index.php?route=%2Fcatalog%2Fimage
+Allow: /index.php?route=/catalog/image
+Disallow: /staf
+Disallow: /staf/
+Disallow: /staff/
+Disallow: /super/
+Disallow: /akun
+Disallow: /keranjang
+Disallow: /wishlist
+Disallow: /checkout
+Disallow: /pembayaran
+Disallow: /pesanan-saya
+Disallow: /pesanan
+Disallow: /invoice
+Disallow: /masuk
+Disallow: /daftar
+Disallow: /verifikasi-email
+Disallow: /lupa-sandi
+Disallow: /reset-sandi
+Disallow: /api/
+Disallow: /auth/
+Disallow: /me
+Disallow: /webhooks/
+Disallow: /pages/
+Disallow: /index.php
+
+Sitemap: https://rylvagreen.biz.id/sitemap.xml

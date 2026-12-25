@@ -1228,8 +1228,9 @@
     submitting = false;
     uncertain = false;
     feedback("", "success");
-    const paymentUrl = "/pages/customer/payment.html?orderId=" + encodeURIComponent(order.orderId);
-    const detailUrl = "/pages/customer/order-detail.html?orderId=" + encodeURIComponent(order.orderId);
+    const orderRef = repository.live && order.orderNo ? order.orderNo : order.orderId;
+    const paymentUrl = "/pages/customer/payment.html?orderId=" + encodeURIComponent(orderRef);
+    const detailUrl = "/pages/customer/order-detail.html?orderId=" + encodeURIComponent(orderRef);
     const production = order.paymentMode === "production";
     const isQris = (order.paymentMethod || "QRIS") === "QRIS";
     const paymentLabel = {
