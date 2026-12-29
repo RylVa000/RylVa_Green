@@ -82,7 +82,34 @@ final class BouquetRecipes
       $rows = array_filter($rows, fn (array $row): bool =>
         PublicCatalogRepository::categoryVisible($this->connection, (int) $row['kategori_utama_id']));
     }
-    return array_values(array_map(fn (array $row): array => $this->project($row), $rows));
+    $recipes = array_values(array_map(fn (array $row): array => $this->project($row), $rows));
+    if ($public && count($recipes) > 1)
+    {
+      $score = static function (array $recipe): array
+      {
+        $activeOptions = 0;
+        $activeGroups = 0;
+        foreach ($recipe['groups'] ?? [] as $group)
+        {
+          $count = 0;
+          foreach ($group['options'] ?? [] as $option)
+          {
+            if (!empty($option['active']))
+            {
+              $count++;
+            }
+          }
+          if ($count > 0)
+          {
+            $activeGroups++;
+            $activeOptions += $count;
+          }
+        }
+        return [$activeOptions, $activeGroups, (int) ($recipe['id'] ?? 0)];
+      };
+      usort($recipes, static fn (array $a, array $b): int => $score($b) <=> $score($a));
+    }
+    return $recipes;
   }
 
   public function find(int $id, bool $public = false): array

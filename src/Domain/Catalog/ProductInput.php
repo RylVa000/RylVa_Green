@@ -14,7 +14,8 @@ final class ProductInput
     'price' => 'harga_dasar_rupiah', 'salePrice' => 'harga_diskon_rupiah', 'saleStart' => 'waktu_mulai_diskon',
     'saleEnd' => 'waktu_selesai_diskon', 'weight' => 'berat_gram', 'length' => 'panjang_milimeter',
     'width' => 'lebar_milimeter', 'height' => 'tinggi_milimeter', 'lowStock' => 'ambang_stok_rendah',
-    'hasVariants' => 'memiliki_varian', 'batchRequired' => 'wajib_pencatatan_batch', 'active' => 'status_produk'];
+    'hasVariants' => 'memiliki_varian', 'batchRequired' => 'wajib_pencatatan_batch', 'active' => 'status_produk',
+    'publishStart' => 'periode_mulai_tayang', 'publishEnd' => 'periode_akhir_tayang', 'promoLabel' => 'label_promosi'];
   public const VARIANT_FIELDS = ['sku' => 'sku_varian', 'name' => 'nama_varian', 'unit' => 'satuan_jual_varian',
     'price' => 'harga_rupiah', 'salePrice' => 'harga_diskon_rupiah', 'saleStart' => 'waktu_mulai_diskon',
     'saleEnd' => 'waktu_selesai_diskon', 'weight' => 'berat_gram', 'length' => 'panjang_milimeter',
@@ -51,6 +52,26 @@ final class ProductInput
     foreach (['brand' => 100, 'material' => 150, 'completeness' => 255, 'care' => 10000, 'warning' => 500, 'species' => 150] as $key => $max)
     {
       $values[$key] = TaxonomyInput::text($input, $key, 0, $max);
+    }
+    $values['promoLabel'] = ($input['promoLabel'] ?? null) === null ? '' : TaxonomyInput::text($input, 'promoLabel', 0, 50);
+    foreach (['publishStart', 'publishEnd'] as $key)
+    {
+      $value = $input[$key] ?? null;
+      if ($value === '')
+      {
+        $value = null;
+      }
+      if ($value !== null && (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/D', $value)
+        || ($date = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $value, new \DateTimeZone('UTC'))) === false
+        || $date->format('Y-m-d\TH:i:s\Z') !== $value))
+      {
+        TaxonomyInput::fail('Periode tayang produk harus berupa waktu UTC yang sah.');
+      }
+      $values[$key] = $value;
+    }
+    if ($values['publishStart'] !== null && $values['publishEnd'] !== null && $values['publishStart'] >= $values['publishEnd'])
+    {
+      TaxonomyInput::fail('Waktu mulai tayang produk harus lebih awal dari waktu akhir tayang.');
     }
     $values['description'] = TaxonomyInput::text($input, 'description', 5, 20000);
     if (array_key_exists('careSections', $input))

@@ -82,6 +82,8 @@ $connection->exec(file_get_contents($root . '/database/migrations/0010_customer_
 $connection->exec(file_get_contents($root . '/database/migrations/0011_biteship_instant_rates.sql'));
 $connection->exec(file_get_contents($root . '/database/migrations/0012_delivery_slot_daily_capacity.sql'));
 $connection->exec(file_get_contents($root . '/database/migrations/0013_customer_operational_notes.sql'));
+$connection->exec(file_get_contents($root . '/database/migrations/0014_homepage_offers.sql'));
+$connection->exec(file_get_contents($root . '/database/migrations/0015_homepage_offers_custom_color.sql'));
 if (!in_array('--legacy-audit', $argv, true))
 {
   foreach (RylvaGreen\Infrastructure\Database\SqlScript::statements(

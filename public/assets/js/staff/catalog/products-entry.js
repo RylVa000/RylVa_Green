@@ -3,7 +3,10 @@
 (() =>
 {
   document.documentElement.classList.add("js");
-  const base = new URL(".", document.currentScript.src);
+  const currentSrc = document.currentScript?.src || "";
+  const base = new URL(".", currentSrc);
+  const versionSuffix = (currentSrc.match(/(\.v[A-Za-z0-9_-]+)\.js(?:[?#]|$)/) || [])[1] || "";
+  const versioned = (name) => versionSuffix ? `${name}${versionSuffix}.js` : `${name}.js?v=20261229-katalog-promo-r3`;
   const load = (relative) => new Promise((resolve, reject) =>
   {
     const script = document.createElement("script");
@@ -26,10 +29,11 @@
         status.textContent = "Memuat pengelolaan produk…";
         main.replaceChildren(status);
         await load("../../shared/admin-shell.js");
-        await load("products-catalog-view.js");
-        await load("products-live-editor.js");
-        await load("products-editor.js?v=20261213-unit");
-        await load("products-backend.js");
+        await load(versioned("products-catalog-view"));
+        await load(versioned("products-live-editor"));
+        await load(versioned("products-editor"));
+        await load(versioned("products-offers-workspace"));
+        await load(versioned("products-backend"));
       }
       else
       {

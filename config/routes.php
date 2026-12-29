@@ -89,6 +89,17 @@ if (AppConfig::boolean('BACKEND_ENABLED'))
       \RylvaGreen\Http\Controllers\PublicStore\CatalogController::create()->handle($request)];
   $routes[] = ['method' => 'GET', 'path' => '/api/catalog/product',
     'handler' => new \RylvaGreen\Http\Controllers\PublicStore\ProductDetailController()];
+  foreach ([
+    ['GET', '/api/home-offers', 'public'],
+    ['GET', '/api/staff/home-offers', 'staff-read'],
+    ['POST', '/api/staff/home-offers/save', 'staff-save'],
+    ['POST', '/api/staff/home-offers/delete', 'staff-delete'],
+  ] as [$method, $path, $action])
+  {
+    $routes[] = ['method' => $method, 'path' => $path,
+      'handler' => static fn (Request $request): Response =>
+        \RylvaGreen\Http\Controllers\PublicStore\HomepageOfferController::create()->handle($request, $action)];
+  }
   $routes[] = ['method' => 'GET', 'path' => '/api/superadmin/financial-report',
     'handler' => static fn (Request $request): Response =>
       \RylvaGreen\Http\Controllers\SuperAdmin\FinancialReportController::create()->handle($request, 'read')];

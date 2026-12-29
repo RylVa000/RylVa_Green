@@ -1,4 +1,4 @@
-html[data-backend-enabled="true"] .home-offers
+html[data-backend-enabled="true"] .home-offers:not([data-live-offers="true"])
 {
   display: none;
 }
@@ -47,4 +47,135 @@ html[data-backend-enabled="true"] .product-summary > p,
 html[data-backend-enabled="true"] .product-care-body p
 {
   white-space: pre-line;
+}
+
+html[data-backend-enabled="true"] .home-empty a.home-button,
+html[data-backend-enabled="true"] .home-empty a.home-button:link,
+html[data-backend-enabled="true"] .home-empty a.home-button:visited
+{
+  color: var(--home-white, #ffffff) !important;
+  text-decoration: none !important;
+}
+
+html[data-backend-enabled="true"] a.home-category,
+html[data-backend-enabled="true"] a.home-category span,
+html[data-backend-enabled="true"] a.home-text-button
+{
+  text-decoration: none !important;
+}
+
+/* Filter kategori berakar (9 kategori utama yang dapat dibuka cabangnya) */
+.catalog-tree
+{
+  display: grid;
+  gap: 2px;
+}
+
+.catalog-tree-root
+{
+  display: grid;
+}
+
+.catalog-tree-row
+{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.catalog-tree-root-check
+{
+  min-width: 0;
+  margin: 0;
+}
+
+.catalog-tree-root-name
+{
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.catalog-tree-toggle
+{
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.catalog-tree-toggle:hover,
+.catalog-tree-toggle:focus-visible
+{
+  background: rgba(55, 85, 52, 0.08);
+}
+
+.catalog-tree-chevron
+{
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-right: 1.8px solid currentColor;
+  border-bottom: 1.8px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 160ms ease;
+}
+
+.catalog-tree-root.is-expanded > .catalog-tree-row .catalog-tree-chevron
+{
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.catalog-tree-branch
+{
+  margin-left: 11px;
+  padding-left: 14px;
+  border-left: 1.5px solid rgba(55, 85, 52, 0.22);
+}
+
+.catalog-tree-children
+{
+  list-style: none;
+  margin: 2px 0 6px;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.catalog-tree-children[data-depth="2"],
+.catalog-tree-children[data-depth="3"]
+{
+  margin-left: 11px;
+  padding-left: 12px;
+  border-left: 1.5px solid rgba(55, 85, 52, 0.18);
+}
+
+.catalog-tree-leaf
+{
+  position: relative;
+}
+
+.catalog-tree-leaf::before
+{
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 21px;
+  width: 11px;
+  height: 1.5px;
+  background: rgba(55, 85, 52, 0.22);
+}
+
+.catalog-tree-choice
+{
+  margin: 0;
+  font-size: 0.94em;
+  color: var(--primary-dark);
 }

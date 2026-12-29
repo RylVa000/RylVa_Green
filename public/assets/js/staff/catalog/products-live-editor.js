@@ -167,6 +167,9 @@ window.RylvaProductsLiveEditor = (() =>
         primaryCategory: String(current.primaryCategory), attributes: current.attributes.map(toEditorAttribute),
         handling: current.handling === "MUDAH_LAYU" ? "perishable" : "durable",
         status: current.active ? "active" : "inactive", shippingNote: current.completeness || "",
+        publishStart: wibDate(current.publishStart),
+        publishEnd: wibDate(current.publishEnd),
+        promoLabel: current.promoLabel || "",
         stockMode: current.stockPolicy === "STOK_DARI_KOMPONEN" ? "components" : "independent",
         photos: current.images.map((image) => ({ ...image, url: context.imageUrl(image.key) })),
         careSections: (current.careSections?.length ? current.careSections : legacyCare).map((section) =>
@@ -506,6 +509,9 @@ window.RylvaProductsLiveEditor = (() =>
         : draft.stockMode === "components" ? "STOK_DARI_KOMPONEN" : "STOK_PAKET_MANDIRI",
       brand: draft.brand, material: current?.material || "", species: current?.species || "", warning: current?.warning || "",
       completeness: draft.shippingNote, description: draft.description, care: current?.care || "",
+      publishStart: wireDate(draft.publishStart, current?.publishStart, false),
+      publishEnd: wireDate(draft.publishEnd, current?.publishEnd, true),
+      promoLabel: (draft.promoLabel || "").trim(),
       categoryIds: draft.categories, primaryCategory: draft.primaryCategory, attributes: readAttributes(), variants,
       hasVariants, batchRequired: primary.batchTracked, active: draft.status === "active" && (hasVariants || primary.active),
       images: draft.photos.map(({ key, alt, proof }) => ({ key, alt, ...(proof ? { proof } : {}) })),
@@ -749,8 +755,133 @@ window.RylvaProductsLiveEditor = (() =>
     return catalogEditorContext.submit(input);
   }
 
+  function scheduleOfferPanel()
+  {
+    const box = pNode("div", "product-schedule-offer-panel");
+    box.id = "product-schedule-offer-panel";
+    const head = pNode("div", "product-schedule-offer-head");
+    const copy = pNode("div");
+    copy.append(
+      pNode("h3", "", "Kartu Promo Beranda untuk produk ini"),
+      pNode("p", "product-help", "Atur atau perbarui kartu promo Beranda langsung saat mengubah jadwal tayang tanpa kehilangan perubahan produk.")
+    );
+    head.append(copy);
+    box.append(head);
+
+    const current = catalogEditorContext?.current;
+    if (!current)
+    {
+      box.append(pNode("p", "product-help", "Simpan produk ini terlebih dahulu agar dapat ditautkan ke Kartu Promo Beranda."));
+      return box;
+    }
+
+    const body = pNode("div", "product-schedule-offer-body");
+    body.append(pNode("p", "product-help", "Memeriksa kartu promo tertaut…"));
+    box.append(body);
+
+    const openModalFor = (offer) =>
+    {
+      if (!window.RylvaProductsOffersWorkspace?.openQuickModal)
+      {
+        return;
+      }
+      window.RylvaProductsOffersWorkspace.openQuickModal({
+        product: { ...current, name: productDraft?.name || current.name, description: productDraft?.description || current.description },
+        existingOffer: offer,
+        scheduleDraft: {
+          publishStart: productDraft?.publishStart || "",
+          publishEnd: productDraft?.publishEnd || "",
+          promoLabel: productDraft?.promoLabel || ""
+        },
+        client: catalogEditorContext.client,
+        imageUrl: catalogEditorContext.imageUrl,
+        message: catalogEditorContext.message,
+        onSaved: () => refreshLinkedOffers()
+      });
+    };
+
+    const renderOffersState = (items) =>
+    {
+      if (!body.isConnected)
+      {
+        return;
+      }
+      const linked = (items || []).filter((item) => item.destinationType === "PRODUK" && String(item.productId) === String(current.id));
+      body.replaceChildren();
+      if (!linked.length)
+      {
+        const createBtn = pNode("button", "queue-button queue-button--primary", "Buat kartu promo untuk produk ini");
+        createBtn.type = "button";
+        createBtn.id = "schedule-create-offer-btn";
+        createBtn.addEventListener("click", () => openModalFor(null));
+        body.append(
+          pNode("p", "product-help", "Belum ada kartu promo Beranda yang menautkan produk ini."),
+          createBtn
+        );
+        return;
+      }
+      for (const item of linked)
+      {
+        const row = pNode("div", "product-schedule-offer-row");
+        const info = pNode("div");
+        const badges = pNode("div", "offers-tag-row");
+        badges.append(pNode("span", "offers-tag " + (item.isShownOnHome ? "offers-tag--live" : "offers-tag--permanent"),
+          item.isShownOnHome ? "Tayang di Beranda" : (item.active ? "Aktif / Terjadwal" : "Nonaktif")));
+        if (item.isLimitedProduct || productDraft?.publishStart || productDraft?.publishEnd || item.publishStart || item.publishEnd)
+        {
+          badges.append(pNode("span", "offers-tag offers-tag--limited", "Terbatas"));
+        }
+        if (item.theme === "custom")
+        {
+          badges.append(pNode("span", "offers-tag offers-tag--custom", "Warna Kustom"));
+        }
+        const schedText = window.RylvaProductsOffersWorkspace?.formatSchedule
+          ? window.RylvaProductsOffersWorkspace.formatSchedule(item.publishStart, item.publishEnd)
+          : "";
+        info.append(
+          badges,
+          pNode("strong", "", `${item.badge} — ${item.title}`),
+          pNode("p", "product-help", `Jadwal kartu: ${schedText}`)
+        );
+        const editBtn = pNode("button", "queue-button", "Edit kartu promo");
+        editBtn.type = "button";
+        editBtn.dataset.scheduleEditOffer = item.id;
+        editBtn.addEventListener("click", () => openModalFor(item));
+        row.append(info, editBtn);
+        body.append(row);
+      }
+    };
+
+    const refreshLinkedOffers = async () =>
+    {
+      try
+      {
+        const data = await catalogEditorContext.client.request("/api/staff/home-offers");
+        catalogEditorContext.linkedOffersCache = data.items || [];
+        renderOffersState(catalogEditorContext.linkedOffersCache);
+      }
+      catch
+      {
+        if (body.isConnected)
+        {
+          body.replaceChildren(pNode("p", "product-help", "Status kartu promo belum dapat dimuat saat ini."));
+        }
+      }
+    };
+
+    if (Array.isArray(catalogEditorContext.linkedOffersCache))
+    {
+      renderOffersState(catalogEditorContext.linkedOffersCache);
+    }
+    else
+    {
+      refreshLinkedOffers();
+    }
+    return box;
+  }
+
   return {
-    open, categories, attributeRow, combinationFields, addCombinations, submit, upload, uploadExample, photoFeedback, previewLink,
+    open, categories, attributeRow, combinationFields, addCombinations, submit, upload, uploadExample, photoFeedback, previewLink, scheduleOfferPanel,
     canGenerateSku: (variant) => !variant.saved && !variant.primarySku,
     isSavedVariant: (id) => id.startsWith("db-variant-"),
     defaultBatch: () => productDraft?.variants[0]?.batchTracked ?? false,

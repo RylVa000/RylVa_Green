@@ -436,8 +436,11 @@
   gap: 12px 20px;
 }
 
-.storefront-social-links button
+.storefront-social-links button,
+.storefront-social-links .storefront-social-item
 {
+  display: inline-flex;
+  align-items: center;
   justify-content: start;
   gap: 5px;
   min-height: 44px;
@@ -445,9 +448,17 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 19.5px;
+  color: var(--storefront-white);
 }
 
-.storefront-social-links button:nth-child(4)
+.storefront-social-links .storefront-social-item
+{
+  cursor: default;
+  user-select: text;
+}
+
+.storefront-social-links button:nth-child(4),
+.storefront-social-links .storefront-social-item:nth-child(4)
 {
   position: relative;
   top: -2px;

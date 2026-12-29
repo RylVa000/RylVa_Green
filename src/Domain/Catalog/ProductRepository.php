@@ -187,7 +187,7 @@ final class ProductRepository
       {
         $value = $key === 'active' ? $value === 'AKTIF' : (bool) $value;
       }
-      elseif (in_array($key, ['saleStart', 'saleEnd'], true))
+      elseif (in_array($key, ['saleStart', 'saleEnd', 'publishStart', 'publishEnd'], true))
       {
         $value = $value === null ? null : str_replace(' ', 'T', $value) . 'Z';
       }
@@ -195,7 +195,7 @@ final class ProductRepository
       {
         $value = $value === null ? null : (int) $value;
       }
-      $result[$key] = $value ?? (in_array($key, ['salePrice', 'saleStart', 'saleEnd'], true) ? null : '');
+      $result[$key] = $value ?? (in_array($key, ['salePrice', 'saleStart', 'saleEnd', 'publishStart', 'publishEnd'], true) ? null : '');
     }
     return $result;
   }

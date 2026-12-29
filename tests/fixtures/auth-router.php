@@ -165,6 +165,18 @@ foreach (['/api/catalog' => false, '/api/catalog/product' => true] as $path => $
     'handler' => static fn (Request $request): Response =>
       (new \RylvaGreen\Http\Controllers\PublicStore\CatalogController($connection, $settings))->handle($request, $detail)];
 }
+foreach ([
+  ['GET', '/api/home-offers', 'public'],
+  ['GET', '/api/staff/home-offers', 'staff-read'],
+  ['POST', '/api/staff/home-offers/save', 'staff-save'],
+  ['POST', '/api/staff/home-offers/delete', 'staff-delete'],
+] as [$method, $path, $action])
+{
+  $routes[] = ['method' => $method, 'path' => $path,
+    'handler' => static fn (Request $request): Response =>
+      (new \RylvaGreen\Http\Controllers\PublicStore\HomepageOfferController($connection,
+        [...$settings, 'catalogMediaDirectory' => $fixture['directory'] . '/catalog-media']))->handle($request, $action)];
+}
 $routes[] = ['method' => 'GET', 'path' => '/api_shipping.php',
   'handler' => static fn (Request $request): Response =>
     (new \RylvaGreen\Http\Controllers\PublicStore\ShippingController($connection,

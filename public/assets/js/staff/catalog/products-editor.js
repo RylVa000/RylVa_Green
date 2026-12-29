@@ -333,6 +333,9 @@ function newCatalogDraft()
     description: "",
     care: "",
     shippingNote: "",
+    publishStart: "",
+    publishEnd: "",
+    promoLabel: "",
     photos: [],
     variants: [blankCatalogVariant()],
     variantOptions: [],
@@ -434,7 +437,15 @@ function renderProductEditor()
   const navigation = pNode("nav", "product-editor-nav");
   navigation.setAttribute("aria-label", "Bagian form produk");
 
-  for (const [key, label] of [["basics", "Informasi"], ["categories", "Kategori & atribut"], ["variants", "Varian & harga"], ["photos", "Foto"], ["shipping", "Penanganan"]])
+  const navItems = [
+    ["basics", "Informasi"],
+    ["categories", "Kategori & atribut"],
+    ["variants", "Varian & harga"],
+    ["photos", "Foto"],
+    ["shipping", "Penanganan"],
+    ...(window.RylvaProductsLiveEditor ? [["schedule", "Jadwal tayang"]] : [])
+  ];
+  for (const [key, label] of navItems)
   {
     const link = pNode("a", "", label);
     link.href = `#edit-${key}`;
@@ -743,9 +754,73 @@ function renderProductEditor()
     shipping.append(pNote("Mudah layu: wajib tanggal dan slot kirim serta layanan instan/same-day. Aturan ini mengikuti produk saat checkout.", true));
   }
 
+  let schedule = null;
+  if (window.RylvaProductsLiveEditor)
+  {
+    schedule = productFormSection(
+      "schedule",
+      "Jadwal tayang & edisi terbatas",
+      "Kosongkan tanggal untuk tayang permanen. Setelah melewati tanggal akhir tayang, produk otomatis disembunyikan dari katalog tanpa menghapus data pesanan lama."
+    );
+    const scheduleSet = pNode("fieldset", "product-limited-schedule");
+    scheduleSet.append(pNode("legend", "", "Periode tayang katalog (opsional)"));
+    const scheduleFields = pNode("div", "product-fields");
+    scheduleFields.append(
+      productField("publishStart", "Mulai tayang (WIB)", "date", productDraft.publishStart || "",
+      {
+        help: "Kosongkan bila langsung tayang saat status aktif.",
+        bind: (value) => productDraft.publishStart = value
+      }),
+      productField("publishEnd", "Akhir tayang (WIB)", "date", productDraft.publishEnd || "",
+      {
+        help: "Produk otomatis hilang dari katalog & pencarian setelah tanggal ini berakhir.",
+        bind: (value) => productDraft.publishEnd = value
+      }),
+      productField("promoLabel", "Label edisi terbatas", "text", productDraft.promoLabel || "",
+      {
+        wide: true, maxLength: 50,
+        help: "Contoh: Edisi Musim Gugur, Limited Edition, Paket Hemat. Kosongkan untuk memakai default Edisi Terbatas saat jadwal diisi.",
+        bind: (value) => productDraft.promoLabel = value
+      })
+    );
+    const presets = pNode("div", "product-schedule-presets");
+    const applyPreset = (days) =>
+    {
+      if (days === 0)
+      {
+        productDraft.publishStart = "";
+        productDraft.publishEnd = "";
+      }
+      else
+      {
+        const nowWib = new Date(Date.now() + 7 * 3600000);
+        const endWib = new Date(nowWib.getTime() + days * 86400000);
+        productDraft.publishStart = nowWib.toISOString().slice(0, 10);
+        productDraft.publishEnd = endWib.toISOString().slice(0, 10);
+      }
+      markProductDirty();
+      refreshProductEditor();
+    };
+    for (const [label, days] of [["Tayang 30 hari", 30], ["Edisi musiman 3 bulan", 90], ["Tayang permanen", 0]])
+    {
+      const presetBtn = pNode("button", "queue-button", label);
+      presetBtn.type = "button";
+      presetBtn.addEventListener("click", () => applyPreset(days));
+      presets.append(presetBtn);
+    }
+    scheduleSet.append(scheduleFields, presets);
+    schedule.append(scheduleSet);
+
+    const promoBox = window.RylvaProductsLiveEditor.scheduleOfferPanel?.();
+    if (promoBox)
+    {
+      schedule.append(promoBox);
+    }
+  }
+
   if (catalogState.mode === "edit")
   {
-    shipping.append(productField("editReason", "Alasan perubahan", "textarea", productDraft.editReason,
+    (schedule || shipping).append(productField("editReason", "Alasan perubahan", "textarea", productDraft.editReason,
     {
       required: true, wide: true, maxLength: 1000,
       help: "Dicatat bersama pelaku dan rincian perubahan; pesanan lama mempertahankan snapshot.",
@@ -753,7 +828,7 @@ function renderProductEditor()
     }));
   }
 
-  fields.append(basics, categories, variants, photos, shipping);
+  fields.append(basics, categories, variants, photos, shipping, ...(schedule ? [schedule] : []));
   const aside = pNode("aside", "product-editor-context");
   aside.append(pNode("h2", "", "Kesiapan produk"));
   const readinessDisclosure = pNode("details", "product-readiness-disclosure");
@@ -1123,6 +1198,11 @@ function validateCatalogProduct(product)
   if (product.status === "active" && !product.variants.some((variant) => variant.active))
   {
     add("status", "Aktifkan minimal satu varian sebelum mengaktifkan produk.");
+  }
+
+  if (live && product.publishStart && product.publishEnd && product.publishStart > product.publishEnd)
+  {
+    add("publishEnd", "Tanggal akhir tayang harus sama atau setelah tanggal mulai tayang.");
   }
 
   if (product.stockMode === "components" && product.type !== "kit")

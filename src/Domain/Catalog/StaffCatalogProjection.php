@@ -12,7 +12,7 @@ final class StaffCatalogProjection
   public function read(array $query): array
   {
     $search = TaxonomyInput::text($query + ['q' => ''], 'q', 0, 100);
-    $status = $this->choice($query, 'status', ['all', 'active', 'inactive'], 'all');
+    $status = $this->choice($query, 'status', ['all', 'active', 'inactive', 'limited', 'expired'], 'all');
     $availability = $this->choice($query, 'availability', ['all', 'attention', 'low', 'empty', 'available'], 'all');
     $handling = $this->choice($query, 'handling', ['all', 'perishable', 'durable'], 'all');
     $sort = $this->choice($query, 'sort', ['attention', 'name', 'priceLow', 'recent'], 'attention');
@@ -48,8 +48,20 @@ final class StaffCatalogProjection
     }
     if ($status !== 'all')
     {
-      $where .= ' AND p.status_produk = ?';
-      $values[] = $status === 'active' ? 'AKTIF' : 'NONAKTIF';
+      if ($status === 'limited')
+      {
+        $where .= " AND p.status_produk = 'AKTIF' AND (p.periode_mulai_tayang IS NOT NULL OR p.periode_akhir_tayang IS NOT NULL)
+          AND (p.periode_akhir_tayang IS NULL OR p.periode_akhir_tayang > UTC_TIMESTAMP())";
+      }
+      elseif ($status === 'expired')
+      {
+        $where .= ' AND p.periode_akhir_tayang IS NOT NULL AND p.periode_akhir_tayang <= UTC_TIMESTAMP()';
+      }
+      else
+      {
+        $where .= ' AND p.status_produk = ?';
+        $values[] = $status === 'active' ? 'AKTIF' : 'NONAKTIF';
+      }
     }
     if (($query['category'] ?? '') !== '')
     {
@@ -88,14 +100,25 @@ final class StaffCatalogProjection
       default => "CASE WHEN p.status_produk <> 'AKTIF' THEN 3 WHEN x.emptyCount > 0 THEN 0
         WHEN x.lowCount > 0 THEN 1 ELSE 2 END, p.nama_produk, p.id",
     };
-    $items = $this->repository->rows('SELECT p.id, p.nama_produk AS name, p.sku,
+    $nowUtc = (string) $this->repository->rows('SELECT UTC_TIMESTAMP() AS nowUtc')[0]['nowUtc'];
+    $items = $this->repository->rows('SELECT p.id, p.nama_produk AS name, p.sku, p.jenis_produk AS type,
       p.harga_dasar_rupiah AS price, p.status_produk AS status, p.memiliki_varian AS hasVariants,
-      p.jumlah_stok_jual AS stock, p.jenis_penanganan AS handling, x.variantCount, x.activeSkus,
+      p.jumlah_stok_jual AS stock, p.jenis_penanganan AS handling,
+      p.periode_mulai_tayang AS publishStart, p.periode_akhir_tayang AS publishEnd, p.label_promosi AS promoLabel,
+      x.variantCount, x.activeSkus,
       x.minPrice, x.maxPrice, x.emptyCount, x.lowCount, x.available' . $source . $where
       . ' ORDER BY ' . $order . ' LIMIT 20 OFFSET ' . (($page - 1) * 20), $values);
     foreach ($items as &$item)
     {
       $id = (int) $item['id'];
+      $start = $item['publishStart'];
+      $end = $item['publishEnd'];
+      $item['scheduleStatus'] = ($start === null && $end === null) ? 'always'
+        : (($end !== null && $end <= $nowUtc) ? 'expired'
+          : (($start !== null && $start > $nowUtc) ? 'scheduled' : 'limited_active'));
+      $item['publishStart'] = $start === null ? null : str_replace(' ', 'T', $start) . 'Z';
+      $item['publishEnd'] = $end === null ? null : str_replace(' ', 'T', $end) . 'Z';
+      $item['promoLabel'] = $item['promoLabel'] ?? '';
       $item['categories'] = $this->repository->rows('SELECT DISTINCT c.id, c.nama_kategori AS name FROM kategori_produk c
         WHERE c.id = (SELECT kategori_utama_id FROM produk WHERE id = ?) OR c.id IN
         (SELECT kategori_produk_id FROM relasi_produk_kategori WHERE produk_id = ?) ORDER BY c.nama_kategori, c.id', [$id, $id]);

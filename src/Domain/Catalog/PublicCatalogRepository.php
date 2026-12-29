@@ -347,13 +347,22 @@ final class PublicCatalogRepository
     $customizationAvailable = $customBouquet && (bool) $sku['customizationAvailable'];
     $purchasable = !$customBouquet && $row['kebijakan_stok_paket'] !== 'STOK_DARI_KOMPONEN';
     $categories = array_column($this->categories, 'slug', 'id');
+    $publishStart = ($row['periode_mulai_tayang'] ?? null) === null ? null : str_replace(' ', 'T', $row['periode_mulai_tayang']) . 'Z';
+    $publishEnd = ($row['periode_akhir_tayang'] ?? null) === null ? null : str_replace(' ', 'T', $row['periode_akhir_tayang']) . 'Z';
+    $rawPromoLabel = trim((string) ($row['label_promosi'] ?? ''));
+    $isLimited = $publishStart !== null || $publishEnd !== null || $rawPromoLabel !== '';
+    $promoLabel = $rawPromoLabel !== '' ? $rawPromoLabel : ($publishEnd !== null ? 'Edisi Terbatas' : '');
+    $activePromoLabel = (!$customBouquet && $stock < 1) ? '' : $promoLabel;
     return ['productId' => (string) $row['id'], 'variantId' => $sku['variantId'] === null ? null : (string) $sku['variantId'],
       'slug' => $row['slug_produk'], 'name' => $row['nama_produk'], 'sku' => $sku['sku'],
+      'productType' => $row['jenis_produk'], 'isKit' => $row['jenis_produk'] === 'PAKET_BERKEBUN',
       'primaryCategory' => $categories[$row['kategori_utama_id']] ?? null,
       'description' => $row['subjudul_singkat'] ?: mb_substr($row['deskripsi_produk'], 0, 220),
       'price' => (int) $sku['price'], 'basePrice' => (int) $sku['basePrice'], 'unit' => strtolower($sku['unit']),
       'availableStock' => $stock, 'available' => true, 'purchasable' => $purchasable, 'cartAvailable' => $purchasable,
       'customBouquet' => $customBouquet, 'customizationAvailable' => $customizationAvailable,
+      'isLimited' => $isLimited, 'publishStart' => $publishStart, 'publishEnd' => $publishEnd,
+      'promoLabel' => $promoLabel, 'activePromoLabel' => $activePromoLabel,
       'stockLabel' => $customBouquet ? ($customizationAvailable ? 'Dibuat sesuai pesanan' : 'Konfigurasi belum tersedia')
         : ($stock < 1 ? 'Stok habis' : ($stock <= (int) $sku['lowStock'] ? 'Stok terbatas' : 'Tersedia')),
       'stockTone' => !$customBouquet && $stock > 0 && $stock <= (int) $sku['lowStock'] ? 'low' : '',

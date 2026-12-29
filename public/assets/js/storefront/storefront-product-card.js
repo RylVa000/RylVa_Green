@@ -40,11 +40,19 @@ window.RylvaProductCard = (() =>
     savePending ||= Boolean(membership && (membership.status !== "ready"
       || membership.pending.includes(product.productId) || membership.uncertain.includes(product.productId)
       || membership.mergeProductIds.includes(product.productId)));
+    const limitedBadge = available && product.activePromoLabel
+      ? `<span class="home-product-limited" title="${escapeHtml(product.activePromoLabel)}">${escapeHtml(product.activePromoLabel)}</span>`
+      : "";
+    const topBadges = (discount || limitedBadge)
+      ? `<div class="home-product-top-badges">${discount ? `<span class="home-product-discount">-${discount}%</span>` : ""}${limitedBadge}</div>`
+      : "";
     return `
       <article class="home-product home-product--${escapeHtml(product.slug)}" data-product-id="${escapeHtml(product.productId)}">
         <div class="home-product-picture">
-          <img src="${escapeHtml(product.image)}" width="160" height="220" alt="${escapeHtml(product.name)}" loading="lazy">
-          ${discount ? `<span class="home-product-discount">-${discount}%</span>` : ""}
+          <a class="home-product-picture-link" href="${escapeHtml(detailUrl)}" data-home-detail="${escapeHtml(product.slug)}" aria-label="Lihat detail ${escapeHtml(product.name)}">
+            <img src="${escapeHtml(product.image)}" width="160" height="220" alt="${escapeHtml(product.name)}" loading="lazy">
+          </a>
+          ${topBadges}
         </div>
         <div class="home-product-info">
           <div class="home-product-heading">

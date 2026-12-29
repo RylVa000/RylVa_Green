@@ -128,7 +128,22 @@ final class CatalogMediaStorage
 
   public function prune(\PDO $connection): array
   {
-    return $this->pruneUnreferenced($connection, 'gambar_produk');
+    $extra = [];
+    try
+    {
+      $hasOffers = (bool) $connection->query(
+        "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'promo_kartu_beranda' LIMIT 1"
+      )->fetchColumn();
+      if ($hasOffers)
+      {
+        $extra[] = ['table' => 'promo_kartu_beranda', 'column' => 'kunci_gambar_kustom'];
+      }
+    }
+    catch (\Throwable)
+    {
+      // Abaikan bila tabel promo belum dimigrasi.
+    }
+    return $this->pruneUnreferenced($connection, 'gambar_produk', $extra);
   }
 
   public function pruneComplaints(\PDO $connection): array
@@ -136,7 +151,7 @@ final class CatalogMediaStorage
     return $this->pruneUnreferenced($connection, 'foto_komplain');
   }
 
-  private function pruneUnreferenced(\PDO $connection, string $table): array
+  private function pruneUnreferenced(\PDO $connection, string $table, array $extraTables = []): array
   {
     $checked = 0;
     $removed = 0;
@@ -145,6 +160,11 @@ final class CatalogMediaStorage
       return ['checked' => 0, 'removed' => 0];
     }
     $read = $connection->prepare("SELECT id FROM $table WHERE kunci_penyimpanan_berkas = ? LIMIT 1");
+    $extraReads = [];
+    foreach ($extraTables as $ref)
+    {
+      $extraReads[] = $connection->prepare('SELECT id FROM ' . $ref['table'] . ' WHERE ' . $ref['column'] . ' = ? LIMIT 1');
+    }
     foreach (new \DirectoryIterator($this->directory) as $file)
     {
       if ($removed >= 500)
@@ -163,7 +183,20 @@ final class CatalogMediaStorage
         continue;
       }
       $read->execute([$key]);
-      if ($read->fetchColumn() === false && unlink($this->path($key)))
+      $referenced = $read->fetchColumn() !== false;
+      if (!$referenced)
+      {
+        foreach ($extraReads as $extraRead)
+        {
+          $extraRead->execute([$key]);
+          if ($extraRead->fetchColumn() !== false)
+          {
+            $referenced = true;
+            break;
+          }
+        }
+      }
+      if (!$referenced && unlink($this->path($key)))
       {
         $removed++;
       }

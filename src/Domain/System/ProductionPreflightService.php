@@ -39,6 +39,7 @@ final class ProductionPreflightService
     'perangkat_pelanggan_diingat',
     'kapasitas_slot_tanggal',
     'catatan_pelanggan',
+    'promo_kartu_beranda',
   ];
 
   private const REQUIRED_CRON_SCRIPTS = [
@@ -466,7 +467,7 @@ final class ProductionPreflightService
         'database',
         $missingTables === [] ? 'pass' : 'fail',
         $missingTables === []
-          ? 'Seluruh tabel migrasi utama (0001–0013) tersedia.'
+          ? 'Seluruh tabel migrasi utama (0001–0014) tersedia.'
           : 'Tabel migrasi berikut belum ada: ' . implode(', ', $missingTables) . '.'
       );
 

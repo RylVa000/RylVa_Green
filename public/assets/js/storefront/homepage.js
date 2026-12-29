@@ -8,7 +8,12 @@
   const dialogTitle = document.getElementById("home-dialog-title");
   const trending = document.getElementById("home-trending");
   const recommendations = document.getElementById("home-recommendations");
+  const offersSection = document.querySelector(".home-offers");
   const toast = document.getElementById("home-toast");
+  if (repository.isLiveCatalog && offersSection)
+  {
+    offersSection.hidden = true;
+  }
   const query = new URLSearchParams(location.search);
   const filterNames = { all: "Semua", easy: "Mudah Dirawat", pet: "Ramah Hewan", air: "Pembersih Udara" };
   let products = [];
@@ -102,6 +107,43 @@
     window.RylvaStorefrontCartBadge.update(count);
   }
 
+  function renderOffers(offers)
+  {
+    if (!repository.isLiveCatalog || !offersSection)
+    {
+      return;
+    }
+    const items = Array.isArray(offers) ? offers.slice(0, 3) : [];
+    if (!items.length)
+    {
+      delete offersSection.dataset.liveOffers;
+      offersSection.hidden = true;
+      offersSection.removeAttribute("data-count");
+      offersSection.replaceChildren();
+      return;
+    }
+    offersSection.dataset.liveOffers = "true";
+    offersSection.hidden = false;
+    offersSection.dataset.count = String(items.length);
+    offersSection.innerHTML = items.map((offer) =>
+    {
+      const themeSlug = String(offer.theme || "sage").replace(/[^a-z_]/g, "").replace(/_/g, "-") || "sage";
+      const targetHref = offer.href || "/pages/public/catalog.html";
+      const hex = (value, fallback) => /^#[0-9A-Fa-f]{6}$/.test(String(value || "")) ? String(value) : fallback;
+      const styleAttr = themeSlug === "custom" && offer.customColors
+        ? ` style="--offer-custom-bg:${hex(offer.customColors.bg, "#F4EFE6")};--offer-custom-accent:${hex(offer.customColors.accent, "#375534")};--offer-custom-ink:${hex(offer.customColors.text, "#142214")};--offer-custom-cta-ink:${hex(offer.customColors.ctaText, "#FFFFFF")};"`
+        : "";
+      return `
+        <article class="home-offer home-offer--live home-offer--${escapeHtml(themeSlug)}" data-offer-id="${escapeHtml(offer.id)}"${styleAttr}>
+          <span class="home-offer-badge">${escapeHtml(offer.badge)}</span>
+          <h2>${escapeHtml(offer.title)}</h2>
+          <p>${escapeHtml(offer.description)}</p>
+          <a class="home-button" href="${escapeHtml(targetHref)}">${escapeHtml(offer.ctaText || "Lihat Promo")}</a>
+          <img src="${escapeHtml(offer.imageUrl)}" alt="${escapeHtml(offer.imageAlt || offer.title)}" width="241" height="241" loading="lazy">
+        </article>`;
+    }).join("\n");
+  }
+
   async function load(recover = false)
   {
     loading = true;
@@ -111,6 +153,10 @@
     {
       const result = await repository.load({ recover });
       products = result.products;
+      if (repository.isLiveCatalog)
+      {
+        renderOffers(result.offers || []);
+      }
       window.RylvaWishlistStore.registerProducts(products);
       cart = result.cart;
       updateCartCount();

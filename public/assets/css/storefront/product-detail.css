@@ -175,6 +175,32 @@ body.product-detail-page
   color: #784b18;
 }
 
+.product-labels .product-label-limited
+{
+  background: #234b3a;
+  border-color: #234b3a;
+  color: #ffffff;
+}
+
+.product-labels .product-label-kit
+{
+  background: #edf4ea;
+  border-color: #7c9b78;
+  color: #244022;
+}
+
+.product-limited-notice
+{
+  margin: 8px 0 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #d2dfd0;
+  background: #f3f7f2;
+  color: #234322;
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .product-pricing
 {
   display: flex;
@@ -547,10 +573,21 @@ body.product-detail-page
 }
 
 .product-button-primary,
+.product-detail-main a.product-button-primary,
+.home-page a.product-button-primary,
 .product-postcode-row .product-button
 {
   background: var(--primary);
-  color: var(--color-accent-ink);
+  color: var(--color-accent-ink) !important;
+  text-decoration: none;
+}
+
+.product-state a.product-button-primary:hover,
+.product-detail-main a.product-button-primary:hover
+{
+  background: var(--primary-dark);
+  color: var(--color-accent-ink) !important;
+  text-decoration: none;
 }
 
 .product-button-secondary

@@ -22,7 +22,7 @@
   const listState = { q: "", status: "all", category: "", availability: "all", handling: "all",
     sort: "attention", location: "", filtersOpen: false, workspace: "catalog" };
   const initialWorkspace = new URLSearchParams(location.search).get("workspace");
-  if (["movements", "approvals"].includes(initialWorkspace))
+  if (["movements", "approvals", "offers"].includes(initialWorkspace))
   {
     listState.workspace = initialWorkspace;
   }
@@ -262,6 +262,15 @@
     const catalog = content.querySelector("#catalog-view");
     if (!catalog)
     {
+      return;
+    }
+    if (workspace === "offers")
+    {
+      const offersContainer = catalog.querySelector("#offers-view");
+      if (offersContainer && window.RylvaProductsOffersWorkspace)
+      {
+        window.RylvaProductsOffersWorkspace.load(offersContainer, { client, imageUrl, message });
+      }
       return;
     }
     const container = catalog.querySelector(workspace === "movements" ? "#movement-list" : "#approval-list");

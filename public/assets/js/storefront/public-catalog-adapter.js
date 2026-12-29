@@ -87,7 +87,7 @@
     }
     else if (alias === "terrarium")
     {
-      const category = catalogCategories.find((item) => /terrarium|moss/i.test(item.name));
+      const category = catalogCategories.find((item) => /terrarium|moss/i.test(item.name || "") || /terrarium|moss/i.test(item.slug || ""));
       target = category ? target + "?category=" + encodeURIComponent(category.slug)
         : "/pages/public/catalog.html?q=terrarium";
     }
@@ -97,19 +97,77 @@
     }
     return window.RylvaQueryRouting?.physicalUrl(target) || target;
   }
+  function updateHomeCategoryCircles()
+  {
+    const indoorCircle = document.querySelector('.home-category[data-home-collection="indoor"], .home-category[data-home-collection="plants"]');
+    if (indoorCircle)
+    {
+      indoorCircle.dataset.homeCollection = "plants";
+      indoorCircle.dataset.storefrontCategory = "plants";
+      const titleEl = indoorCircle.querySelector(".home-category-title");
+      const subEl = indoorCircle.querySelector(".home-category-subtitle");
+      if (titleEl)
+      {
+        titleEl.textContent = "Tanaman Hias";
+      }
+      if (subEl)
+      {
+        subEl.textContent = "Indoor & outdoor";
+      }
+      if (indoorCircle.tagName === "A")
+      {
+        indoorCircle.href = categoryUrl("plants");
+      }
+    }
+    const outdoorCircle = document.querySelector('.home-category[data-home-collection="outdoor"], .home-category[data-home-collection="tools"]');
+    if (outdoorCircle)
+    {
+      outdoorCircle.dataset.homeCollection = "tools";
+      outdoorCircle.dataset.storefrontCategory = "tools";
+      const titleEl = outdoorCircle.querySelector(".home-category-title");
+      const subEl = outdoorCircle.querySelector(".home-category-subtitle");
+      const imgEl = outdoorCircle.querySelector(".home-category-picture img");
+      if (titleEl)
+      {
+        titleEl.textContent = "Alat Berkebun";
+      }
+      if (subEl)
+      {
+        subEl.textContent = "Sekop, gunting, semprotan";
+      }
+      if (imgEl)
+      {
+        imgEl.src = "/assets/images/homepage/category-tools.webp";
+      }
+      if (outdoorCircle.tagName === "A")
+      {
+        outdoorCircle.href = categoryUrl("tools");
+      }
+    }
+  }
   function applyMetadata(metadata)
   {
     catalogCategories = metadata.categories || [];
     const registry = window.RylvaStorefrontCategories;
     registry.url = categoryUrl;
     registry.navigation["Pupuk & Nutrisi"] = "nutrients";
+    updateHomeCategoryCircles();
     document.querySelectorAll("[data-storefront-category], [data-category-choice]").forEach((link) =>
     {
-      const id = link.textContent.trim() === "Pupuk & Nutrisi" ? "nutrients"
-        : link.dataset.storefrontCategory || link.dataset.categoryChoice;
+      const id = link.dataset.homeCollection
+        || (link.textContent.trim() === "Pupuk & Nutrisi" ? "nutrients"
+          : link.dataset.storefrontCategory || link.dataset.categoryChoice);
       link.dataset.storefrontCategory = id;
       link.hidden = false;
       if (link.tagName === "A")
+      {
+        link.href = categoryUrl(id);
+      }
+    });
+    document.querySelectorAll("a.home-category[data-home-collection]").forEach((link) =>
+    {
+      const id = link.dataset.homeCollection;
+      if (id && id !== "all")
       {
         link.href = categoryUrl(id);
       }
@@ -131,9 +189,18 @@
     inspect: unavailable, quote: unavailable,
     async load()
     {
-      const [data, cart] = await Promise.all([request("/api/catalog?limit=12"), liveCart?.load().catch(() => null)]);
+      const [data, cart, offersResponse] = await Promise.all([
+        request("/api/catalog?limit=12"),
+        liveCart?.load().catch(() => null),
+        request("/api/home-offers").catch(() => ({ offers: [] }))
+      ]);
       applyMetadata(data.metadata);
-      return { ...data, cart };
+      const offers = (offersResponse?.offers || []).map((offer) => ({
+        ...offer,
+        imageUrl: window.RylvaQueryRouting?.physicalUrl(offer.imageUrl) || offer.imageUrl,
+        href: window.RylvaQueryRouting?.physicalUrl(offer.logicalHref || offer.href) || offer.href
+      }));
+      return { ...data, cart, offers };
     }
   };
   window.RylvaPublicCatalog = adapter;

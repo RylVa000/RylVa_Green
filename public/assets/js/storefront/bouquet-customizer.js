@@ -599,6 +599,7 @@
         updatedAt: Date.now(),
         activeTabId: resolvedActive,
         nextTabSeq,
+        knownRecipeIds: liveRecipes.map((entry) => entry.id),
         tabs: unsavedTabs.map((tab) => ({
           id: tab.id,
           title: tab.title,
@@ -886,14 +887,14 @@
     }
   }
 
-  function switchToTab(targetId, { saveCurrent = true } = {})
+  function switchToTab(targetId, { saveCurrent = true, force = false } = {})
   {
     if (!usesStudioPersistence() || pending || uncertain)
     {
       return;
     }
     const target = studioTabs.find((tab) => tab.id === targetId);
-    if (!target || target.id === activeTabId)
+    if (!target || (!force && target.id === activeTabId))
     {
       return;
     }
@@ -1222,8 +1223,54 @@
     {
       document.getElementById("live-bouquet-recipe")?.addEventListener("change", (event) =>
       {
+        const nextRecipeId = event.target.value;
+        const targetRecipe = liveRecipes.find((entry) => entry.id === nextRecipeId);
+        if (!targetRecipe || targetRecipe.id === liveRecipe?.id)
+        {
+          return;
+        }
+        if (usesStudioPersistence())
+        {
+          syncActiveTabFromEditor();
+          captureActiveTabThumbnail();
+          const existing = studioTabs.find((tab) => tab.recipeId === targetRecipe.id);
+          if (existing)
+          {
+            switchToTab(existing.id, { saveCurrent: false });
+          }
+          else
+          {
+            const current = getActiveStudioTab();
+            if (current && !draftHasContent(current.draft))
+            {
+              current.recipeId = targetRecipe.id;
+              current.draft = sanitizeDraftForRecipe(null, targetRecipe);
+              current.layout = { offsets: {}, layers: {} };
+              current.groupId = targetRecipe.groups?.[0]?.id || groupId;
+              current.thumbnail = "";
+              switchToTab(current.id, { saveCurrent: false, force: true });
+            }
+            else if (studioTabs.length < MAX_STUDIO_TABS)
+            {
+              const fresh = createStudioTab(targetRecipe.id);
+              studioTabs.push(fresh);
+              switchToTab(fresh.id, { saveCurrent: false, force: true });
+            }
+            else if (current)
+            {
+              current.recipeId = targetRecipe.id;
+              current.draft = sanitizeDraftForRecipe(null, targetRecipe);
+              current.layout = { offsets: {}, layers: {} };
+              current.groupId = targetRecipe.groups?.[0]?.id || groupId;
+              current.thumbnail = "";
+              switchToTab(current.id, { saveCurrent: false, force: true });
+            }
+          }
+          persistStudioState();
+          return;
+        }
         const url = new URL(location.href);
-        url.searchParams.set("recipe", event.target.value);
+        url.searchParams.set("recipe", nextRecipeId);
         url.searchParams.delete("recovery");
         const depart = () => { bypassLeave = true; location.assign(url.href); };
         if (dirty()) confirmLeave(depart);
@@ -1869,6 +1916,17 @@
       if (usesStudioPersistence())
       {
         const persisted = readStudioStorage();
+        const explicitUrlRecipe = Boolean(urlParams.get("recipe") || urlParams.get("product"));
+        const primaryRecipe = liveRecipes[0] || liveRecipe;
+        const primaryOptionsCount = (primaryRecipe?.groups || []).reduce((sum, g) => sum + (g.options?.length || 0), 0);
+        const primaryIsNewRichCatalog = Boolean(
+          !explicitUrlRecipe
+          && primaryRecipe
+          && (primaryRecipe.groups?.length || 0) >= 3
+          && primaryOptionsCount >= 10
+          && (!Array.isArray(persisted?.knownRecipeIds) || !persisted.knownRecipeIds.includes(primaryRecipe.id))
+        );
+
         studioTabs = [];
         nextTabSeq = Math.max(1, Number.parseInt(persisted?.nextTabSeq, 10) || 1);
         if (persisted?.tabs?.length)
@@ -1892,6 +1950,39 @@
           nextTabSeq = Math.max(nextTabSeq, studioTabs.length + 1);
           renumberDefaultTabTitles();
         }
+        // Bila URL secara eksplisit meminta ?recipe= atau ?product=, pastikan resep yang diminta tampil aktif
+        if (explicitUrlRecipe && liveRecipe)
+        {
+          const matchingTab = studioTabs.find((tab) => tab.recipeId === liveRecipe.id);
+          if (matchingTab)
+          {
+            activeTabId = matchingTab.id;
+          }
+          else
+          {
+            const freshExplicit = createStudioTab(liveRecipe.id);
+            studioTabs = studioTabs.length < MAX_STUDIO_TABS ? [...studioTabs, freshExplicit] : [freshExplicit, ...studioTabs.slice(1)];
+            activeTabId = freshExplicit.id;
+            renumberDefaultTabTitles();
+          }
+        }
+        // Bila katalog resep lengkap baru (mis. Buket Kustom Signature 6 kategori / 45 pilihan) baru tersedia
+        // sementara tab lama di localStorage hanya berasal dari resep lama yang sederhana, buka resep lengkap terbaru!
+        else if (primaryIsNewRichCatalog && studioTabs.length && !studioTabs.some((tab) => tab.recipeId === primaryRecipe.id))
+        {
+          const allLegacySmall = studioTabs.every((tab) =>
+          {
+            const r = liveRecipes.find((entry) => entry.id === tab.recipeId);
+            return !r || (r.groups?.length || 0) <= 2;
+          });
+          if (allLegacySmall)
+          {
+            const freshRich = createStudioTab(primaryRecipe.id);
+            studioTabs = [freshRich];
+            activeTabId = freshRich.id;
+            renumberDefaultTabTitles();
+          }
+        }
         if (!studioTabs.length)
         {
           const initial = createStudioTab(
@@ -1902,7 +1993,7 @@
           studioTabs = [initial];
           activeTabId = initial.id;
         }
-        else
+        else if (!activeTabId || !studioTabs.some((tab) => tab.id === activeTabId))
         {
           activeTabId = studioTabs.some((tab) => tab.id === persisted?.activeTabId)
             ? persisted.activeTabId
@@ -1931,6 +2022,10 @@
           draft = sanitizeDraftForRecipe(active.draft, liveRecipe);
           groupId = model.groups.some((g) => g.id === active.groupId) ? active.groupId : (model.groups[0]?.id || groupId);
           pendingInitialLayout = sanitizeLayoutState(active.layout);
+        }
+        if (primaryIsNewRichCatalog)
+        {
+          persistStudioState(false);
         }
       }
 

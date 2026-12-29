@@ -20,13 +20,24 @@ final class StagingQueryRouting
     'storefront/order-invoice' => '/assets/js/storefront/order-invoice.v20261225-p5-seo-r3.js',
     'storefront/checkout' => '/assets/js/storefront/checkout.v20261225-p5-seo-r3.js',
     'storefront/bouquet-konva-stage' => '/assets/js/storefront/bouquet-konva-stage.v20261225-buket-konva-r5.js',
-    'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261225-buket-konva-r6.js',
+    'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261229-katalog-promo-r3.js',
+    'storefront/homepage' => '/assets/js/storefront/homepage.v20261229-katalog-promo-r3.js',
+    'storefront/public-catalog-adapter' => '/assets/js/storefront/public-catalog-adapter.v20261229-katalog-promo-r3.js',
+    'storefront/public-catalog' => '/assets/js/storefront/public-catalog.v20261229-katalog-promo-r3.js',
+    'storefront/storefront-product-card' => '/assets/js/storefront/storefront-product-card.v20261229-katalog-promo-r3.js',
+    'storefront/storefront-shell' => '/assets/js/storefront/storefront-shell.v20261229-katalog-promo-r3.js',
+    'storefront/product-detail' => '/assets/js/storefront/product-detail.v20261229-katalog-promo-r3.js',
+    'staff/catalog/products-entry' => '/assets/js/staff/catalog/products-entry.v20261229-katalog-promo-r3.js',
     'staff/production/bouquet-production' => '/assets/js/staff/production/bouquet-production.v20261225-buket-konva-r4.js',
     'staff/production/bouquet-editor' => '/assets/js/staff/production/bouquet-editor.v20261225-buket-konva-r3.js',
   ];
 
   private const VERSIONED_STOREFRONT_STYLES = [
-    'storefront/homepage' => '/assets/css/storefront/homepage.v20261225-p5-seo-r5.css',
+    'storefront/homepage' => '/assets/css/storefront/homepage.v20261229-katalog-promo-r3.css',
+    'storefront/public-catalog' => '/assets/css/storefront/public-catalog.v20261229-katalog-promo-r3.css',
+    'storefront/storefront-shell' => '/assets/css/storefront/storefront-shell.v20261229-katalog-promo-r3.css',
+    'storefront/product-detail' => '/assets/css/storefront/product-detail.v20261229-katalog-promo-r3.css',
+    'staff/catalog/products-backend' => '/assets/css/staff/catalog/products-backend.v20261229-katalog-promo-r3.css',
     'storefront/bouquet-customizer' => '/assets/css/storefront/bouquet-customizer.v20261225-buket-konva-r6.css',
     'staff/production/bouquet-production' => '/assets/css/staff/production/bouquet-production.v20261225-buket-konva-r4.css',
   ];
@@ -67,8 +78,10 @@ final class StagingQueryRouting
 
   private const HOME_COLLECTION_LINKS = [
     'all' => ['category' => null, 'live' => '/pages/public/catalog.html', 'preview' => '/pages/public/catalog.html'],
+    'plants' => ['category' => 'plants', 'live' => '/pages/public/category.html?domain=TANAMAN_HIAS', 'preview' => '/pages/public/category.html?category=plants'],
+    'tools' => ['category' => 'tools', 'live' => '/pages/public/category.html?domain=ALAT_BERKEBUN', 'preview' => '/pages/public/category.html?category=tools'],
     'indoor' => ['category' => 'plants', 'live' => '/pages/public/category.html?domain=TANAMAN_HIAS', 'preview' => '/pages/public/category.html?category=plants'],
-    'outdoor' => ['category' => 'plants', 'live' => '/pages/public/category.html?domain=TANAMAN_HIAS', 'preview' => '/pages/public/category.html?category=plants'],
+    'outdoor' => ['category' => 'outdoor', 'live' => '/pages/public/category.html?domain=TANAMAN_HIAS', 'preview' => '/pages/public/category.html?category=plants'],
     'bouquet' => ['category' => 'bouquet', 'live' => '/pages/public/category.html?domain=FLORIST_DAN_BUKET', 'preview' => '/pages/public/category.html?category=bouquet'],
     'terrarium' => ['category' => 'terrarium', 'live' => '/pages/public/catalog.html?q=terrarium', 'preview' => '/pages/public/category.html?category=terrarium'],
     'pots' => ['category' => 'pots', 'live' => '/pages/public/category.html?domain=POT_DAN_VAS', 'preview' => '/pages/public/category.html?category=pots'],
@@ -174,7 +187,7 @@ final class StagingQueryRouting
             $quotedBase = preg_quote($scriptBase, '~');
             $safeTarget = htmlspecialchars($versionedPath, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $body = preg_replace(
-              '~(<script\b[^>]*\bsrc=)(["\'])(?:/assets/js/|(?:\.\./)+assets/js/)' . $quotedBase . '(?:\.[^"\']*)?\.js(?:\?[^"\']*)?\2~i',
+              '~(<script\b[^>]*\bsrc=)(["\'])(?:/assets/js/|(?:(?:\.\./)+|\./)?assets/js/)' . $quotedBase . '(?:\.[^"\']*)?\.js(?:\?[^"\']*)?\2~i',
               '$1$2' . $safeTarget . '$2',
               $body
             ) ?? $body;
@@ -187,7 +200,7 @@ final class StagingQueryRouting
             $quotedBase = preg_quote($styleBase, '~');
             $safeTarget = htmlspecialchars($versionedPath, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $body = preg_replace(
-              '~(<link\b[^>]*\bhref=)(["\'])(?:/assets/css/|(?:\.\./)+assets/css/)' . $quotedBase . '(?:\.[^"\']*)?\.css(?:\?[^"\']*)?\2~i',
+              '~(<link\b[^>]*\bhref=)(["\'])(?:/assets/css/|(?:(?:\.\./)+|\./)?assets/css/)' . $quotedBase . '(?:\.[^"\']*)?\.css(?:\?[^"\']*)?\2~i',
               '$1$2' . $safeTarget . '$2',
               $body
             ) ?? $body;
@@ -366,8 +379,48 @@ final class StagingQueryRouting
         static function (array $matches) use ($activeMode, $backendLive): string
         {
           $rawAttrs = $matches[1];
+          $classAttr = $matches[3];
           $collectionKey = $matches[5];
           $innerHtml = $matches[6];
+          $isCircleCard = preg_match('/(?:^|\s)home-category(?:\s|$)/', $classAttr) === 1;
+
+          // Pada mode live, satukan Tanaman Indoor + Outdoor menjadi Tanaman Hias dan ubah lingkaran ke-2 menjadi Alat Berkebun
+          if ($backendLive && $isCircleCard && $collectionKey === 'indoor')
+          {
+            $collectionKey = 'plants';
+            $rawAttrs = preg_replace('~\bdata-home-collection=(["\'])indoor\1~i', 'data-home-collection="plants"', $rawAttrs) ?? $rawAttrs;
+            $innerHtml = preg_replace(
+              '~(<span\b[^>]*\bclass=["\'][^"\']*\bhome-category-title\b[^"\']*["\'][^>]*>).*?(</span>)~is',
+              '$1Tanaman Hias$2',
+              $innerHtml,
+              1
+            ) ?? $innerHtml;
+            $innerHtml = preg_replace(
+              '~(<span\b[^>]*\bclass=["\'][^"\']*\bhome-category-subtitle\b[^"\']*["\'][^>]*>).*?(</span>)~is',
+              '$1Indoor &amp; outdoor$2',
+              $innerHtml,
+              1
+            ) ?? $innerHtml;
+          }
+          elseif ($backendLive && $isCircleCard && $collectionKey === 'outdoor')
+          {
+            $collectionKey = 'tools';
+            $rawAttrs = preg_replace('~\bdata-home-collection=(["\'])outdoor\1~i', 'data-home-collection="tools"', $rawAttrs) ?? $rawAttrs;
+            $innerHtml = str_replace('category-outdoor.webp', 'category-tools.webp', $innerHtml);
+            $innerHtml = preg_replace(
+              '~(<span\b[^>]*\bclass=["\'][^"\']*\bhome-category-title\b[^"\']*["\'][^>]*>).*?(</span>)~is',
+              '$1Alat Berkebun$2',
+              $innerHtml,
+              1
+            ) ?? $innerHtml;
+            $innerHtml = preg_replace(
+              '~(<span\b[^>]*\bclass=["\'][^"\']*\bhome-category-subtitle\b[^"\']*["\'][^>]*>).*?(</span>)~is',
+              '$1Sekop, gunting, semprotan$2',
+              $innerHtml,
+              1
+            ) ?? $innerHtml;
+          }
+
           $entry = self::HOME_COLLECTION_LINKS[$collectionKey] ?? null;
           if ($entry === null)
           {
@@ -383,6 +436,34 @@ final class StagingQueryRouting
           return '<a' . $attrs . ' href="' . $safeHref . '">' . $innerHtml . '</a>';
         },
         $html
+      ) ?? $html;
+    }
+
+    // 4. Pada mode live, ubah tombol Kontak RylVa di footer menjadi teks biasa (bukan link/tombol)
+    if ($backendLive && str_contains($html, 'storefront-social-links'))
+    {
+      $html = preg_replace_callback(
+        '~<button\b[^>]*\bdata-storefront-page=(["\'])(?:Facebook|Instagram|TikTok|YouTube)\s+[^"\']+\1[^>]*>(.*?)</button>~is',
+        static fn (array $matches): string => '<div class="storefront-social-item">' . $matches[2] . '</div>',
+        $html
+      ) ?? $html;
+    }
+
+    // 5. Pada beranda mode live, sembunyikan kartu promo prototipe statis hingga /api/home-offers dimuat
+    if ($backendLive && $currentLogicalPath === '/pages/public/home.html')
+    {
+      $html = preg_replace_callback(
+        '~<section\b([^>]*\bclass=["\'][^"\']*\bhome-offers\b[^"\']*["\'][^>]*)>~i',
+        static function (array $matches): string
+        {
+          if (preg_match('/\bhidden\b/i', $matches[1]) === 1)
+          {
+            return $matches[0];
+          }
+          return '<section' . $matches[1] . ' hidden>';
+        },
+        $html,
+        1
       ) ?? $html;
     }
 

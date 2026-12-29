@@ -16,14 +16,29 @@
   const feedback = document.getElementById("catalog-feedback");
   const more = document.getElementById("catalog-load-more");
   const parameters = new URLSearchParams(location.search);
-  const categoryPage = location.pathname.endsWith("/category.html") || parameters.get("route")?.endsWith("/category.html");
+  const categoryPage = Boolean(document.getElementById("category-directory"))
+    || location.pathname.endsWith("/category.html")
+    || parameters.get("route")?.endsWith("/category.html");
   const collection = document.body.dataset.collection === "new" ? "new" : document.body.dataset.collection === "promo" ? "offers" : "all";
   const defaultSort = collection === "new" ? "newest" : "featured";
   const fixedCategory = categoryPage ? parameters.get("category") : null;
   const savedOnly = parameters.get("saved") === "1";
   let savedIds = "";
   const fixedDomain = categoryPage ? parameters.get("domain") : null;
+  const ROOT_CATEGORY_GROUPS = [
+    { key: "plants", name: "Tanaman Hias", domains: ["TANAMAN_HIAS"], excludePattern: /terrarium|moss/i },
+    { key: "bouquet", name: "Buket Bunga", domains: ["FLORIST_DAN_BUKET"] },
+    { key: "terrarium", name: "Terrarium & Moss", domains: [], matchPattern: /terrarium|moss/i },
+    { key: "pots", name: "Pot & Vas", domains: ["POT_DAN_VAS"] },
+    { key: "media", name: "Media Tanam", domains: ["MEDIA_TANAM", "TANAH_DAN_KOMPOS"] },
+    { key: "tools", name: "Alat Berkebun", domains: ["ALAT_BERKEBUN"] },
+    { key: "nutrients", name: "Pupuk & Nutrisi", domains: ["PUPUK_DAN_PERAWATAN"] },
+    { key: "seeds", name: "Benih & Bibit", domains: ["BENIH_DAN_BIJI"] },
+    { key: "decor", name: "Dekorasi & Paket", domains: ["PERLENGKAPAN_DEKORASI", "PAKET_BERKEBUN"] }
+  ];
   let metadata = null;
+  let rootGroupsState = [];
+  const expandedRoots = new Set();
   let products = [];
   let adding = false;
   let page = 1;
@@ -42,7 +57,7 @@
   }
   for (const [key, value] of parameters)
   {
-    if (["q", "category", "domain", "minPrice", "maxPrice", "discount", "available", "sort"].includes(key) || /^attributes\[\d+\]$/.test(key))
+    if (["q", "category", "domain", "minPrice", "maxPrice", "discount", "available", "sort"].includes(key))
     {
       selected.set(key, value);
     }
@@ -62,17 +77,6 @@
   {
     selected.set("category", fixedCategory);
   }
-  const attributeGroup = document.createElement("fieldset");
-  attributeGroup.id = "catalog-live-attributes";
-  attributeGroup.dataset.filterGroup = "attributes";
-  attributeGroup.innerHTML = "<legend>Spesifikasi produk</legend>";
-  form.append(attributeGroup);
-  const attributeSection = document.createElement("button");
-  attributeSection.type = "button";
-  attributeSection.dataset.filterSection = "attributes";
-  attributeSection.setAttribute("aria-controls", attributeGroup.id);
-  attributeSection.textContent = "Spesifikasi";
-  document.querySelector(".catalog-filter-navigation").append(attributeSection);
   const controls = window.RylvaCatalogControls.init({ beforeNavigate: () => writeUrl(),
     onSort: (value) =>
     {
@@ -114,52 +118,291 @@
     history.replaceState(history.state, "", url);
     controls.rememberUrl();
   }
+  function normalizeLabel(value)
+  {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  function matchRootGroupKey(category)
+  {
+    const text = `${category.name || ""} ${category.slug || ""}`;
+    for (const def of ROOT_CATEGORY_GROUPS)
+    {
+      if (def.matchPattern && def.matchPattern.test(text))
+      {
+        return def.key;
+      }
+    }
+    const domain = String(category.domain || "");
+    for (const def of ROOT_CATEGORY_GROUPS)
+    {
+      if (def.domains.includes(domain))
+      {
+        if (def.excludePattern && def.excludePattern.test(text))
+        {
+          continue;
+        }
+        return def.key;
+      }
+    }
+    return "decor";
+  }
+
+  function buildCategoryTree(categories)
+  {
+    const list = Array.isArray(categories) ? categories : [];
+    const byId = new Map(list.map((item) => [String(item.id), item]));
+    const buckets = new Map(ROOT_CATEGORY_GROUPS.map((def) => [def.key, []]));
+    for (const cat of list)
+    {
+      const key = matchRootGroupKey(cat);
+      buckets.get(key)?.push(cat);
+    }
+
+    const groups = [];
+    for (const def of ROOT_CATEGORY_GROUPS)
+    {
+      const items = buckets.get(def.key) || [];
+      if (!items.length)
+      {
+        continue;
+      }
+      const inBucket = new Set(items.map((item) => String(item.id)));
+      const childMap = new Map();
+      const topLevel = [];
+      for (const item of items)
+      {
+        const parentId = item.parentId ? String(item.parentId) : "";
+        if (parentId && inBucket.has(parentId) && parentId !== String(item.id))
+        {
+          if (!childMap.has(parentId))
+          {
+            childMap.set(parentId, []);
+          }
+          childMap.get(parentId).push(item);
+        }
+        else
+        {
+          topLevel.push(item);
+        }
+      }
+
+      const toNode = (item) => ({
+        id: String(item.id),
+        slug: item.slug,
+        name: item.name,
+        children: (childMap.get(String(item.id)) || []).map(toNode)
+      });
+
+      const nodes = topLevel.map(toNode);
+      const ownSlugs = [];
+      let branchNodes = nodes;
+
+      // Bila hanya ada 1 kategori utama di grup ini tanpa anak, cukup tampil sebagai root tunggal tanpa cabang ganda
+      if (nodes.length === 1 && nodes[0].children.length === 0)
+      {
+        ownSlugs.push(nodes[0].slug);
+        branchNodes = [];
+      }
+      // Bila ada 1 kategori induk yang namanya mewakili grup dan memiliki subkategori, angkat subkategorinya langsung ke bawah root
+      else if (nodes.length === 1 && nodes[0].children.length > 0)
+      {
+        ownSlugs.push(nodes[0].slug);
+        branchNodes = nodes[0].children;
+      }
+      else
+      {
+        // Bila salah satu node top-level memiliki nama identik dengan root dan punya anak, gabungkan anak-anaknya langsung di bawah root
+        const flattened = [];
+        const rootNorm = normalizeLabel(def.name);
+        for (const node of nodes)
+        {
+          if (normalizeLabel(node.name) === rootNorm && node.children.length > 0)
+          {
+            ownSlugs.push(node.slug);
+            flattened.push(...node.children);
+          }
+          else
+          {
+            flattened.push(node);
+          }
+        }
+        branchNodes = flattened;
+      }
+
+      const allSlugs = [...new Set([
+        ...ownSlugs,
+        ...items.map((item) => item.slug).filter(Boolean)
+      ])];
+
+      groups.push({
+        key: def.key,
+        name: def.name,
+        ownSlugs,
+        allSlugs,
+        children: branchNodes
+      });
+    }
+    return groups;
+  }
+
+  function renderTreeBranch(nodes, depth = 1)
+  {
+    if (!nodes.length)
+    {
+      return "";
+    }
+    return `<ul class="catalog-tree-children" data-depth="${depth}">` + nodes.map((node) => `
+      <li class="catalog-tree-leaf">
+        <label class="catalog-choice catalog-tree-choice">
+          <input type="checkbox" name="category" value="${escapeHtml(node.slug)}" data-tree-leaf="true">
+          <span>${escapeHtml(node.name)}</span>
+        </label>
+        ${node.children.length ? renderTreeBranch(node.children, depth + 1) : ""}
+      </li>`).join("") + "</ul>";
+  }
+
+  function renderCategoryTreeMarkup(groups)
+  {
+    return '<legend>Kategori</legend><div class="catalog-tree">' + groups.map((group) =>
+    {
+      const hasBranches = group.children.length > 0;
+      const isExpanded = expandedRoots.has(group.key);
+      const slugsAttr = escapeHtml(group.allSlugs.join(","));
+      const ownAttr = escapeHtml(group.ownSlugs.join(","));
+      return `
+        <div class="catalog-tree-root${isExpanded ? " is-expanded" : ""}" data-tree-root="${escapeHtml(group.key)}">
+          <div class="catalog-tree-row">
+            <label class="catalog-choice catalog-tree-root-check">
+              <input
+                type="checkbox"
+                ${hasBranches ? 'data-tree-parent="' + escapeHtml(group.key) + '"' : 'name="category" value="' + escapeHtml(group.allSlugs[0] || "") + '"'}
+                data-root-slugs="${slugsAttr}"
+                data-own-slugs="${ownAttr}"
+              >
+              <span class="catalog-tree-root-name">${escapeHtml(group.name)}</span>
+            </label>
+            ${hasBranches ? `
+              <button
+                class="catalog-tree-toggle"
+                type="button"
+                data-tree-toggle="${escapeHtml(group.key)}"
+                aria-expanded="${isExpanded ? "true" : "false"}"
+                aria-controls="catalog-tree-branch-${escapeHtml(group.key)}"
+                aria-label="Tampilkan subkategori ${escapeHtml(group.name)}"
+              >
+                <span class="catalog-tree-chevron" aria-hidden="true"></span>
+              </button>` : ""}
+          </div>
+          ${hasBranches ? `<div class="catalog-tree-branch" id="catalog-tree-branch-${escapeHtml(group.key)}"${isExpanded ? "" : " hidden"}>${renderTreeBranch(group.children)}</div>` : ""}
+        </div>`;
+    }).join("") + "</div>";
+  }
+
+  function setRootExpanded(key, expanded)
+  {
+    if (expanded)
+    {
+      expandedRoots.add(key);
+    }
+    else
+    {
+      expandedRoots.delete(key);
+    }
+    const rootEl = form.querySelector(`.catalog-tree-root[data-tree-root="${CSS.escape(key)}"]`);
+    if (!rootEl)
+    {
+      return;
+    }
+    rootEl.classList.toggle("is-expanded", expanded);
+    const toggle = rootEl.querySelector("[data-tree-toggle]");
+    const branch = rootEl.querySelector(".catalog-tree-branch");
+    if (toggle)
+    {
+      toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
+    if (branch)
+    {
+      branch.hidden = !expanded;
+    }
+  }
+
+  function findRootForDomain(domain)
+  {
+    if (!domain)
+    {
+      return null;
+    }
+    const def = ROOT_CATEGORY_GROUPS.find((item) => item.domains.includes(domain));
+    return def ? rootGroupsState.find((group) => group.key === def.key) || null : null;
+  }
+
+  function syncCategoryTreeState()
+  {
+    const activeSlugs = new Set((selected.get("category") || "").split(",").filter(Boolean));
+    const activeDomain = selected.get("domain") || "";
+    const domainRoot = !activeSlugs.size && activeDomain ? findRootForDomain(activeDomain) : null;
+
+    for (const rootEl of form.querySelectorAll(".catalog-tree-root"))
+    {
+      const key = rootEl.dataset.treeRoot;
+      const isDomainMatch = Boolean(domainRoot && domainRoot.key === key);
+      const parentCheck = rootEl.querySelector("[data-tree-parent]");
+      const singleCheck = !parentCheck ? rootEl.querySelector('input[name="category"]') : null;
+      if (singleCheck)
+      {
+        singleCheck.checked = isDomainMatch || activeSlugs.has(singleCheck.value);
+        continue;
+      }
+      if (!parentCheck)
+      {
+        continue;
+      }
+      const rootSlugs = (parentCheck.dataset.rootSlugs || "").split(",").filter(Boolean);
+      const leafChecks = [...rootEl.querySelectorAll('input[name="category"]')];
+      let leafChecked = 0;
+      for (const leaf of leafChecks)
+      {
+        leaf.checked = isDomainMatch || activeSlugs.has(leaf.value);
+        if (leaf.checked)
+        {
+          leafChecked++;
+        }
+      }
+      const anyRootActive = isDomainMatch || rootSlugs.some((slug) => activeSlugs.has(slug));
+      const allRootActive = isDomainMatch || (rootSlugs.length > 0 && rootSlugs.every((slug) => activeSlugs.has(slug)));
+      parentCheck.checked = allRootActive;
+      parentCheck.indeterminate = !allRootActive && (anyRootActive || leafChecked > 0);
+      if (anyRootActive && leafChecks.length > 0)
+      {
+        setRootExpanded(key, true);
+      }
+    }
+  }
+
   function addMetadata(data)
   {
     metadata = data;
     adapter.applyMetadata(data);
     const categoryGroup = document.getElementById("catalog-group-category");
-    categoryGroup.innerHTML = '<legend>Kategori</legend>' + data.categories.map((category) => `
-      <label class="catalog-choice">
-        <input type="checkbox" name="category" value="${escapeHtml(category.slug)}">
-        <span>${escapeHtml(category.name)}</span>
-      </label>`).join("");
-    let attributes = document.getElementById("catalog-live-attributes");
-    if (!attributes)
+    rootGroupsState = buildCategoryTree(data.categories);
+    if (fixedDomain)
     {
-      attributes = document.createElement("fieldset");
-      attributes.id = "catalog-live-attributes";
-      attributes.innerHTML = "<legend>Spesifikasi produk</legend>";
-      form.append(attributes);
-    }
-    for (const attribute of data.attributes)
-    {
-      const label = document.createElement("label");
-      label.className = "catalog-live-attribute";
-      const caption = document.createElement("span");
-      caption.textContent = attribute.name + (attribute.unit ? " (" + attribute.unit + ")" : "");
-      const choices = attribute.options.length ? attribute.options : attribute.type === "BOOLEAN" ? [{ id: "1", name: "Ya" }, { id: "0", name: "Tidak" }] : null;
-      const input = document.createElement(choices ? "select" : "input");
-      input.name = `attributes[${attribute.id}]`;
-      if (choices)
+      const matched = findRootForDomain(fixedDomain);
+      if (matched && matched.children.length > 0)
       {
-        input.append(new Option("Semua", ""), ...choices.map((option) => new Option(option.name, option.id)));
+        expandedRoots.add(matched.key);
       }
-      else
-      {
-        input.type = "text";
-        input.maxLength = 255;
-        input.placeholder = attribute.type.startsWith("ANGKA") ? "Nilai tepat, misalnya 15" : "Nilai spesifikasi";
-      }
-      label.append(caption, input);
-      attributes.append(label);
     }
-    if (data.attributes.length === 0)
+    else if (fixedCategory)
     {
-      const message = document.createElement("p");
-      message.textContent = "Belum ada filter spesifikasi tambahan.";
-      attributes.append(message);
+      const matched = rootGroupsState.find((group) => group.allSlugs.includes(fixedCategory));
+      if (matched && matched.children.length > 0)
+      {
+        expandedRoots.add(matched.key);
+      }
     }
+    categoryGroup.innerHTML = renderCategoryTreeMarkup(rootGroupsState);
     if (categoryPage)
     {
       const category = fixedDomain ? Object.values(adapter.groups).find((item) => item.domain === fixedDomain)
@@ -171,13 +414,12 @@
       {
         document.getElementById("catalog-title").textContent = "Kategori Produk";
         document.getElementById("category-description").textContent = "Pilih kategori untuk menjelajahi koleksi.";
-        for (const category of data.categories)
+        for (const group of rootGroupsState)
         {
           const link = document.createElement("a");
           link.className = "home-button";
-          link.href = window.RylvaQueryRouting?.physicalUrl("/pages/public/category.html?category=" + category.slug)
-            || "/pages/public/category.html?category=" + category.slug;
-          link.textContent = category.name;
+          link.href = adapter.categoryUrl(group.key);
+          link.textContent = group.name;
           directory.append(link);
         }
         directory.hidden = false;
@@ -194,7 +436,7 @@
         document.title = (category?.name || "Kategori tidak ditemukan") + " | RylVa Green";
         document.getElementById("category-description").textContent = category?.description || (category ? "Jelajahi produk dalam kategori " + category.name + "." : "Pilih kategori lain untuk melanjutkan.");
         document.getElementById("category-breadcrumb").textContent = category?.name || "Tidak tersedia";
-        categoryGroup.hidden = true;
+        categoryGroup.hidden = false;
       }
     }
     synchronize();
@@ -203,12 +445,13 @@
   {
     search.value = selected.get("q") || "";
     sort.value = selected.get("sort") || defaultSort;
-    for (const input of form.querySelectorAll("input, select"))
+    const activeCategories = new Set((selected.get("category") || "").split(",").filter(Boolean));
+    for (const input of form.querySelectorAll("input:not([data-tree-parent]), select"))
     {
       const key = { min_price: "minPrice", max_price: "maxPrice" }[input.name] || input.name;
       if (input.type === "checkbox" || input.type === "radio")
       {
-        input.checked = input.name === "category" ? (selected.get("category") || "").split(",").includes(input.value)
+        input.checked = input.name === "category" ? activeCategories.has(input.value)
           : (selected.get(key) || (input.name === "discount" ? "0" : "")) === input.value;
       }
       else
@@ -216,6 +459,7 @@
         input.value = selected.get(key) || "";
       }
     }
+    syncCategoryTreeState();
   }
   function render()
   {
@@ -326,17 +570,83 @@
       }
     }
   }
-  function changed()
+  function collectSelectedCategories(changedEvent = null)
   {
-    selected.delete("category");
-    const categories = [...form.querySelectorAll('[name="category"]:checked')].map((input) => input.value);
-    if (fixedCategory || categories.length)
+    const target = changedEvent?.target;
+    const isCategoryChange = Boolean(target && (target.matches("input[data-tree-parent]") || target.name === "category"));
+
+    if (target && target.matches("input[data-tree-parent]"))
     {
-      selected.set("category", fixedCategory || categories.join(","));
+      const rootEl = target.closest(".catalog-tree-root");
+      const rootSlugs = (target.dataset.rootSlugs || "").split(",").filter(Boolean);
+      const currentSet = new Set();
+      form.querySelectorAll('input[name="category"]:checked').forEach((leaf) => currentSet.add(leaf.value));
+      for (const otherParent of form.querySelectorAll("input[data-tree-parent]"))
+      {
+        if (otherParent !== target && otherParent.checked)
+        {
+          (otherParent.dataset.rootSlugs || "").split(",").filter(Boolean).forEach((slug) => currentSet.add(slug));
+        }
+      }
+      for (const slug of rootSlugs)
+      {
+        if (target.checked)
+        {
+          currentSet.add(slug);
+        }
+        else
+        {
+          currentSet.delete(slug);
+        }
+      }
+      rootEl?.querySelectorAll('input[name="category"]').forEach((leaf) =>
+      {
+        leaf.checked = target.checked;
+      });
+      target.indeterminate = false;
+      return { slugs: [...currentSet], isCategoryChange };
+    }
+
+    const picked = new Set([...form.querySelectorAll('input[name="category"]:checked')].map((input) => input.value));
+    for (const parentCheck of form.querySelectorAll("input[data-tree-parent]"))
+    {
+      const rootEl = parentCheck.closest(".catalog-tree-root");
+      const leaves = [...rootEl.querySelectorAll('input[name="category"]')];
+      const allLeavesChecked = leaves.length > 0 && leaves.every((leaf) => leaf.checked);
+      const ownSlugs = (parentCheck.dataset.ownSlugs || "").split(",").filter(Boolean);
+      if (allLeavesChecked)
+      {
+        ownSlugs.forEach((slug) => picked.add(slug));
+      }
+      parentCheck.checked = allLeavesChecked;
+      parentCheck.indeterminate = !allLeavesChecked && leaves.some((leaf) => leaf.checked);
+    }
+    return { slugs: [...picked], isCategoryChange };
+  }
+
+  function changed(event = null)
+  {
+    const { slugs: categories, isCategoryChange } = collectSelectedCategories(event);
+    if (isCategoryChange)
+    {
+      selected.delete("domain");
+      selected.delete("category");
+      if (categories.length)
+      {
+        selected.set("category", categories.join(","));
+      }
+    }
+    else if (!selected.get("domain"))
+    {
+      selected.delete("category");
+      if (categories.length)
+      {
+        selected.set("category", categories.join(","));
+      }
     }
     selected.set("sort", sort.value);
     selected.set("q", search.value.trim().slice(0, 100));
-    for (const input of form.querySelectorAll("input:not([name='category']), select"))
+    for (const input of form.querySelectorAll("input:not([name='category']):not([data-tree-parent]), select"))
     {
       const key = { min_price: "minPrice", max_price: "maxPrice" }[input.name] || input.name;
       if ((input.type === "checkbox" || input.type === "radio") && !input.checked)
@@ -406,12 +716,35 @@
     }
   });
   form.addEventListener("submit", (event) => event.preventDefault());
-  form.addEventListener("change", changed);
+  form.addEventListener("change", (event) => changed(event));
+  form.addEventListener("click", (event) =>
+  {
+    const toggle = event.target.closest("[data-tree-toggle]");
+    if (toggle)
+    {
+      event.preventDefault();
+      const key = toggle.dataset.treeToggle;
+      setRootExpanded(key, !expandedRoots.has(key));
+      return;
+    }
+    const rootName = event.target.closest(".catalog-tree-root-name");
+    if (rootName)
+    {
+      const rootEl = rootName.closest(".catalog-tree-root");
+      const branchToggle = rootEl?.querySelector("[data-tree-toggle]");
+      if (branchToggle)
+      {
+        event.preventDefault();
+        const key = branchToggle.dataset.treeToggle;
+        setRootExpanded(key, !expandedRoots.has(key));
+      }
+    }
+  });
   form.addEventListener("input", (event) =>
   {
     if (!["radio", "checkbox"].includes(event.target.type))
     {
-      changed();
+      changed(event);
     }
   });
   search.addEventListener("input", changed);
@@ -494,7 +827,7 @@
     }
     new URLSearchParams(location.search).forEach((value, key) =>
     {
-      if (["q", "category", "domain", "minPrice", "maxPrice", "discount", "available", "sort"].includes(key) || /^attributes\[\d+\]$/.test(key)) selected.set(key, value);
+      if (["q", "category", "domain", "minPrice", "maxPrice", "discount", "available", "sort"].includes(key)) selected.set(key, value);
     });
     synchronize();
     load();

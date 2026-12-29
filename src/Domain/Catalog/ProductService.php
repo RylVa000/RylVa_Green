@@ -473,9 +473,13 @@ final class ProductService
       {
         $value = (int) $value;
       }
-      elseif (in_array($key, ['saleStart', 'saleEnd'], true) && $value !== null)
+      elseif (in_array($key, ['saleStart', 'saleEnd', 'publishStart', 'publishEnd'], true) && $value !== null)
       {
         $value = str_replace('T', ' ', substr($value, 0, 19));
+      }
+      elseif ($key === 'promoLabel' && $value === '')
+      {
+        $value = null;
       }
       $columns[$column] = $value;
     }

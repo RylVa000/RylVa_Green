@@ -131,6 +131,35 @@ final class ProductAdminController
     $read->closeCursor();
     if (!$found)
     {
+      try
+      {
+        $offerRead = $this->connection->prepare(
+          "SELECT (status_aktif = 'AKTIF'
+              AND (mulai_tayang IS NULL OR mulai_tayang <= UTC_TIMESTAMP())
+              AND (akhir_tayang IS NULL OR akhir_tayang > UTC_TIMESTAMP())) AS visible
+           FROM promo_kartu_beranda
+           WHERE kunci_gambar_kustom = ?
+           ORDER BY visible DESC"
+        );
+        $offerRead->execute([$key]);
+        while (($offerRow = $offerRead->fetch(PDO::FETCH_ASSOC)) !== false)
+        {
+          $found = true;
+          if ((bool) $offerRow['visible'])
+          {
+            $public = true;
+            break;
+          }
+        }
+        $offerRead->closeCursor();
+      }
+      catch (PDOException)
+      {
+        // Abaikan bila tabel promo beranda belum terpasang pada skema lama.
+      }
+    }
+    if (!$found)
+    {
       throw new HttpException(404, 'IMAGE_NOT_FOUND', 'Foto tidak tersedia.');
     }
     if (!$public)

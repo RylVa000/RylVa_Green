@@ -40,6 +40,8 @@ $files = [
   'database/migrations/0011_biteship_instant_rates.sql',
   'database/migrations/0012_delivery_slot_daily_capacity.sql',
   'database/migrations/0013_customer_operational_notes.sql',
+  'database/migrations/0014_homepage_offers.sql',
+  'database/migrations/0015_homepage_offers_custom_color.sql',
   'database/shipping_setup.sql',
   'config/audit-privileges.example.json',
   'tools/maintenance/prepare-audit-privileges.php',

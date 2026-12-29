@@ -5,7 +5,7 @@
   const repository = window.RylvaProductDetailAdapter || window.RylvaProductDetailPreviewRepository;
   const navigation = window.RylvaProductNavigation;
   const { escapeHtml, money } = window.RylvaProductCard;
-  const parameters = new URLSearchParams(location.search);
+  const parameters = new URLSearchParams((window.RylvaQueryRouting?.location || location).search);
   const isStaffPreview = repository.isPublishingPreview
     || (repository.isLiveCatalog && parameters.get("preview") === "staff-published");
   const commerceDisabled = isStaffPreview || repository.commerceAvailable === false;
@@ -196,10 +196,11 @@
 
   function renderCare()
   {
+    const items = (product.care || []).filter((item) => !/^(?:kredit|sumber)\s+foto\b/i.test(String(item?.title || "").trim()));
     return `
       <section class="product-care" aria-labelledby="product-care-title">
         <h2 id="product-care-title">Panduan Perawatan</h2>
-        ${product.care.length ? product.care.map((item, index) => `
+        ${items.length ? items.map((item, index) => `
           <details ${(item.open ?? index === 0) ? "open" : ""}>
             <summary>
               <img src="/assets/images/product-detail/${escapeHtml(item.icon)}.svg" alt="" width="24" height="24">
@@ -250,6 +251,10 @@
     const sku = variant.sku || product.sku;
     const unit = String(variant.unit ?? "");
     const unitLabel = unit.charAt(0).toLocaleUpperCase("id-ID") + unit.slice(1);
+    const limitedEndLabel = product.isLimited && product.publishEnd
+      ? new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "Asia/Jakarta" }).format(new Date(product.publishEnd))
+      : "";
+    const showPromoBadge = Boolean(product.activePromoLabel) && !unavailable;
     document.title = product.name + " | RylVa Green";
     document.getElementById("product-breadcrumb-name").textContent = product.name;
     content.innerHTML = `
@@ -267,6 +272,8 @@
           ${product.latinName ? `<p class="product-latin"><i>${escapeHtml(product.latinName)}</i></p>` : ""}
           <div class="product-labels">
             <span>${escapeHtml(product.category)}</span>
+            ${product.isKit ? '<span class="product-label-kit">Paket / Kit</span>' : ""}
+            ${showPromoBadge ? `<span class="product-label-limited">${escapeHtml(product.activePromoLabel)}</span>` : ""}
             ${product.handling === "MUDAH_LAYU" ? '<span class="product-label-fresh">Mudah Layu</span>' : ""}
             ${product.packaging && !repository.isLiveCatalog && !isStaffPreview ? '<span class="product-label-outline">Pot nursery</span>' : ""}
           </div>
@@ -275,6 +282,7 @@
             <p class="product-price">${hasPrice ? (customBouquet ? "Mulai " : "") + money(variant.price) : "Harga belum tersedia"}<small>${hasPrice ? " / " + escapeHtml(variant.unit) : ""}</small></p>
             ${discount ? `<span class="product-discount" aria-label="Diskon ${discount} persen">−${discount}%</span>` : ""}
           </div>
+          ${limitedEndLabel ? `<p class="product-limited-notice">Produk edisi terbatas — tersedia hingga ${escapeHtml(limitedEndLabel)} WIB.</p>` : ""}
           ${product.packaging ? `<p class="product-packaging">${escapeHtml(product.packaging)}</p>` : ""}
           <section class="product-summary" aria-labelledby="product-summary-title">
             <h2 id="product-summary-title">Ringkasan Produk</h2>

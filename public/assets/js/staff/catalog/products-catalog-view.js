@@ -127,7 +127,8 @@ window.RylvaProductsCatalogView = (() =>
     row.dataset.productId = item.id;
     const identity = node("div", "product-identity");
     const copy = node("div");
-    const toggle = node("button", "product-expand", Number(item.hasVariants) ? item.variantCount + " varian" : "1 SKU");
+    const skuLabel = Number(item.hasVariants) ? item.variantCount + " varian" : "1 SKU";
+    const toggle = node("button", "product-expand", item.type === "PAKET_BERKEBUN" ? skuLabel + " · Paket/Kit" : skuLabel);
     toggle.type = "button";
     toggle.prepend(icon("chevron"));
     toggle.setAttribute("aria-expanded", String(expanded.has(item.id)));
@@ -151,10 +152,39 @@ window.RylvaProductsCatalogView = (() =>
     }
     const perishable = item.handling === "MUDAH_LAYU";
     const active = item.status === "AKTIF";
+    const formatShortWib = (iso) =>
+    {
+      if (!iso)
+      {
+        return "";
+      }
+      const date = new Date(iso);
+      return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(date);
+    };
+    const statusStack = node("div", "product-catalog-status-stack");
+    statusStack.append(badge(active ? "Aktif" : "Nonaktif", active ? "success" : "neutral", active ? "check" : "close"));
+    if (item.scheduleStatus === "expired")
+    {
+      statusStack.append(badge("Periode selesai", "critical", "clock"),
+        node("small", "product-cell-caption", "Tersembunyi dari katalog"));
+    }
+    else if (item.scheduleStatus === "scheduled")
+    {
+      statusStack.append(badge("Terjadwal", "neutral", "clock"),
+        node("small", "product-cell-caption", "Mulai " + formatShortWib(item.publishStart)));
+    }
+    else if (item.scheduleStatus === "limited_active")
+    {
+      statusStack.append(badge(item.promoLabel || "Edisi terbatas", "warning", "clock"));
+      if (item.publishEnd)
+      {
+        statusStack.append(node("small", "product-cell-caption", "s.d. " + formatShortWib(item.publishEnd)));
+      }
+    }
     row.append(cell("Produk", identity), cell("Kategori", node("span", "product-category-list", item.categories.map((category) => category.name).join(", "))),
       cell("Harga", price), availability,
       cell("Penanganan", badge(perishable ? "Mudah layu" : "Tahan lama", perishable ? "warning" : "neutral", perishable ? "leaf" : "box")),
-      cell("Katalog", badge(active ? "Aktif" : "Nonaktif", active ? "success" : "neutral", active ? "check" : "close")),
+      cell("Katalog", statusStack),
       cell("Aksi", button("Buka", "open", item.id, "queue-open-button")));
     const expansion = node("tr", "variant-expansion");
     expansion.id = "variants-" + item.id;
@@ -204,6 +234,10 @@ window.RylvaProductsCatalogView = (() =>
       {
         control.replaceChildren(new Option("Semua kategori", ""), ...data.metadata.categories.map((category) => new Option(category.name, category.id)));
       }
+      if (name === "status" && !control.querySelector('option[value="limited"]'))
+      {
+        control.append(new Option("Edisi terbatas (aktif)", "limited"), new Option("Periode selesai", "expired"));
+      }
       control.value = state[name];
       control.addEventListener(name === "q" ? "input" : "change", () => onFilter(name, control.value));
     }
@@ -249,6 +283,22 @@ window.RylvaProductsCatalogView = (() =>
       control.dataset.productLive = action;
       control.disabled = disabled;
     }
+    const workspaceNav = find(".product-workspaces");
+    if (workspaceNav && !workspaceNav.querySelector('[data-workspace="offers"]'))
+    {
+      const offersTab = node("button", "", "Kartu Promo Beranda");
+      offersTab.type = "button";
+      offersTab.dataset.workspace = "offers";
+      workspaceNav.append(offersTab);
+    }
+    if (!find("#offers-view"))
+    {
+      const offersSection = node("section", "catalog-sheet workspace-sheet");
+      offersSection.id = "offers-view";
+      offersSection.setAttribute("aria-labelledby", "offers-title");
+      offersSection.hidden = true;
+      view.append(offersSection);
+    }
     function activateWorkspace(workspace)
     {
       view.querySelectorAll("[data-workspace]").forEach((tab) =>
@@ -262,6 +312,11 @@ window.RylvaProductsCatalogView = (() =>
       find("#catalog-list-view").hidden = workspace !== "catalog";
       find("#movements-view").hidden = workspace !== "movements";
       find("#approvals-view").hidden = workspace !== "approvals";
+      const offersView = find("#offers-view");
+      if (offersView)
+      {
+        offersView.hidden = workspace !== "offers";
+      }
     }
     view.querySelectorAll("[data-workspace]").forEach((control) => control.addEventListener("click", () =>
     {
@@ -329,10 +384,16 @@ window.RylvaProductsCatalogView = (() =>
     const description = node("div", "product-detail-copy");
     const perishable = product.handling === "MUDAH_LAYU";
     const care = product.careSections?.map((section) => `${section.title}\n${section.text}`).join("\n\n") || product.care;
+    const formatWibDate = (iso) => iso ? new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(iso)) : "";
+    const scheduleLabel = !product.publishStart && !product.publishEnd
+      ? "Tayang permanen"
+      : `${product.publishStart ? formatWibDate(product.publishStart) : "Sekarang"} – ${product.publishEnd ? formatWibDate(product.publishEnd) : "Tanpa batas"} WIB`;
     description.append(node("p", "", product.description), facts([
       ["Penanganan", badge(perishable ? "Mudah layu" : "Tahan lama", perishable ? "warning" : "neutral", perishable ? "leaf" : "box")],
       ["Kategori utama", metadata.categories.find((category) => Number(category.id) === product.primaryCategory)?.name],
       ["Varian", product.skus.length + " SKU"], ["Merek", product.brand], ["Aturan stok", "Stok per SKU"],
+      ["Jadwal tayang", scheduleLabel],
+      ...(product.promoLabel ? [["Label edisi", product.promoLabel]] : []),
       ["Terakhir diubah", new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(product.updatedAt))]
     ]), node("h3", "", "Perawatan / penggunaan"), node("p", "product-detail-notes", care || "Belum diisi"),
       node("h3", "", "Pengiriman"), node("p", "", product.warning || "Belum diisi"));

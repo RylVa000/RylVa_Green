@@ -321,6 +321,16 @@ window.RylvaStorefrontCategories = (() =>
     link.replaceChildren(...button.childNodes);
     button.replaceWith(link);
   });
+  if (document.documentElement.dataset.backendEnabled === "true")
+  {
+    document.querySelectorAll(".storefront-social-links button").forEach((button) =>
+    {
+      const item = document.createElement("div");
+      item.className = "storefront-social-item";
+      item.replaceChildren(...button.childNodes);
+      button.replaceWith(item);
+    });
+  }
   const footerGroups = [];
   document.querySelectorAll(".storefront-footer-column:not(.storefront-contact)").forEach((column, index) =>
   {

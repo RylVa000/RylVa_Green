@@ -4,9 +4,859 @@
   overflow-wrap: anywhere;
 }
 
+.catalog-live .work-signal
+{
+  white-space: nowrap;
+}
+
 .catalog-live [hidden]
 {
   display: none;
+}
+
+.product-limited-schedule
+{
+  margin: 0.75rem 0 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid #d4dfd2;
+  border-radius: 12px;
+  background: #f6f9f4;
+}
+
+.product-limited-schedule legend
+{
+  padding: 0 0.45rem;
+  font-weight: 600;
+  color: #1f3a1f;
+}
+
+.product-schedule-presets,
+.offers-preset-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.product-catalog-status-stack
+{
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+/* Ruang kerja Kartu Promo Beranda */
+.offers-admin-list
+{
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.offers-admin-list .product-empty,
+.offers-empty-box
+{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+  border: 1px dashed #cfd9cc;
+  border-radius: 14px;
+  background: #fafbf9;
+}
+
+.offers-admin-list .product-empty h2,
+.offers-empty-box h2
+{
+  margin: 0;
+  font-size: 1.15rem;
+  color: #172716;
+  text-align: center;
+}
+
+.offers-admin-list .product-empty p,
+.offers-empty-box p
+{
+  margin: 0;
+  max-width: 48ch;
+  color: #4f5e4e;
+  text-align: center;
+}
+
+.offers-admin-badges,
+.offers-tag-row,
+.offers-preview-tags
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.offers-preview-tags
+{
+  margin-top: 0.55rem;
+}
+
+.offers-tag
+{
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.offers-tag--limited
+{
+  background: #fef0db;
+  color: #8f3b0b;
+  border: 1px solid #f0c28b;
+}
+
+.offers-tag--label
+{
+  background: #edf4ec;
+  color: #214020;
+  border: 1px solid #c9dcc6;
+}
+
+.offers-tag--kit
+{
+  background: #e6f0f5;
+  color: #1a4b61;
+  border: 1px solid #bfd7e2;
+}
+
+.offers-tag--permanent,
+.offers-tag--schedule
+{
+  background: #f0f2ef;
+  color: #435142;
+  border: 1px solid #d5dcd3;
+}
+
+.offers-tag--live
+{
+  background: #e5f3e6;
+  color: #1e5225;
+  border: 1px solid #b8dbb9;
+}
+
+.offers-tag--warning
+{
+  background: #fdecec;
+  color: #8d2121;
+  border: 1px solid #f3bcbc;
+}
+
+.offers-tag--custom
+{
+  background: #f3ecfb;
+  color: #4c2776;
+  border: 1px solid #d7c2f0;
+}
+
+.offers-product-status-strip
+{
+  margin-top: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #d8e1d6;
+  border-radius: 10px;
+  background: #f7faf6;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.offers-status-schedule
+{
+  margin: 0;
+  font-size: 0.8rem;
+  color: #3a4c39;
+}
+
+.offers-sync-dates-btn
+{
+  justify-self: start;
+  font-size: 0.82rem;
+}
+
+/* Tema Warna Kustom */
+.offers-theme-swatch--custom
+{
+  background: conic-gradient(from 45deg, #2b4728, #9a4321, #843449, #1e4d60, #6e4f12, #2b4728);
+  border-color: #2b4728;
+}
+
+.offers-custom-colors
+{
+  margin-top: 0.85rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid #d5dfd3;
+  border-radius: 10px;
+  background: #ffffff;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.offers-custom-grid
+{
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.offers-color-field
+{
+  display: grid;
+  gap: 0.35rem;
+}
+
+.offers-color-field label
+{
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #1f3a1f;
+}
+
+.offers-color-inputs
+{
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.offers-color-inputs input[type="color"]
+{
+  width: 44px;
+  height: 38px;
+  padding: 2px;
+  border: 1px solid #c5d1c3;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.offers-color-inputs input[type="text"]
+{
+  min-width: 0;
+  height: 38px;
+  padding: 0 0.55rem;
+  border: 1px solid #c5d1c3;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84rem;
+}
+
+.offers-contrast-bar
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.offers-contrast-meter
+{
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+}
+
+.offers-contrast-meter.is-aaa,
+.offers-contrast-meter.is-aa
+{
+  background: #e7f4e8;
+  color: #1b4f21;
+}
+
+.offers-contrast-meter.is-low
+{
+  background: #fef0db;
+  color: #8f3b0b;
+}
+
+/* Panel Kartu Promo Inline pada bagian Jadwal Tayang produk */
+.product-schedule-offer-panel
+{
+  margin-top: 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #d4dfd2;
+  border-radius: 12px;
+  background: #ffffff;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.product-schedule-offer-head h3
+{
+  margin: 0 0 0.25rem;
+  font-size: 0.98rem;
+  color: #172716;
+}
+
+.product-schedule-offer-body
+{
+  display: grid;
+  gap: 0.65rem;
+}
+
+.product-schedule-offer-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #dde4db;
+  border-radius: 10px;
+  background: #f9fbf8;
+}
+
+.product-schedule-offer-row strong
+{
+  display: block;
+  margin-top: 0.35rem;
+  color: #172716;
+}
+
+/* Modal cepat edit kartu promo dari form edit produk */
+.offers-quick-dialog
+{
+  width: min(1040px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid #ced8cb;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(20, 34, 20, 0.24);
+  overflow: auto;
+}
+
+.offers-quick-dialog::backdrop
+{
+  background: rgba(18, 30, 18, 0.5);
+}
+
+.offers-quick-dialog-body
+{
+  padding: 1.25rem 1.4rem;
+}
+
+.offers-quick-dialog .product-field
+{
+  display: grid;
+  gap: 0.35rem;
+}
+
+.offers-quick-dialog .product-field label
+{
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #1f3a1f;
+}
+
+.offers-quick-dialog .product-field input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.offers-quick-dialog .product-field select,
+.offers-quick-dialog .product-field textarea
+{
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #c5d1c3;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #172716;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.offers-quick-dialog .product-field input:focus-visible,
+.offers-quick-dialog .product-field select:focus-visible,
+.offers-quick-dialog .product-field textarea:focus-visible
+{
+  outline: 2px solid #2b4728;
+  outline-offset: 1px;
+}
+
+.offers-quick-dialog .product-fields
+{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.offers-quick-dialog .product-field--wide
+{
+  grid-column: 1 / -1;
+}
+
+.offers-admin-item
+{
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid #dce3d9;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.offers-admin-thumb
+{
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 0.35rem;
+}
+
+.offers-admin-thumb img
+{
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.offers-admin-top
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.offers-admin-kicker
+{
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #4b6148;
+  margin-bottom: 0.15rem;
+}
+
+.offers-admin-body h3
+{
+  margin: 0;
+  font-size: 1rem;
+  color: #172716;
+}
+
+.offers-admin-body p
+{
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+}
+
+.offers-admin-actions
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.offers-editor-layout
+{
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.offers-editor-header
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.offers-editor-header h3
+{
+  margin: 0;
+  font-size: 1.15rem;
+  color: #172716;
+}
+
+.offers-theme-fieldset
+{
+  margin: 1rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid #dce3d9;
+  border-radius: 12px;
+  background: #fafbf9;
+}
+
+.offers-theme-fieldset legend
+{
+  padding: 0 0.4rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #1f3a1f;
+}
+
+.offers-theme-grid
+{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.5rem;
+}
+
+.offers-theme-option
+{
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  border: 1.5px solid #d5ddd3;
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.offers-theme-option.is-selected
+{
+  border-color: #2b4728;
+  box-shadow: 0 0 0 2px rgba(43, 71, 40, 0.14);
+}
+
+.offers-theme-option input
+{
+  margin: 0;
+  accent-color: #2b4728;
+}
+
+.offers-theme-swatch
+{
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1.5px solid #2b4728;
+  display: grid;
+  place-items: center;
+}
+
+.offers-theme-dot
+{
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.offers-theme-text
+{
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.offers-theme-text strong
+{
+  font-size: 0.85rem;
+  color: #172716;
+}
+
+.offers-theme-text small
+{
+  font-size: 0.74rem;
+  color: #536152;
+}
+
+.offers-preview-aside
+{
+  position: sticky;
+  top: 1rem;
+  padding: 1rem;
+  border: 1px solid #dce3d9;
+  border-radius: 14px;
+  background: #f9faf8;
+}
+
+.offers-preview-aside h3
+{
+  margin: 0 0 0.35rem;
+  font-size: 0.98rem;
+  color: #172716;
+}
+
+.offers-preview-card
+{
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 0.85rem;
+  align-items: center;
+  min-height: 210px;
+  margin-top: 0.85rem;
+  padding: 1.15rem;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(43, 71, 40, 0.12);
+}
+
+.offers-preview-copy
+{
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.offers-preview-badge
+{
+  display: inline-block;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.offers-preview-copy h3
+{
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.25;
+}
+
+.offers-preview-copy p
+{
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.offers-preview-cta
+{
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.offers-preview-media
+{
+  width: 128px;
+  height: 148px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.offers-preview-media img
+{
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 6 tema warna terkurasi untuk pratinjau admin & thumbnail */
+.home-offer--sage
+{
+  background: linear-gradient(135deg, #edf3ea 0%, #dde8d9 100%);
+  color: #182b18;
+}
+
+.home-offer--sage .offers-preview-badge
+{
+  background: rgba(43, 71, 40, 0.12);
+  color: #213d1f;
+}
+
+.home-offer--sage .offers-preview-cta
+{
+  background: #2b4728;
+  color: #ffffff;
+}
+
+.home-offer--terracotta
+{
+  background: linear-gradient(135deg, #f9ece4 0%, #f1d7c7 100%);
+  color: #3d1d10;
+}
+
+.home-offer--terracotta .offers-preview-badge
+{
+  background: rgba(154, 67, 33, 0.14);
+  color: #823518;
+}
+
+.home-offer--terracotta .offers-preview-cta
+{
+  background: #9a4321;
+  color: #ffffff;
+}
+
+.home-offer--forest
+{
+  background: linear-gradient(135deg, #243f23 0%, #172b17 100%);
+  color: #f3f7f2;
+}
+
+.home-offer--forest .offers-preview-copy h3
+{
+  color: #ffffff;
+}
+
+.home-offer--forest .offers-preview-badge
+{
+  background: rgba(255, 255, 255, 0.16);
+  color: #edf5ec;
+}
+
+.home-offer--forest .offers-preview-cta
+{
+  background: #eef4ec;
+  color: #182c18;
+}
+
+.home-offer--blush
+{
+  background: linear-gradient(135deg, #faeff1 0%, #f2dce1 100%);
+  color: #3f1823;
+}
+
+.home-offer--blush .offers-preview-badge
+{
+  background: rgba(132, 52, 73, 0.14);
+  color: #772c40;
+}
+
+.home-offer--blush .offers-preview-cta
+{
+  background: #843449;
+  color: #ffffff;
+}
+
+.home-offer--gold
+{
+  background: linear-gradient(135deg, #faf3df 0%, #f1e3bc 100%);
+  color: #3a2a08;
+}
+
+.home-offer--gold .offers-preview-badge
+{
+  background: rgba(110, 79, 18, 0.14);
+  color: #63460e;
+}
+
+.home-offer--gold .offers-preview-cta
+{
+  background: #6e4f12;
+  color: #ffffff;
+}
+
+.home-offer--botanical-blue
+{
+  background: linear-gradient(135deg, #e8f1f5 0%, #d4e5ec 100%);
+  color: #14323f;
+}
+
+.home-offer--botanical-blue .offers-preview-badge
+{
+  background: rgba(30, 77, 96, 0.14);
+  color: #1a4354;
+}
+
+.home-offer--botanical-blue .offers-preview-cta
+{
+  background: #1e4d60;
+  color: #ffffff;
+}
+
+.home-offer--custom
+{
+  background: var(--offer-custom-bg, #f4efe6);
+  color: var(--offer-custom-ink, #142214);
+}
+
+.home-offer--custom .offers-preview-copy h3,
+.home-offer--custom .offers-preview-copy p
+{
+  color: var(--offer-custom-ink, #142214);
+}
+
+.home-offer--custom .offers-preview-badge
+{
+  background: var(--offer-custom-accent, #375534);
+  color: var(--offer-custom-cta-ink, #ffffff);
+}
+
+.home-offer--custom .offers-preview-cta
+{
+  background: var(--offer-custom-accent, #375534);
+  color: var(--offer-custom-cta-ink, #ffffff);
+}
+
+@media (max-width: 960px)
+{
+  .offers-custom-grid
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .offers-editor-layout
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .offers-preview-aside
+  {
+    position: static;
+  }
+
+  .offers-admin-item
+  {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .offers-admin-actions
+  {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 639px)
+{
+  .offers-theme-grid
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .offers-preview-card
+  {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .offers-preview-media
+  {
+    width: 100%;
+    height: 140px;
+  }
 }
 
 @media (max-width: 639px)

@@ -75,9 +75,17 @@ final class ProductCare
     }
   }
 
+  public static function isPhotoCreditTitle(string $title): bool
+  {
+    return preg_match('/^(?:kredit|sumber)\s+foto\b/i', trim($title)) === 1;
+  }
+
   public function storefront(int $id, ?string $legacy): array
   {
-    $sections = $this->read($id);
+    $sections = array_values(array_filter(
+      $this->read($id),
+      static fn (array $section): bool => !self::isPhotoCreditTitle((string) ($section['title'] ?? ''))
+    ));
     if ($sections === [] && $legacy !== null && trim($legacy) !== '')
     {
       return [['title' => 'Perawatan dan penggunaan', 'text' => $legacy, 'icon' => 'sun', 'open' => true]];
