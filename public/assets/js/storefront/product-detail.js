@@ -491,7 +491,9 @@
     content.innerHTML = '<div class="product-loading" role="status"><span class="product-spinner" aria-hidden="true"></span><p>Memuat detail produk…</p></div>';
     try
     {
-      const result = await repository.load(slug, { recover });
+      const result = slug
+        ? await repository.load(slug, { recover })
+        : { product: null, cart: await repository.readCart().catch(() => null) };
       product = result.product;
       cart = result.cart;
       if (!product)

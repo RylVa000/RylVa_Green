@@ -32,6 +32,10 @@ final class StaffCatalogProjection
       MIN(CASE WHEN active = 1 THEN price END) AS minPrice,
       MAX(CASE WHEN active = 1 THEN price END) AS maxPrice,
       SUM(CASE WHEN active = 1 AND available = 0 THEN 1 ELSE 0 END) AS emptyCount,
+      SUM(CASE WHEN active = 1 AND available = 0 AND expiredBatchQty > 0 THEN 1 ELSE 0 END) AS expiredEmptyCount,
+      SUM(CASE WHEN active = 1 THEN expiredBatchQty ELSE 0 END) AS expiredBatchTotal,
+      MIN(CASE WHEN active = 1 THEN nextExpiryDate END) AS nearestExpiryDate,
+      MAX(CASE WHEN active = 1 THEN latestExpiredDate END) AS latestExpiredDate,
       SUM(CASE WHEN active = 1 AND available > 0 AND available <= lowStock THEN 1 ELSE 0 END) AS lowCount,
       SUM(CASE WHEN active = 1 THEN available ELSE 0 END) AS available
       FROM $skus s GROUP BY productId)";
@@ -103,10 +107,12 @@ final class StaffCatalogProjection
     $nowUtc = (string) $this->repository->rows('SELECT UTC_TIMESTAMP() AS nowUtc')[0]['nowUtc'];
     $items = $this->repository->rows('SELECT p.id, p.nama_produk AS name, p.sku, p.jenis_produk AS type,
       p.harga_dasar_rupiah AS price, p.status_produk AS status, p.memiliki_varian AS hasVariants,
+      p.wajib_pencatatan_batch AS batchRequired,
       p.jumlah_stok_jual AS stock, p.jenis_penanganan AS handling,
       p.periode_mulai_tayang AS publishStart, p.periode_akhir_tayang AS publishEnd, p.label_promosi AS promoLabel,
       x.variantCount, x.activeSkus,
-      x.minPrice, x.maxPrice, x.emptyCount, x.lowCount, x.available' . $source . $where
+      x.minPrice, x.maxPrice, x.emptyCount, x.expiredEmptyCount, x.expiredBatchTotal,
+      x.nearestExpiryDate, x.latestExpiredDate, x.lowCount, x.available' . $source . $where
       . ' ORDER BY ' . $order . ' LIMIT 20 OFFSET ' . (($page - 1) * 20), $values);
     foreach ($items as &$item)
     {
@@ -150,10 +156,11 @@ final class StaffCatalogProjection
     $base = "(SELECT id AS productId, NULL AS variantId, nama_produk AS name, sku,
       satuan_jual AS unit, 1 AS active, harga_dasar_rupiah AS basePrice, harga_diskon_rupiah AS salePrice,
       waktu_mulai_diskon AS saleStart, waktu_selesai_diskon AS saleEnd,
-      jumlah_stok_jual AS counterBalance, ambang_stok_rendah AS lowStock FROM produk WHERE memiliki_varian = 0
+      jumlah_stok_jual AS counterBalance, ambang_stok_rendah AS lowStock,
+      wajib_pencatatan_batch AS batchRequired FROM produk WHERE memiliki_varian = 0
       UNION ALL SELECT v.produk_id, v.id, v.nama_varian, v.sku_varian, v.satuan_jual_varian, v.status_varian = 'AKTIF',
       v.harga_rupiah, v.harga_diskon_rupiah, v.waktu_mulai_diskon, v.waktu_selesai_diskon,
-      v.jumlah_stok_varian, v.ambang_stok_rendah FROM varian_produk v
+      v.jumlah_stok_varian, v.ambang_stok_rendah, p.wajib_pencatatan_batch FROM varian_produk v
       JOIN produk p ON p.id = v.produk_id WHERE p.memiliki_varian = 1)";
     $balance = $location === null ? 's.counterBalance' : "COALESCE((SELECT SUM(b.jumlah_stok_saldo)
       FROM stok_varian_produk b WHERE b.produk_id = s.productId AND b.varian_produk_id <=> s.variantId
@@ -162,8 +169,31 @@ final class StaffCatalogProjection
     $reserved = "COALESCE((SELECT SUM(r.kuantitas_direservasi) FROM reservasi_stok_pesanan r
       WHERE r.produk_id = s.productId AND r.varian_produk_id <=> s.variantId
       AND " . \RylvaGreen\Domain\Stock\Services\StockReservationService::heldSql('r.') . "$locationFilter), 0)";
+    $batchScope = $location === null
+      ? "JOIN lokasi_stok ls ON ls.id = bp.lokasi_stok_id AND ls.status_aktif = 'AKTIF' WHERE"
+      : "WHERE bp.lokasi_stok_id = $location AND";
+    $saleableBatch = "COALESCE((SELECT SUM(bp.jumlah_tersisa_batch) FROM batch_persediaan bp
+      $batchScope bp.produk_id = s.productId AND bp.varian_produk_id <=> s.variantId
+        AND bp.status_batch = 'AKTIF' AND bp.jumlah_tersisa_batch > 0
+        AND (bp.tanggal_kedaluwarsa IS NULL OR bp.tanggal_kedaluwarsa >= UTC_DATE())), 0)";
+    $expiredBatch = "COALESCE((SELECT SUM(bp.jumlah_tersisa_batch) FROM batch_persediaan bp
+      $batchScope bp.produk_id = s.productId AND bp.varian_produk_id <=> s.variantId
+        AND bp.status_batch = 'AKTIF' AND bp.jumlah_tersisa_batch > 0
+        AND bp.tanggal_kedaluwarsa IS NOT NULL AND bp.tanggal_kedaluwarsa < UTC_DATE()), 0)";
+    $nextExpiry = "(SELECT MIN(bp.tanggal_kedaluwarsa) FROM batch_persediaan bp
+      $batchScope bp.produk_id = s.productId AND bp.varian_produk_id <=> s.variantId
+        AND bp.status_batch = 'AKTIF' AND bp.jumlah_tersisa_batch > 0
+        AND bp.tanggal_kedaluwarsa IS NOT NULL AND bp.tanggal_kedaluwarsa >= UTC_DATE())";
+    $latestExpired = "(SELECT MAX(bp.tanggal_kedaluwarsa) FROM batch_persediaan bp
+      $batchScope bp.produk_id = s.productId AND bp.varian_produk_id <=> s.variantId
+        AND bp.status_batch = 'AKTIF' AND bp.jumlah_tersisa_batch > 0
+        AND bp.tanggal_kedaluwarsa IS NOT NULL AND bp.tanggal_kedaluwarsa < UTC_DATE())";
+    $effectiveBalance = "CASE WHEN s.batchRequired = 1 THEN LEAST($balance, $saleableBatch) ELSE $balance END";
     return "(SELECT s.*, $balance AS balance, $reserved AS reserved,
-      GREATEST(0, $balance - $reserved) AS available,
+      GREATEST(0, ($effectiveBalance) - $reserved) AS available,
+      CASE WHEN s.batchRequired = 1 THEN $expiredBatch ELSE 0 END AS expiredBatchQty,
+      CASE WHEN s.batchRequired = 1 THEN $nextExpiry ELSE NULL END AS nextExpiryDate,
+      CASE WHEN s.batchRequired = 1 THEN $latestExpired ELSE NULL END AS latestExpiredDate,
       CASE WHEN s.salePrice < s.basePrice AND s.saleStart <= UTC_TIMESTAMP() AND s.saleEnd > UTC_TIMESTAMP()
         THEN s.salePrice ELSE s.basePrice END AS price FROM $base s)";
   }

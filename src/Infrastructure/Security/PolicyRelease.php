@@ -43,7 +43,8 @@ final class PolicyRelease
       }
       foreach (self::DOCUMENTS as $name => $path)
       {
-        $html = is_readable($root . '/' . $path) ? file_get_contents($root . '/' . $path) : false;
+        $file = $root . '/' . $path;
+        $html = is_file($file) ? @file_get_contents($file) : false;
         $expected = $release['fingerprints'][$name] ?? '';
         if ($html === false || !preg_match('/<meta name="policy-version" content="([^"]+)">/', $html, $metadata)
           || $metadata[1] !== $configuredVersion || !is_string($expected) || !hash_equals($expected, self::fingerprint($html)))

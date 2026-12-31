@@ -6,8 +6,10 @@ namespace RylvaGreen\Domain\System;
 use PDO;
 use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Domain\Audit\Services\AuditChainVerifier;
+use RylvaGreen\Domain\Catalog\CatalogImageProcessor;
 use RylvaGreen\Http\SeoUrlRouter;
 use RylvaGreen\Infrastructure\Mail\SmtpConfiguration;
+use RylvaGreen\Infrastructure\Security\PolicyRelease;
 use Throwable;
 
 /**
@@ -15,7 +17,7 @@ use Throwable;
  */
 final class ProductionPreflightService
 {
-  private const REQUIRED_EXTENSIONS = ['pdo', 'pdo_mysql', 'json', 'mbstring', 'openssl', 'curl', 'gd'];
+  private const REQUIRED_EXTENSIONS = ['pdo', 'pdo_mysql', 'json', 'mbstring', 'openssl', 'curl'];
 
   private const REQUIRED_TABLES = [
     'akun_pengguna',
@@ -65,9 +67,11 @@ final class ProductionPreflightService
   {
   }
 
-  public function evaluate(string $targetMode = 'production'): array
+  public function evaluate(string $targetMode = 'production', array $options = []): array
   {
     $mode = strtolower(trim($targetMode)) === 'staging' ? 'staging' : 'production';
+    $allowSandboxPayment = (bool) ($options['allowSandboxPayment'] ?? false)
+      || AppConfig::boolean('PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION');
     $checks = [];
 
     $add = static function (string $id, string $category, string $status, string $message) use (&$checks): void
@@ -82,7 +86,8 @@ final class ProductionPreflightService
 
     $this->checkRuntime($add);
     $this->checkEnvironmentConfig($mode, $add);
-    $this->checkIntegrations($mode, $add);
+    $this->checkPolicyRelease($mode, $add);
+    $this->checkIntegrations($mode, $allowSandboxPayment, $add);
     $this->checkStorageAndWebRoot($mode, $add);
     $this->checkCronScripts($add);
     $this->checkDatabaseAndAudit($mode, $add);
@@ -131,6 +136,19 @@ final class ProductionPreflightService
         ? 'Seluruh ekstensi PHP wajib tersedia (' . implode(', ', self::REQUIRED_EXTENSIONS) . ').'
         : 'Ekstensi PHP wajib belum aktif: ' . implode(', ', $missing) . '.'
     );
+
+    if (CatalogImageProcessor::hasGd())
+    {
+      $add('runtime.image_processor', 'runtime', 'pass', 'Pemroses foto GD + WebP aktif langsung pada runtime PHP.');
+    }
+    elseif (CatalogImageProcessor::available())
+    {
+      $add('runtime.image_processor', 'runtime', 'pass', 'Pemroses foto WebP aktif melalui pembantu CLI terisolasi (CatalogImageProcessor).');
+    }
+    else
+    {
+      $add('runtime.image_processor', 'runtime', 'fail', 'Pemroses foto GD + WebP tidak tersedia pada runtime PHP maupun pembantu CLI.');
+    }
   }
 
   private function checkEnvironmentConfig(string $mode, callable $add): void
@@ -234,7 +252,41 @@ final class ProductionPreflightService
     );
   }
 
-  private function checkIntegrations(string $mode, callable $add): void
+  private function checkPolicyRelease(string $mode, callable $add): void
+  {
+    $configured = trim((string) AppConfig::get('POLICY_VERSION', ''));
+    $active = PolicyRelease::activeVersion($this->projectRoot, $configured);
+    if ($active !== '')
+    {
+      $add(
+        'security.policy_release',
+        'security',
+        'pass',
+        'Versi kebijakan publik terverifikasi SHA-256 aktif (' . $active . ').'
+      );
+      return;
+    }
+
+    if ($configured === '')
+    {
+      $add(
+        'security.policy_release',
+        'security',
+        $mode === 'production' ? 'warn' : 'warn',
+        'POLICY_VERSION belum diisi pada .env; registrasi pelanggan memerlukan POLICY_VERSION yang cocok dengan config/policy-release.php.'
+      );
+      return;
+    }
+
+    $add(
+      'security.policy_release',
+      'security',
+      'fail',
+      'POLICY_VERSION (' . $configured . ') tidak cocok dengan manifest/dokumen Kebijakan Privasi & Syarat Ketentuan.'
+    );
+  }
+
+  private function checkIntegrations(string $mode, bool $allowSandboxPayment, callable $add): void
   {
     $smtpOk = SmtpConfiguration::transport() !== null;
     $add(
@@ -253,15 +305,35 @@ final class ProductionPreflightService
 
     if ($mode === 'production')
     {
-      $ok = $payEnabled && $payMode === 'production' && !$sandboxFlag && $payKeys && $webhookSecret;
-      $add(
-        'integration.payment',
-        'integration',
-        $ok ? 'pass' : 'fail',
-        $ok
-          ? 'Midtrans mode produksi aktif lengkap dengan kunci dan secret webhook.'
-          : 'Midtrans produksi belum lengkap (pastikan PAYMENT_ENABLED=true, PAYMENT_MODE=production, RYLVA_MIDTRANS_SANDBOX=false, dan seluruh kunci terisi).'
-      );
+      $prodOk = $payEnabled && $payMode === 'production' && !$sandboxFlag && $payKeys && $webhookSecret;
+      $sandboxOk = ($payEnabled || $sandboxFlag) && $payKeys;
+      if ($prodOk)
+      {
+        $add(
+          'integration.payment',
+          'integration',
+          'pass',
+          'Midtrans mode produksi aktif lengkap dengan kunci dan secret webhook.'
+        );
+      }
+      elseif ($allowSandboxPayment && $sandboxOk)
+      {
+        $add(
+          'integration.payment',
+          'integration',
+          'warn',
+          'Midtrans berjalan pada mode Sandbox sementara sesuai persetujuan pemilik (menunggu verifikasi dokumen produksi).'
+        );
+      }
+      else
+      {
+        $add(
+          'integration.payment',
+          'integration',
+          'fail',
+          'Midtrans produksi belum lengkap (pastikan PAYMENT_ENABLED=true, PAYMENT_MODE=production, RYLVA_MIDTRANS_SANDBOX=false, dan seluruh kunci terisi; atau gunakan --allow-sandbox-payment bila sedang menunggu verifikasi dokumen Midtrans).'
+        );
+      }
     }
     else
     {

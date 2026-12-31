@@ -19,6 +19,30 @@ window.RylvaProductsCatalogView = (() =>
     return Number.isNaN(instant.getTime()) ? "Waktu tidak tersedia" : activityDateTime.format(instant) + " WIB";
   }
 
+  function formatBatchDate(ymd)
+  {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(String(ymd)))
+    {
+      return "";
+    }
+    const parsed = new Date(String(ymd) + "T00:00:00Z");
+    return Number.isNaN(parsed.getTime())
+      ? String(ymd)
+      : new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(parsed);
+  }
+
+  function batchDaysUntil(ymd)
+  {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(String(ymd)))
+    {
+      return null;
+    }
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const targetUtc = Date.parse(String(ymd) + "T00:00:00Z");
+    return Number.isNaN(targetUtc) ? null : Math.round((targetUtc - todayUtc) / 86400000);
+  }
+
   function node(tag, className = "", text = "")
   {
     const element = document.createElement(tag);
@@ -100,8 +124,35 @@ window.RylvaProductsCatalogView = (() =>
       {
         price.append(node("del", "product-price-old", money(sku.basePrice)));
       }
+      const availableNum = Number(sku.available ?? 0);
+      const expiredQty = Number(sku.expiredBatchQty ?? 0);
+      const batchRequired = Number(sku.batchRequired ?? item.batchRequired ?? 0) === 1;
+      const availableCell = cell("Tersedia", node("strong", availableNum === 0 ? "product-avail-zero" : "", String(availableNum)));
+      if (availableNum === 0 && expiredQty > 0)
+      {
+        const expLabel = formatBatchDate(sku.latestExpiredDate);
+        availableCell.append(node("small", "product-batch-note product-batch-note--expired",
+          `Habis — ${expiredQty} unit kedaluwarsa${expLabel ? " (" + expLabel + ")" : ""}`));
+      }
+      else if (expiredQty > 0)
+      {
+        const expLabel = formatBatchDate(sku.latestExpiredDate);
+        availableCell.append(node("small", "product-batch-note product-batch-note--expired",
+          `${expiredQty} unit kedaluwarsa${expLabel ? " (" + expLabel + ")" : ""}`));
+      }
+      else if (batchRequired && availableNum === 0 && Number(sku.balance ?? 0) > 0)
+      {
+        availableCell.append(node("small", "product-batch-note product-batch-note--expired", "Habis — belum ada batch aktif layak jual"));
+      }
+      if (sku.nextExpiryDate)
+      {
+        const days = batchDaysUntil(sku.nextExpiryDate);
+        const soon = days !== null && days <= 7;
+        availableCell.append(node("small", "product-batch-note" + (soon ? " product-batch-note--soon" : ""),
+          `Exp. terdekat: ${formatBatchDate(sku.nextExpiryDate)}${soon && days >= 0 ? " (" + (days === 0 ? "hari ini" : days + " hr lagi") + ")" : ""}`));
+      }
       row.append(identity, price, cell("Saldo", String(sku.balance)), cell("Direservasi", String(sku.reserved)),
-        cell("Tersedia", String(sku.available)), cell("Status", badge(Number(sku.active) ? "Aktif" : "Nonaktif",
+        availableCell, cell("Status", badge(Number(sku.active) ? "Aktif" : "Nonaktif",
           Number(sku.active) ? "success" : "neutral", Number(sku.active) ? "check" : "close")));
       if (canDelete || canReceive)
       {
@@ -143,9 +194,31 @@ window.RylvaProductsCatalogView = (() =>
     const availability = cell("Ketersediaan");
     const empty = Number(item.emptyCount);
     const low = Number(item.lowCount);
+    const expiredEmpty = Number(item.expiredEmptyCount ?? 0);
+    const expiredTotal = Number(item.expiredBatchTotal ?? 0);
     availability.append(empty ? badge(empty + " varian habis", "critical", "alert")
       : low ? badge(low + " varian menipis", "warning", "alert")
         : Number(item.activeSkus) ? badge("Tersedia") : badge("Varian nonaktif", "neutral", "close"));
+    if (empty && expiredEmpty > 0)
+    {
+      const expText = formatBatchDate(item.latestExpiredDate);
+      availability.append(node("small", "product-batch-note product-batch-note--expired",
+        (expiredEmpty === empty ? "Habis karena batch kedaluwarsa" : `${expiredEmpty} varian habis karena kedaluwarsa`)
+        + (expText ? ` (${expText})` : "")));
+    }
+    else if (expiredTotal > 0)
+    {
+      const expText = formatBatchDate(item.latestExpiredDate);
+      availability.append(node("small", "product-batch-note product-batch-note--expired",
+        `${expiredTotal} unit batch kedaluwarsa${expText ? " (" + expText + ")" : ""}`));
+    }
+    if (item.nearestExpiryDate)
+    {
+      const days = batchDaysUntil(item.nearestExpiryDate);
+      const soon = days !== null && days <= 7;
+      availability.append(node("small", "product-batch-note" + (soon ? " product-batch-note--soon" : ""),
+        `Exp. terdekat: ${formatBatchDate(item.nearestExpiryDate)}`));
+    }
     if (empty && low)
     {
       availability.append(node("small", "product-cell-caption", low + " varian juga menipis"));
@@ -417,7 +490,65 @@ window.RylvaProductsCatalogView = (() =>
     variants.append(node("p", "product-note", `${product.unpaidOrders} pesanan Menunggu Pembayaran tetap memakai snapshot. Harga baru berlaku untuk pembelian berikutnya.`));
     const stock = node("section", "product-panel");
     stock.append(node("h2", "", "Saldo di semua lokasi"), skuTable(product, false, canReceive),
-      node("p", "product-help", "Stok tersedia = saldo stok jual − reservasi aktif. Saldo dibaca dari buku besar."));
+      node("p", "product-help", product.batchRequired
+        ? "Stok tersedia = saldo batch layak jual (belum kedaluwarsa) − reservasi aktif. Batch kedaluwarsa otomatis dihitung habis (0) agar tidak bentrok dengan Checkout."
+        : "Stok tersedia = saldo stok jual − reservasi aktif. Saldo dibaca dari buku besar."));
+    if (product.batchRequired)
+    {
+      stock.append(node("h3", "product-batch-heading", "Daftar batch & tanggal kedaluwarsa"));
+      const batches = Array.isArray(product.stockBatches) ? product.stockBatches : [];
+      if (!batches.length)
+      {
+        stock.append(node("p", "product-help", "Belum ada catatan batch aktif. Catat penerimaan stok dengan nomor batch dan tanggal kedaluwarsa agar produk dapat dijual."));
+      }
+      else
+      {
+        const batchTable = node("table", "variant-table product-batch-table");
+        const bHead = node("thead");
+        const bHeadRow = node("tr");
+        for (const label of ["Varian / SKU", "Nomor Batch", "Lokasi", "Kedaluwarsa", "Sisa", "Status Batch"])
+        {
+          const th = node("th", "", label);
+          th.scope = "col";
+          bHeadRow.append(th);
+        }
+        bHead.append(bHeadRow);
+        const bBody = node("tbody");
+        const skuMap = new Map(product.skus.map((s) => [s.variantId === null ? "" : String(s.variantId), s]));
+        for (const batch of batches)
+        {
+          const tr = node("tr");
+          const skuInfo = skuMap.get(batch.sku === null || batch.sku === undefined ? "" : String(batch.sku));
+          const qty = Number(batch.quantity ?? 0);
+          const days = batchDaysUntil(batch.expires);
+          const expired = Boolean(Number(batch.isExpired)) || (days !== null && days < 0);
+          const soon = !expired && qty > 0 && days !== null && days <= 7;
+          const statusEl = qty <= 0
+            ? badge("Habis", "neutral", "box")
+            : expired
+              ? badge("Kedaluwarsa", "critical", "alert")
+              : soon
+                ? badge("Segera kedaluwarsa", "warning", "clock")
+                : badge("Layak jual", "success", "check");
+          const expDisplay = batch.expires ? formatBatchDate(batch.expires) : "Tanpa kedaluwarsa";
+          tr.append(
+            cell("Varian / SKU", node("strong", "", skuInfo?.name || product.name), node("small", "", skuInfo?.sku || product.sku || "")),
+            cell("Nomor Batch", String(batch.id || "—")),
+            cell("Lokasi", String(batch.locationName || ("Lokasi #" + batch.location))),
+            cell("Kedaluwarsa", expDisplay),
+            cell("Sisa", String(qty)),
+            cell("Status Batch", statusEl)
+          );
+          if (expired && qty > 0)
+          {
+            tr.className = "is-batch-expired";
+          }
+          bBody.append(tr);
+        }
+        batchTable.append(bHead, bBody);
+        stock.append(batchTable);
+      }
+    }
     if (!canReceive)
     {
       const receiptNote = hasLocation

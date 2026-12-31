@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RylvaGreen\Domain\Catalog;
 
 use PDO;
+use RylvaGreen\Config\AppConfig;
 use RylvaGreen\Http\HttpException;
 
 final class PublicCatalogRepository
@@ -80,8 +81,9 @@ final class PublicCatalogRepository
     $this->now = 'UTC_TIMESTAMP()';
     $parameters = implode(', ', array_fill(0, count($productIds), '?'));
     $rows = $this->rows('SELECT s.*, p.nama_produk AS productName, p.slug_produk AS slug,
-      p.jenis_produk AS productType, p.jenis_penanganan AS handling, p.wajib_pencatatan_batch AS batchRequired,
+      p.jenis_produk AS productType, p.jenis_penanganan AS handling,
       p.kategori_utama_id AS categoryId, ' . $this->availableSql() . ' AS availableStock,
+      ' . $this->physicalAvailableSql() . ' AS physicalAvailableStock,
       ' . self::skuImageSql('p.id', 's.variantId') . ' AS imageKey
       FROM ' . $this->skuSql() . ' s JOIN produk p ON p.id = s.productId
       WHERE ' . self::visibleSql() . " AND p.id IN ($parameters)
@@ -172,7 +174,7 @@ final class PublicCatalogRepository
     return "(SELECT p.id AS productId, NULL AS variantId, p.sku, p.nama_produk AS name, p.satuan_jual AS unit,
         $recipePrice AS basePrice, $displayPrice AS price, p.jumlah_stok_jual AS balance,
         p.ambang_stok_rendah AS lowStock, 1 AS isDefault, 0 AS position, p.berat_gram AS weight,
-        (buket.basePrice IS NOT NULL) AS customizationAvailable
+        (buket.basePrice IS NOT NULL) AS customizationAvailable, p.wajib_pencatatan_batch AS batchRequired
         FROM produk p LEFT JOIN (
           SELECT r.produk_id, MIN(CAST(JSON_UNQUOTE(JSON_EXTRACT(pr.konfigurasi_json, '$.price')) AS UNSIGNED)) AS basePrice
           FROM resep_buket r JOIN profil_resep_buket pr ON pr.resep_buket_id = r.id
@@ -181,15 +183,60 @@ final class PublicCatalogRepository
         WHERE p.memiliki_varian = 0
       UNION ALL SELECT v.produk_id, v.id, v.sku_varian, v.nama_varian, v.satuan_jual_varian,
         v.harga_rupiah, $variantPrice, v.jumlah_stok_varian, v.ambang_stok_rendah, v.status_varian_utama,
-        v.urutan_tampil, v.berat_gram, 0 FROM varian_produk v JOIN produk parent ON parent.id = v.produk_id
+        v.urutan_tampil, v.berat_gram, 0, parent.wajib_pencatatan_batch FROM varian_produk v JOIN produk parent ON parent.id = v.produk_id
         WHERE parent.memiliki_varian = 1 AND v.status_varian = 'AKTIF')";
+  }
+
+  private function originLocationId(): ?int
+  {
+    if (!AppConfig::boolean('SHIPPING_RATES_ENABLED'))
+    {
+      return null;
+    }
+    $id = filter_var(trim(AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '')), FILTER_VALIDATE_INT,
+      ['options' => ['min_range' => 1]]);
+    return $id === false ? null : (int) $id;
+  }
+
+  private function physicalBalanceSql(?int $originId): string
+  {
+    if ($originId === null)
+    {
+      return 's.balance';
+    }
+    return "COALESCE((SELECT sv.jumlah_stok_saldo FROM stok_varian_produk sv
+      WHERE sv.produk_id = s.productId AND sv.varian_produk_id <=> s.variantId
+        AND sv.lokasi_stok_id = {$originId} LIMIT 1), 0)";
+  }
+
+  private function reservedSql(?int $originId): string
+  {
+    $locationFilter = $originId === null ? '' : " AND r.lokasi_stok_id = {$originId}";
+    return "COALESCE((SELECT SUM(r.kuantitas_direservasi) FROM reservasi_stok_pesanan r
+      WHERE r.produk_id = s.productId AND r.varian_produk_id <=> s.variantId{$locationFilter}
+      AND " . \RylvaGreen\Domain\Stock\Services\StockReservationService::heldSql('r.', $this->now) . '), 0)';
+  }
+
+  private function physicalAvailableSql(): string
+  {
+    $originId = $this->originLocationId();
+    return 'GREATEST(0, ' . $this->physicalBalanceSql($originId) . ' - ' . $this->reservedSql($originId) . ')';
   }
 
   private function availableSql(): string
   {
-    return "GREATEST(0, s.balance - COALESCE((SELECT SUM(r.kuantitas_direservasi) FROM reservasi_stok_pesanan r
-      WHERE r.produk_id = s.productId AND r.varian_produk_id <=> s.variantId
-      AND " . \RylvaGreen\Domain\Stock\Services\StockReservationService::heldSql('r.', $this->now) . '), 0))';
+    $originId = $this->originLocationId();
+    $physical = $this->physicalBalanceSql($originId);
+    $reserved = $this->reservedSql($originId);
+    $batchScope = $originId === null
+      ? "JOIN lokasi_stok ls ON ls.id = b.lokasi_stok_id AND ls.status_aktif = 'AKTIF' WHERE"
+      : "WHERE b.lokasi_stok_id = {$originId} AND";
+    $saleableBatch = "COALESCE((SELECT SUM(b.jumlah_tersisa_batch) FROM batch_persediaan b
+      {$batchScope} b.produk_id = s.productId AND b.varian_produk_id <=> s.variantId
+        AND b.status_batch = 'AKTIF' AND b.jumlah_tersisa_batch > 0
+        AND (b.tanggal_kedaluwarsa IS NULL OR b.tanggal_kedaluwarsa >= DATE({$this->now}))), 0)";
+    $effective = "CASE WHEN s.batchRequired = 1 THEN LEAST({$physical}, {$saleableBatch}) ELSE {$physical} END";
+    return "GREATEST(0, ({$effective}) - {$reserved})";
   }
 
   private function baseWhere(): string

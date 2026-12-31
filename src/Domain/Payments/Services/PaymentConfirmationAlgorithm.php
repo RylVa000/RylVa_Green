@@ -509,11 +509,7 @@ final class PaymentConfirmationAlgorithm
     {
       foreach ($reservations as $row)
       {
-        $ledger->record(['productId' => (int) $row['produk_id'],
-          'variantId' => $row['varian_produk_id'] === null ? null : (int) $row['varian_produk_id'],
-          'locationId' => (int) $row['lokasi_stok_id'], 'type' => 'PENJUALAN', 'delta' => -(int) $row['kuantitas_direservasi'],
-          'reservationId' => (int) $row['id'], 'referenceType' => 'PESANAN', 'referenceId' => $id,
-          'idempotencyKey' => 'sandbox-paid:' . $id . ':' . $row['id'], 'reason' => 'Pembayaran terverifikasi.']);
+        $ledger->commitOrderReservation($row, $id, 'sandbox-paid:' . $id . ':' . $row['id'], 'Pembayaran terverifikasi.');
       }
       return true;
     }

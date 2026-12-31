@@ -108,6 +108,128 @@ final class StockLedgerService
   }
 
   /**
+   * Mengomit satu baris reservasi pesanan ke buku besar stok.
+   * Mendukung produk reguler maupun produk wajib batch dengan alokasi FEFO
+   * (termasuk pemecahan otomatis lintas beberapa batch dalam satu SAVEPOINT atomik).
+   *
+   * @return list<array{ledgerId:int, balanceAfter:int, replayed:bool}>
+   */
+  public function commitOrderReservation(
+    array $reservationRow,
+    int $orderId,
+    string $idempotencyKey,
+    string $reason,
+    ?int $actorId = null
+  ): array
+  {
+    $productId = (int) $reservationRow['produk_id'];
+    $variantId = $reservationRow['varian_produk_id'] === null ? null : (int) $reservationRow['varian_produk_id'];
+    $locationId = (int) $reservationRow['lokasi_stok_id'];
+    $quantity = (int) $reservationRow['kuantitas_direservasi'];
+    $reservationId = (int) $reservationRow['id'];
+    $type = ($reservationRow['metode_pembayaran'] ?? '') === 'COD' ? 'KOMIT_COD' : 'PENJUALAN';
+
+    $run = function () use ($productId, $variantId, $locationId, $quantity, $reservationId, $orderId, $type, $idempotencyKey, $reason, $actorId): array
+    {
+      $product = $this->lockProduct($productId);
+      if ((int) $product['wajib_pencatatan_batch'] !== 1)
+      {
+        return [$this->record([
+          'productId' => $productId,
+          'variantId' => $variantId,
+          'locationId' => $locationId,
+          'type' => $type,
+          'delta' => -$quantity,
+          'reservationId' => $reservationId,
+          'referenceType' => 'PESANAN',
+          'referenceId' => $orderId,
+          'idempotencyKey' => $idempotencyKey,
+          'actorId' => $actorId,
+          'reason' => $reason,
+        ])];
+      }
+
+      $allocations = (new FefoBatchAllocatorService($this->connection))
+        ->allocate($productId, $variantId, $locationId, $quantity);
+      if (count($allocations) === 1)
+      {
+        return [$this->record([
+          'productId' => $productId,
+          'variantId' => $variantId,
+          'locationId' => $locationId,
+          'batchId' => $allocations[0]['batchId'],
+          'type' => $type,
+          'delta' => -$quantity,
+          'reservationId' => $reservationId,
+          'referenceType' => 'PESANAN',
+          'referenceId' => $orderId,
+          'idempotencyKey' => $idempotencyKey,
+          'actorId' => $actorId,
+          'reason' => $reason,
+        ])];
+      }
+
+      // Pemecahan multi-batch atomik: kunci & validasi reservasi, tandai COMMITTED dalam SAVEPOINT aktif
+      // sementara baris produk sudah dikunci FOR UPDATE, lalu catat setiap potongan batch via record().
+      $this->lockReservation([
+        'reservationId' => $reservationId,
+        'productId' => $productId,
+        'variantId' => $variantId,
+        'locationId' => $locationId,
+        'delta' => -$quantity,
+        'type' => $type,
+        'referenceType' => 'PESANAN',
+        'referenceId' => $orderId,
+      ]);
+      $commit = $this->connection->prepare("UPDATE reservasi_stok_pesanan SET status_reservasi = 'COMMITTED',
+        waktu_dikomit = UTC_TIMESTAMP() WHERE id = ?");
+      $commit->execute([$reservationId]);
+
+      $results = [];
+      foreach ($allocations as $slice)
+      {
+        $results[] = $this->record([
+          'productId' => $productId,
+          'variantId' => $variantId,
+          'locationId' => $locationId,
+          'batchId' => $slice['batchId'],
+          'type' => $type,
+          'delta' => -$slice['quantity'],
+          'referenceType' => 'PESANAN',
+          'referenceId' => $orderId,
+          'idempotencyKey' => $idempotencyKey . ':b' . $slice['batchId'],
+          'actorId' => $actorId,
+          'reason' => $reason,
+        ]);
+      }
+      return $results;
+    };
+
+    if ($this->connection->inTransaction())
+    {
+      $savepoint = 'commit_res_' . bin2hex(random_bytes(8));
+      $this->connection->exec('SAVEPOINT ' . $savepoint);
+      try
+      {
+        $results = $run();
+        $this->connection->exec('RELEASE SAVEPOINT ' . $savepoint);
+        return $results;
+      }
+      catch (Throwable $error)
+      {
+        if ($this->connection->inTransaction())
+        {
+          $this->connection->exec('ROLLBACK TO SAVEPOINT ' . $savepoint);
+          $this->connection->exec('RELEASE SAVEPOINT ' . $savepoint);
+        }
+        throw $error;
+      }
+    }
+
+    return (new TransactionManager($this->connection))->run($run);
+  }
+
+  /**
    * @return array{balance:int, reserved:int, available:int}
    */
   public function availability(int $productId, ?int $variantId = null): array

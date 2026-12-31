@@ -77,9 +77,14 @@ final class ProductRepository
       UNION ALL SELECT varian_produk_id, lokasi_stok_id, 0, kuantitas_direservasi
         FROM reservasi_stok_pesanan WHERE produk_id = ? AND $held
       ) stock GROUP BY sku, locationId", [$id, $id]);
-    $item['stockBatches'] = (bool) $row['wajib_pencatatan_batch'] ? $this->rows("SELECT varian_produk_id AS sku, lokasi_stok_id AS location,
-      nomor_kode_batch AS id, tanggal_kedaluwarsa AS expires, jumlah_tersisa_batch AS quantity FROM batch_persediaan
-      WHERE produk_id = ? AND status_batch <> 'KEDALUWARSA_DITARIK' ORDER BY tanggal_kedaluwarsa, id", [$id]) : [];
+    $item['stockBatches'] = (bool) $row['wajib_pencatatan_batch'] ? $this->rows("SELECT b.varian_produk_id AS sku,
+      b.lokasi_stok_id AS location, l.nama_lokasi AS locationName, b.nomor_kode_batch AS id,
+      b.tanggal_kedaluwarsa AS expires, b.jumlah_tersisa_batch AS quantity, b.status_batch AS batchStatus,
+      (b.tanggal_kedaluwarsa IS NOT NULL AND b.tanggal_kedaluwarsa < UTC_DATE()) AS isExpired
+      FROM batch_persediaan b
+      LEFT JOIN lokasi_stok l ON l.id = b.lokasi_stok_id
+      WHERE b.produk_id = ? AND b.status_batch <> 'KEDALUWARSA_DITARIK'
+      ORDER BY b.tanggal_kedaluwarsa, b.id", [$id]) : [];
     $item['version'] = $this->version($id);
     $item['categoryIds'] = array_values(array_unique([(int) $row['kategori_utama_id'],
       ...array_map(static fn (array $category): int => (int) $category['kategori_produk_id'], $this->categories($id))]));

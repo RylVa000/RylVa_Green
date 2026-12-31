@@ -53,6 +53,10 @@ final class CheckoutController
 
   private static function productionGateway(): ?VendorPaymentGatewayAdapter
   {
+    if (self::productionSandboxInterimAvailable())
+    {
+      return self::configuredGateway();
+    }
     $url = parse_url(AppConfig::get('APP_BASE_URL', ''));
     if (!AppConfig::boolean('BACKEND_ENABLED') || !AppConfig::boolean('PAYMENT_ENABLED')
       || AppConfig::get('PAYMENT_MODE') !== 'production' || !function_exists('curl_init')
@@ -63,6 +67,21 @@ final class CheckoutController
       return null;
     }
     return self::configuredGateway();
+  }
+
+  public static function productionSandboxInterimAvailable(): bool
+  {
+    $url = parse_url(AppConfig::get('APP_BASE_URL', ''));
+    return AppConfig::get('APP_ENV') === 'production'
+      && AppConfig::boolean('BACKEND_ENABLED')
+      && AppConfig::boolean('PAYMENT_ENABLED')
+      && AppConfig::boolean('PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION')
+      && AppConfig::boolean('RYLVA_MIDTRANS_SANDBOX')
+      && AppConfig::get('PAYMENT_MODE') === 'sandbox'
+      && function_exists('curl_init')
+      && is_array($url) && ($url['scheme'] ?? '') === 'https' && !empty($url['host'])
+      && !isset($url['user']) && !isset($url['pass']) && !isset($url['query']) && !isset($url['fragment'])
+      && !in_array($url['host'], ['localhost', '127.0.0.1', '[::1]'], true);
   }
 
   private static function configuredGateway(): ?VendorPaymentGatewayAdapter
@@ -90,6 +109,10 @@ final class CheckoutController
 
   public static function sandboxGateway(): ?VendorPaymentGatewayAdapter
   {
+    if (self::productionSandboxInterimAvailable())
+    {
+      return self::configuredGateway();
+    }
     if (AppConfig::get('APP_ENV') === 'production' || !self::available() || !AppConfig::boolean('RYLVA_MIDTRANS_SANDBOX'))
     {
       return null;

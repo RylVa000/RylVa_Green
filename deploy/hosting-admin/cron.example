@@ -1,18 +1,36 @@
-# TEMPLATES ONLY: replace every __...__ value before use.
-# Do not paste a line containing placeholders into the hosting scheduler.
-# Use the actual account paths and release ID from README.md.
-# Choose one timezone in the hosting scheduler; application timestamps remain UTC.
+# TEMPLATES ONLY: ganti __PRIVATE_RELEASE__, __WEB_ROOT__, __PRIVATE_LOGS__, dan __BACKUP_DIR__ sebelum dipakai.
+# Jangan menempel baris yang masih berisi placeholder ke crontab hosting.
+# Seluruh timestamp aplikasi menggunakan UTC; jadwal contoh berikut memakai zona UTC.
 
-# Retry account email every minute (worker limit: 45 seconds / 20 messages).
-* * * * * RYLVA_ENV_FILE=__PRIVATE_RELEASE__/config/.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/notification-retry.php >> __PRIVATE_LOGS__/email-worker.log 2>&1
+# 1. Pengiriman email bisnis, akun & pengingat (setiap 1 menit)
+* * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/business-notifications.php >> __PRIVATE_LOGS__/business-notifications.log 2>&1
 
-# Audit daily at 02:15 WIB when this crontab is configured in UTC (19:15 UTC).
-# If scheduler timezone is Asia/Jakarta, use 15 2 * * * instead.
-15 19 * * * RYLVA_ENV_FILE=__PRIVATE_ENV__/audit-verifier.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php >> __PRIVATE_LOGS__/audit-verifier.log 2>&1
+# 2. Pengulangan antrean email akun (setiap 1 menit, cadangan bila tidak digabung)
+* * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/notification-retry.php >> __PRIVATE_LOGS__/email-worker.log 2>&1
 
-# Initialize an absent FIRST trusted anchor manually after review, never in cron:
-# RYLVA_ENV_FILE=__PRIVATE_ENV__/audit-verifier.env __PHP_CLI__ __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php --initialize-anchor
-# Preserve an existing trusted anchor. Read-only verifier exit 2 means tampering.
-# Monitor nonzero exits AND absence of successful daily runs through the host monitor.
-# Redirecting to a log alone does not provide alert delivery; configure that separately.
-# Stop old jobs and transfer the trusted anchor under maintenance before changing releases.
+# 3. Rekonsiliasi status pembayaran & refund Midtrans (setiap 2 menit — otomatis mengikuti mode Sandbox/Produksi di .env)
+*/2 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/poll-midtrans-payments.php >> __PRIVATE_LOGS__/midtrans-poll.log 2>&1
+
+# 4. Penutupan pesanan belum dibayar yang kedaluwarsa & pelepasan reservasi stok (setiap 5 menit)
+*/5 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/expire-orders.php >> __PRIVATE_LOGS__/expire-orders.log 2>&1
+*/5 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/expire-stock-reservations.php >> __PRIVATE_LOGS__/expire-reservations.log 2>&1
+
+# 5. Pengingat pembayaran, eskalasi PH/komplain, penyelesaian otomatis & pengulangan refund (setiap 15 menit)
+*/15 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/payment-reminder.php >> __PRIVATE_LOGS__/payment-reminder.log 2>&1
+*/15 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/ph-timeout.php >> __PRIVATE_LOGS__/ph-timeout.log 2>&1
+*/15 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/auto-complete-orders.php >> __PRIVATE_LOGS__/auto-complete.log 2>&1
+*/15 * * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/refund-retry.php >> __PRIVATE_LOGS__/refund-retry.log 2>&1
+
+# 6. Verifikasi rantai hash audit log harian (01:15 UTC / 08:15 WIB)
+# Inisialisasi anchor pertama kali dilakukan manual: /usr/bin/php __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php --initialize-anchor
+15 1 * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/audit-chain-verify.php >> __PRIVATE_LOGS__/audit-verifier.log 2>&1
+
+# 7. Pembersihan rate limit, sesi kedaluwarsa, keranjang lama & akun belum terverifikasi (harian 02:30 UTC / 09:30 WIB)
+30 2 * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/purge-rate-limits.php >> __PRIVATE_LOGS__/purge-rate-limits.log 2>&1
+45 2 * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/cleanup-unverified-accounts.php >> __PRIVATE_LOGS__/cleanup-unverified.log 2>&1
+
+# 8. Regenerasi berkas SEO fisik robots.txt & sitemap.xml produksi (harian 03:00 UTC / 10:00 WIB)
+0 3 * * * /usr/bin/php __PRIVATE_RELEASE__/bin/cron/generate-seo-files.php --web-root=__WEB_ROOT__ >> __PRIVATE_LOGS__/generate-seo-files.log 2>&1
+
+# 9. Backup harian database + media privat terverifikasi SHA-256 (03:30 UTC / 10:30 WIB)
+30 3 * * * /usr/bin/php __PRIVATE_RELEASE__/bin/backup-and-restore.php --backup --out=__BACKUP_DIR__ --include-media >> __PRIVATE_LOGS__/backup.log 2>&1

@@ -19,13 +19,13 @@ final class PageMetadata
   private const DOMAIN_METADATA = [
     'TANAMAN_HIAS' => [
       'label' => 'Tanaman Hias',
-      'title' => 'Tanaman Hias | RylVa Green',
-      'description' => 'Jelajahi koleksi tanaman hias indoor dan outdoor RylVa Green lengkap dengan panduan perawatan.',
+      'title' => 'Tanaman Hias Bandung | RylVa Green',
+      'description' => 'Beli tanaman hias indoor dan outdoor berkualitas di toko tanaman Bandung RylVa Green lengkap dengan panduan perawatan.',
     ],
     'FLORIST_DAN_BUKET' => [
       'label' => 'Buket Bunga & Florist',
-      'title' => 'Buket Bunga & Florist | RylVa Green',
-      'description' => 'Temukan pilihan buket bunga segar dan rangkaian florist RylVa Green untuk berbagai momen spesial.',
+      'title' => 'Buket Bunga & Florist Bandung | RylVa Green',
+      'description' => 'Pesan buket bunga segar, rangkaian vas, dan buket kustom dari florist Bandung RylVa Green dengan pengiriman instan & same-day.',
     ],
     'POT_DAN_VAS' => [
       'label' => 'Pot & Vas',
@@ -627,9 +627,12 @@ final class PageMetadata
     return [
       '@context' => 'https://schema.org',
       '@type' => 'Florist',
+      'additionalType' => 'https://schema.org/GardenStore',
       '@id' => $origin . '/#florist',
       'name' => $data['siteName'],
-      'description' => 'Toko tanaman hias, buket bunga segar, buket kustom, dan perlengkapan berkebun di Bandung, Jawa Barat.',
+      'alternateName' => ['RylVa Green Bandung', 'Toko Tanaman Bandung RylVa Green'],
+      'description' => 'Toko tanaman hias, florist, buket bunga segar, buket kustom, pot, media tanam, dan perlengkapan berkebun di Bandung, Jawa Barat.',
+      'keywords' => 'RylVa Green, toko tanaman bandung, toko tanaman hias bandung, florist bandung, buket bunga bandung, buket kustom bandung, perlengkapan berkebun bandung',
       'url' => $origin . '/',
       'image' => $origin . $data['image'],
       'logo' => $origin . self::SQUARE_LOGO_PATH,
@@ -643,8 +646,11 @@ final class PageMetadata
         'addressCountry' => 'ID',
       ],
       'areaServed' => [
-        '@type' => 'Country',
-        'name' => 'Indonesia',
+        ['@type' => 'City', 'name' => 'Bandung'],
+        ['@type' => 'AdministrativeArea', 'name' => 'Bandung Barat'],
+        ['@type' => 'City', 'name' => 'Cimahi'],
+        ['@type' => 'AdministrativeArea', 'name' => 'Jawa Barat'],
+        ['@type' => 'Country', 'name' => 'Indonesia'],
       ],
       'openingHoursSpecification' => [
         [
@@ -687,7 +693,8 @@ final class PageMetadata
         '@type' => 'Organization',
         '@id' => $origin . '/#organization',
         'name' => $data['siteName'],
-        'description' => 'Toko online tanaman hias, buket bunga segar, buket kustom, dan perlengkapan berkebun di Bandung, Indonesia.',
+        'alternateName' => 'RylVa Green Bandung',
+        'description' => 'Toko tanaman hias, florist, buket bunga segar, buket kustom, dan perlengkapan berkebun di Bandung, Indonesia.',
         'url' => $origin . '/',
         'logo' => [
           '@type' => 'ImageObject',

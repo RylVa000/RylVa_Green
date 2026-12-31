@@ -2880,8 +2880,8 @@ html[data-backend-enabled="true"] .home-toast.is-toast-live .home-icon-button sv
   color: inherit;
 }
 
-/* Lapisan isian hijau horizontal yang menyurut perlahan & merata per detik (kanan -> kiri)
-   dengan cerminan teks/tautan/ikon putih presisi piksel di dalam area hijau */
+/* Lapisan isian hijau horizontal yang terisi perlahan & merata per detik dari kiri ke kanan
+   (garis tipis kiri -> penuh hijau mengikuti arah baca) dengan cerminan teks/tautan/ikon putih presisi piksel */
 html[data-backend-enabled="true"] .home-toast.is-toast-live .home-toast-fill
 {
   position: absolute;
@@ -2900,8 +2900,8 @@ html[data-backend-enabled="true"] .home-toast.is-toast-live .home-toast-fill
   pointer-events: none;
   user-select: none;
   will-change: clip-path;
-  clip-path: inset(0 0% 0 0);
-  animation: rylvaToastSweepX var(--toast-duration, 6000ms) linear forwards;
+  clip-path: inset(0 calc(100% - 4px) 0 0);
+  animation: rylvaToastFillLeftToRight var(--toast-duration, 6000ms) linear forwards;
 }
 
 html[data-backend-enabled="true"] .home-toast.is-toast-live .home-toast-fill > span,
@@ -2918,13 +2918,13 @@ html[data-backend-enabled="true"] .home-toast.is-toast-live .home-toast-fill > .
   color: #ffffff !important;
 }
 
-/* Varian tetap tampil (Undo / Sticky) — menyurut horizontal perlahan ke garis aksen kiri stabil */
+/* Varian tetap tampil (Undo / Sticky) — garis tipis aksen kiri muncul halus lalu menetap agar tetap terbaca */
 html[data-backend-enabled="true"] .home-toast.is-toast-live.is-toast-sticky .home-toast-fill
 {
-  animation: rylvaToastSweepStickyX 1800ms linear forwards;
+  animation: rylvaToastAccentLeft 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Varian peringatan / error / offline — aksen marun botani kontras tinggi */
+/* Varian peringatan / error / offline — aksen marun botani kontras tinggi di tepi kiri */
 html[data-backend-enabled="true"] .home-toast.is-toast-live.is-toast-alert
 {
   border-color: rgba(155, 44, 56, 0.36);
@@ -2933,7 +2933,7 @@ html[data-backend-enabled="true"] .home-toast.is-toast-live.is-toast-alert
 html[data-backend-enabled="true"] .home-toast.is-toast-live.is-toast-alert .home-toast-fill
 {
   background: #9b2c38;
-  animation: rylvaToastSweepStickyX 1800ms linear forwards;
+  animation: rylvaToastAccentLeft 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 html[data-backend-enabled="true"] .home-toast.is-toast-live.is-toast-alert > a,
@@ -2982,27 +2982,24 @@ html[data-backend-enabled="true"] .home-toast.is-toast-paused .home-toast-fill
   }
 }
 
-@keyframes rylvaToastSweepX
+@keyframes rylvaToastFillLeftToRight
 {
   0%
-  {
-    clip-path: inset(0 0% 0 0);
-  }
-  96%
   {
     clip-path: inset(0 calc(100% - 4px) 0 0);
   }
+  96%,
   100%
   {
-    clip-path: inset(0 calc(100% - 2px) 0 0);
+    clip-path: inset(0 0% 0 0);
   }
 }
 
-@keyframes rylvaToastSweepStickyX
+@keyframes rylvaToastAccentLeft
 {
   0%
   {
-    clip-path: inset(0 0% 0 0);
+    clip-path: inset(0 100% 0 0);
   }
   100%
   {

@@ -608,14 +608,30 @@
     return `
       <section class="checkout-panel checkout-products" data-figma-node="395:157">
         ${panelHeading("Produk Pesanan", "bag")}
-        ${context.items.map((item) => `
-          <article class="checkout-product" data-line-id="${escapeHtml(item.lineId)}">
+        ${context.items.map((item) =>
+        {
+          const maxQty = maximumFor(item);
+          const shortageReason = item.stockIssue?.reason
+            || (!item.available || item.configurationValid === false
+              ? "Produk tidak tersedia. Hapus atau sesuaikan di Keranjang."
+              : (item.quantity > maxQty
+                ? (maxQty <= 0 ? "Stok di gudang asal sedang habis." : "Stok tersedia hanya " + maxQty + " unit.")
+                : ""));
+          const isShortage = Boolean(shortageReason);
+          const badgeLabel = isShortage
+            ? ((item.stockIssue?.available ?? maxQty) <= 0 ? "Stok habis" : "Stok kurang")
+            : "";
+          return `
+          <article class="checkout-product ${isShortage ? "is-stock-shortage" : ""}" data-line-id="${escapeHtml(item.lineId)}">
             <div class="checkout-product-row">
               <div class="checkout-product-image">
                 <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" width="104" height="120">
               </div>
               <div class="checkout-product-copy">
-                <h3>${escapeHtml(item.name)}</h3>
+                <div class="checkout-product-title-row">
+                  <h3>${escapeHtml(item.name)}</h3>
+                  ${isShortage ? `<span class="checkout-shortage-badge">${escapeHtml(badgeLabel)}</span>` : ""}
+                </div>
                 <p class="checkout-helper">${escapeHtml([item.variant, item.attributes].filter(Boolean).join(", "))}</p>
                 ${item.configuration ? `
                   <details>
@@ -626,7 +642,7 @@
                     ${button("cart", "Ubah di Keranjang")}
                   </details>` : ""}
                 <p class="checkout-unit-price">${money(item.price)}<span> / ${escapeHtml(item.unit)}</span></p>
-                ${!item.available || item.configurationValid === false ? '<p class="checkout-error">Tidak tersedia. Hapus atau sesuaikan di Keranjang.</p>' : ""}
+                ${isShortage ? `<p class="checkout-error checkout-shortage-reason">${escapeHtml(shortageReason)} ${(item.stockIssue?.available ?? maxQty) > 0 ? "Kurangi jumlah atau hapus item ini untuk melanjutkan." : "Hapus item ini agar pengiriman dapat dihitung."}</p>` : ""}
               </div>
               <div class="checkout-product-controls">
                 <button class="checkout-icon-button" type="button" data-checkout-action="remove-item" data-id="${escapeHtml(item.lineId)}"
@@ -637,9 +653,9 @@
                   <label class="visually-hidden" for="quantity-${escapeHtml(item.lineId)}">Jumlah ${escapeHtml(item.name)}</label>
                   <input id="quantity-${escapeHtml(item.lineId)}" data-quantity="${escapeHtml(item.lineId)}" type="text"
                     inputmode="numeric" value="${escapeHtml(quantityDrafts.get(item.lineId) ?? item.quantity)}"
-                    aria-invalid="${fieldErrors.has(item.lineId)}" aria-describedby="quantity-error-${escapeHtml(item.lineId)}">
+                    aria-invalid="${fieldErrors.has(item.lineId) || isShortage}" aria-describedby="quantity-error-${escapeHtml(item.lineId)}">
                   <button type="button" data-checkout-action="increase" data-id="${escapeHtml(item.lineId)}"
-                    aria-label="Tambah jumlah ${escapeHtml(item.name)}" ${item.quantity >= maximumFor(item) ? "disabled" : ""}>+</button>
+                    aria-label="Tambah jumlah ${escapeHtml(item.name)}" ${item.quantity >= maxQty ? "disabled" : ""}>+</button>
                 </div>
                 <p class="checkout-line-total">${money(item.price * item.quantity)}</p>
               </div>
@@ -650,7 +666,8 @@
               <label class="visually-hidden" for="note-${escapeHtml(item.lineId)}">Catatan untuk ${escapeHtml(item.name)}</label>
               <textarea id="note-${escapeHtml(item.lineId)}" data-note="${escapeHtml(item.lineId)}" rows="2" maxlength="200">${escapeHtml(item.note || "")}</textarea>
             </details>
-          </article>`).join("")}
+          </article>`;
+        }).join("")}
         <div class="checkout-gift">
           ${context.items.some((item) => item.hasBouquetCard)
             ? '<p class="checkout-helper">Pesan kartu buket sudah tercantum pada rincian rakitan. Kartu pesanan di bawah terpisah dan bersifat opsional.</p>' : ""}
@@ -920,7 +937,7 @@
         context.items.forEach((item) =>
         {
           const { price, basePrice, availableStock, available } = latest.get(item.lineId);
-          Object.assign(item, { price, basePrice, availableStock, available });
+          Object.assign(item, { price, basePrice, availableStock, available, stockIssue: null });
         });
         context.services = next.services;
         if (next.need_area_selection)
@@ -964,9 +981,28 @@
             return;
           }
         }
-        if (shippingMessage)
+        const unavailableList = Array.isArray(error.unavailableItems) ? error.unavailableItems : [];
+        if (unavailableList.length)
         {
-          shippingMessage.textContent = "Pilihan kurir belum dapat dimuat. Perbarui rincian untuk mencoba lagi.";
+          const issueMap = new Map(unavailableList.map((entry) => [entry.lineId, entry]));
+          context.items.forEach((item) =>
+          {
+            const issue = issueMap.get(item.lineId) || null;
+            item.stockIssue = issue;
+            if (issue && Number.isSafeInteger(issue.available))
+            {
+              item.availableStock = Math.max(0, issue.available);
+            }
+          });
+          pendingQuote = false;
+          render();
+        }
+        const refreshedShippingMessage = document.getElementById("checkout-shipping-message");
+        if (refreshedShippingMessage)
+        {
+          refreshedShippingMessage.textContent = unavailableList.length
+            ? "Kurangi jumlah atau hapus produk bertanda abu-abu agar pilihan kurir dapat dimuat."
+            : "Pilihan kurir belum dapat dimuat. Perbarui rincian untuk mencoba lagi.";
         }
         feedback(error.message, "warning", "requote");
       }

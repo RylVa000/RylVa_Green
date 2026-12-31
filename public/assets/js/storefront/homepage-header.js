@@ -222,8 +222,15 @@ window.RylvaHomepageHeader = (() =>
         total.replaceChildren();
         return;
       }
-      cartBody.innerHTML = items.map((item) => `
-        <article class="home-mini-cart-item">
+      cartBody.innerHTML = items.map((item) =>
+      {
+        const isOut = !item.available || (Number.isInteger(item.availableStock) && item.availableStock < 1);
+        const isShort = Boolean(snapshot.live) && (isOut
+          || (Number.isInteger(item.availableStock) && item.quantity > item.availableStock)
+          || Boolean(item.stockIssue));
+        const badge = !item.available ? "Tidak tersedia" : isOut ? "Stok habis" : "Stok kurang";
+        return `
+        <article class="home-mini-cart-item${isShort ? " is-stock-shortage" : ""}">
           <div class="home-mini-cart-image">
             ${item.image ? `<img src="${escapeHtml(item.image)}" width="72" height="90" alt="${escapeHtml(item.name)}">` : ""}
           </div>
@@ -236,6 +243,7 @@ window.RylvaHomepageHeader = (() =>
                   ${snapshot.live && !item.slug ? "disabled" : ""}`}>
               ${escapeHtml(item.name)}
             </button>
+            ${isShort ? `<span class="home-mini-shortage-badge">${escapeHtml(badge)}</span>` : ""}
             <p class="home-panel-muted">${escapeHtml(item.variant || "Standar")}</p>
             ${item.basePrice > item.price ? `<del>${money(item.basePrice)}</del>` : ""}
             <p class="home-mini-cart-price">${money(item.price)}</p>
@@ -247,7 +255,8 @@ window.RylvaHomepageHeader = (() =>
               <svg width="20" height="20" aria-hidden="true"><use href="#home-trash-icon"></use></svg>
             </button>
           </div>
-        </article>`).join("\n");
+        </article>`;
+      }).join("\n");
       const validPrices = items.every((item) => Number.isSafeInteger(item.price) && item.price >= 0);
       const amount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
       total.innerHTML = `

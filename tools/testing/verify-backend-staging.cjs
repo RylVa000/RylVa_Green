@@ -64,7 +64,7 @@ async function verify()
   const configuration = await response.json();
   check(configuration.isPreview === false && /^[a-f0-9]{64}$/.test(configuration.csrfToken),
     "The account runtime creates a real server-side session and CSRF context");
-  check(configuration.policyVersion === "2026-10-18" && configuration.registrationAvailable === true,
+  check(configuration.policyVersion === "2026-12-31" && configuration.registrationAvailable === true,
     "Registration is bound to the approved policy version and configured email transport");
   check(configuration.captcha?.provider === "turnstile" && Boolean(configuration.captcha.siteKey),
     "The runtime exposes the public Turnstile configuration without its secret");

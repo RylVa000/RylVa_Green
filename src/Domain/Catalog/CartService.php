@@ -221,19 +221,47 @@ final class CartService
         continue;
       }
       $sku = $skus[$key] ?? null;
+      $availableStock = (int) ($sku['availableStock'] ?? 0);
+      $physicalAvailable = (int) ($sku['physicalAvailableStock'] ?? $availableStock);
+      $unit = strtolower($sku['unit'] ?? '');
+      $unitLabel = $unit !== '' ? $unit : 'unit';
+      $batchShortage = $sku !== null && !empty($sku['batchRequired']) && $availableStock < $physicalAvailable;
+      $issue = '';
+      $stockIssue = null;
+      if ($sku === null)
+      {
+        $issue = 'Produk ini sedang tidak tersedia atau sudah tidak tayang. Hapus untuk melanjutkan Checkout.';
+        $stockIssue = ['available' => 0, 'reason' => $issue];
+      }
+      elseif ($availableStock < 1)
+      {
+        $issue = $batchShortage
+          ? 'Stok batch layak jual habis atau kedaluwarsa. Hapus item ini untuk melanjutkan Checkout.'
+          : 'Stok produk sedang habis. Hapus item ini untuk melanjutkan Checkout.';
+        $stockIssue = ['available' => 0, 'reason' => $issue];
+      }
+      elseif ($line['quantity'] > $availableStock)
+      {
+        $issue = $batchShortage
+          ? 'Stok batch layak jual tersisa ' . $availableStock . ' ' . $unitLabel . '. Kurangi jumlah agar dapat di-checkout.'
+          : 'Stok tersedia tersisa ' . $availableStock . ' ' . $unitLabel . '. Kurangi jumlah agar dapat di-checkout.';
+        $stockIssue = ['available' => $availableStock, 'reason' => $issue];
+      }
       $items[] = [
         'lineId' => $key, 'productId' => (string) $line['productId'],
         'variantId' => $line['variantId'] === null ? null : (string) $line['variantId'],
         'quantity' => $line['quantity'], 'name' => $sku['productName'] ?? 'Produk tidak tersedia',
         'variant' => $line['variantId'] === null ? '' : ($sku['name'] ?? 'Varian tidak tersedia'),
         'sku' => $sku['sku'] ?? '', 'attributes' => $sku['sku'] ?? '', 'slug' => $sku['slug'] ?? null,
-        'unit' => strtolower($sku['unit'] ?? ''), 'available' => $sku !== null,
+        'unit' => $unit, 'available' => $sku !== null,
         'handling' => ($sku['handling'] ?? '') === 'MUDAH_LAYU' ? 'perishable' : 'durable',
-        'availableStock' => (int) ($sku['availableStock'] ?? 0),
+        'availableStock' => $availableStock,
         'price' => $sku === null ? null : (int) $sku['price'],
         'basePrice' => $sku === null ? null : (int) $sku['basePrice'],
         'image' => isset($sku['imageKey']) ? '/catalog/image?key=' . rawurlencode($sku['imageKey']) : null,
-        'selected' => $sku !== null && (int) $sku['availableStock'] >= $line['quantity']
+        'selected' => $sku !== null && $availableStock >= $line['quantity'],
+        ...($issue !== '' ? ['issue' => $issue] : []),
+        ...($stockIssue !== null ? ['stockIssue' => $stockIssue] : []),
       ];
     }
     return ['items' => $items, 'mode' => $owner === null ? 'guest' : 'account',

@@ -69,6 +69,10 @@
     }
     if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > maximumFor(item))
     {
+      if (repository.live && (item.stockIssue?.reason || item.issue))
+      {
+        return item.stockIssue?.reason || item.issue;
+      }
       return "Jumlah perlu disesuaikan. Maksimal " + maximumFor(item) + " " + item.unit + " untuk item ini.";
     }
     return "";
@@ -213,6 +217,9 @@
     const disabled = pending || stale || uncertain;
     const maxQuantity = maximumFor(item);
     const hasDiscount = validPrice(item) && item.basePrice > item.price;
+    const isOutOfStock = !item.available || !Number.isInteger(item.availableStock) || item.availableStock < 1;
+    const isStockShortage = repository.live && (isOutOfStock || item.quantity > maxQuantity || Boolean(item.stockIssue));
+    const shortageBadge = !item.available ? "Tidak tersedia" : item.availableStock < 1 ? "Stok habis" : "Stok kurang";
     const issue = fieldError || problem || item.changeMessage
       || (item.availableStock <= cart.limits.lowStock ? "Stok terbatas: " + item.availableStock + " " + item.unit + "." : "");
     const photo = !item.image || failedImages.has(item.lineId)
@@ -220,7 +227,7 @@
       : `<img src="${escapeHtml(item.image)}" data-product="${escapeHtml(item.imageKey)}"
           data-cart-image="${lineId}" alt="${name}" loading="eager">`;
     return `
-      <article class="cart-item" id="cart-item-${lineId}" aria-labelledby="cart-name-${lineId}"
+      <article class="cart-item${isStockShortage ? " is-stock-shortage" : ""}${isStockShortage && isOutOfStock ? " is-out-of-stock" : ""}" id="cart-item-${lineId}" aria-labelledby="cart-name-${lineId}"
         aria-busy="${pending}">
         <label class="cart-check">
           <input type="checkbox" data-cart-select="${lineId}" id="cart-select-${lineId}"
@@ -230,9 +237,14 @@
         </label>
         <div class="cart-photo">${photo}</div>
         <div class="cart-product-copy">
-          <h3 class="cart-product-name" id="cart-name-${lineId}">
+          ${isStockShortage ? `<div class="cart-product-title-row">
+            <h3 class="cart-product-name" id="cart-name-${lineId}">
+              <button type="button" data-cart-action="product" data-line-id="${lineId}">${name}</button>
+            </h3>
+            <span class="cart-shortage-badge">${escapeHtml(shortageBadge)}</span>
+          </div>` : `<h3 class="cart-product-name" id="cart-name-${lineId}">
             <button type="button" data-cart-action="product" data-line-id="${lineId}">${name}</button>
-          </h3>
+          </h3>`}
           <p class="cart-variant">${escapeHtml(item.variant)} <span>${escapeHtml(item.attributes)}</span></p>
           ${item.configuration ? `
             <details class="cart-config">
@@ -262,15 +274,15 @@
             <div class="cart-stepper" role="group" aria-label="Jumlah ${name}">
               <button type="button" data-cart-action="decrease" data-line-id="${lineId}"
                 id="cart-decrease-${lineId}" aria-label="Kurangi jumlah ${name}"
-                ${disabled || !item.available || item.quantity <= 1 ? "disabled" : ""}>−</button>
+                ${disabled || isOutOfStock || item.quantity <= 1 ? "disabled" : ""}>−</button>
               <label class="visually-hidden" for="cart-quantity-${lineId}">Jumlah ${name}, maksimal ${maxQuantity}</label>
               <input id="cart-quantity-${lineId}" data-cart-quantity="${lineId}" type="text"
                 inputmode="numeric" pattern="[0-9]*" maxlength="${repository.live ? 7 : 4}" autocomplete="off"
                 value="${escapeHtml(draft)}" aria-describedby="cart-feedback-${lineId}"
-                aria-invalid="${Boolean(fieldError)}" ${disabled || !item.available ? "disabled" : ""}>
+                aria-invalid="${Boolean(fieldError)}" ${disabled || isOutOfStock ? "disabled" : ""}>
               <button type="button" data-cart-action="increase" data-line-id="${lineId}"
                 id="cart-increase-${lineId}" aria-label="Tambah jumlah ${name}"
-                ${disabled || !item.available || item.quantity >= maxQuantity ? "disabled" : ""}>+</button>
+                ${disabled || isOutOfStock || item.quantity >= maxQuantity ? "disabled" : ""}>+</button>
             </div>
           </div>
         </div>

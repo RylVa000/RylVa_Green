@@ -14,6 +14,7 @@ use RylvaGreen\Domain\Catalog\CartService;
 use RylvaGreen\Domain\Catalog\PublicCatalogRepository;
 use RylvaGreen\Domain\Catalog\TaxonomyInput;
 use RylvaGreen\Domain\Settings\SystemParameterStore;
+use RylvaGreen\Domain\Stock\Services\FefoBatchAllocatorService;
 use RylvaGreen\Domain\Stock\Services\StockLedgerService;
 use RylvaGreen\Domain\Stock\Services\StockReservationService;
 use RylvaGreen\Domain\Payments\Services\PaymentConfirmationAlgorithm;
@@ -47,6 +48,13 @@ final class CheckoutService
   public function state(int $owner): array
   {
     $cart = $this->cart->read($owner);
+    $shipping = AppConfig::boolean('SHIPPING_RATES_ENABLED')
+      ? require dirname(__DIR__, 3) . '/config/shipping_config.php' : null;
+    $originLocationId = $shipping['originLocationId'] ?? null;
+    if ($originLocationId !== null && !empty($cart['items']))
+    {
+      $cart['items'] = $this->annotateOriginAvailability($cart['items'], (int) $originLocationId);
+    }
     return ['cart' => $cart, 'addresses' => (new CustomerAddressService($this->connection))->list($owner),
       'addressLimit' => $this->parameters->value('P-26')['addresses'], 'giftLimit' => $this->parameters->value('P-10')['characters'],
       'schedule' => (new DeliverySchedule($this->connection))->state($cart['items']),
@@ -177,10 +185,29 @@ final class CheckoutService
         }
         elseif ($cod)
         {
-          $ledger->record(['productId' => (int) $item['productId'], 'variantId' => $item['variantId'] === null ? null : (int) $item['variantId'],
-            'locationId' => $data['locationId'], 'type' => 'KOMIT_COD', 'delta' => -$item['quantity'],
-            'referenceType' => 'PESANAN', 'referenceId' => $orderId, 'idempotencyKey' => 'checkout-cod-' . $orderId . '-' . $item['lineId'],
-            'actorId' => $owner, 'reason' => 'Komit COD checkout lokal']);
+          $productId = (int) $item['productId'];
+          $variantId = $item['variantId'] === null ? null : (int) $item['variantId'];
+          if (!empty($item['batchRequired']))
+          {
+            $allocations = (new FefoBatchAllocatorService($connection))
+              ->allocate($productId, $variantId, $data['locationId'], (int) $item['quantity']);
+            foreach ($allocations as $slice)
+            {
+              $ledger->record(['productId' => $productId, 'variantId' => $variantId,
+                'locationId' => $data['locationId'], 'batchId' => $slice['batchId'],
+                'type' => 'KOMIT_COD', 'delta' => -$slice['quantity'],
+                'referenceType' => 'PESANAN', 'referenceId' => $orderId,
+                'idempotencyKey' => 'checkout-cod-' . $orderId . '-' . $item['lineId'] . '-b' . $slice['batchId'],
+                'actorId' => $owner, 'reason' => 'Komit COD checkout (FEFO batch)']);
+            }
+          }
+          else
+          {
+            $ledger->record(['productId' => $productId, 'variantId' => $variantId,
+              'locationId' => $data['locationId'], 'type' => 'KOMIT_COD', 'delta' => -$item['quantity'],
+              'referenceType' => 'PESANAN', 'referenceId' => $orderId, 'idempotencyKey' => 'checkout-cod-' . $orderId . '-' . $item['lineId'],
+              'actorId' => $owner, 'reason' => 'Komit COD checkout lokal']);
+          }
         }
         else
         {
@@ -236,16 +263,28 @@ final class CheckoutService
     $skus = (new PublicCatalogRepository($this->connection))->cartSkus(array_values(array_unique(array_column($selection, 'productId'))));
     $items = [];
     $productUnits = [];
+    $skuShortages = [];
     foreach ($selection as $item)
     {
       if (isset($item['configurationDraft']))
       {
         $bouquets = new BouquetOrders($this->connection);
         $quote = $bouquets->quote([...$item['configurationDraft'], 'quantity' => $item['quantity']]);
+        $maxBouquet = $bouquets->available($quote['needs']);
         if (!$item['available'] || $quote['version'] !== $item['configurationRevision'] || $quote['unitPrice'] !== $item['price']
-          || $item['quantity'] > $bouquets->available($quote['needs']))
+          || $item['quantity'] > $maxBouquet)
         {
-          throw new HttpException(409, 'CHECKOUT_CHANGED', 'Rakitan buket berubah atau bahan belum mencukupi. Periksa keranjang.');
+          $skuShortages[] = [
+            'lineId' => $item['lineId'],
+            'name' => $item['name'],
+            'variant' => $item['variant'] ?? '',
+            'requested' => (int) $item['quantity'],
+            'available' => max(0, $maxBouquet),
+            'reason' => $maxBouquet <= 0
+              ? 'Bahan rakitan buket sedang habis.'
+              : 'Bahan rakitan buket mencukupi maksimal ' . $maxBouquet . ' unit.',
+          ];
+          continue;
         }
         $id = $item['productId'];
         $productUnits[$id] = ($productUnits[$id] ?? 0) + $item['quantity'];
@@ -256,16 +295,43 @@ final class CheckoutService
       $sku = $skus[$item['lineId']] ?? null;
       if ($sku === null || $item['quantity'] > (int) $sku['availableStock'])
       {
-        throw new HttpException(409, 'CHECKOUT_CHANGED', 'Stok atau status salah satu SKU berubah. Periksa keranjang.');
-      }
-      if ((bool) $sku['batchRequired'])
-      {
-        throw new HttpException(422, 'CHECKOUT_BATCH_REQUIRED', 'SKU yang memerlukan alokasi batch belum tersedia untuk checkout lokal.');
+        $avail = $sku === null ? 0 : max(0, (int) $sku['availableStock']);
+        $physicalAvail = $sku === null ? 0 : max(0, (int) ($sku['physicalAvailableStock'] ?? $avail));
+        $batchShortage = $sku !== null && !empty($sku['batchRequired']) && $avail < $physicalAvail;
+        $reason = $batchShortage
+          ? ($avail <= 0
+            ? 'Stok batch layak jual di gudang asal habis atau kedaluwarsa.'
+            : 'Stok batch layak jual di gudang asal tersisa ' . $avail . ' unit.')
+          : ($avail <= 0
+            ? 'Stok produk sedang habis atau tidak aktif.'
+            : 'Stok produk tersisa ' . $avail . ' unit.');
+        $skuShortages[] = [
+          'lineId' => $item['lineId'],
+          'name' => $item['name'],
+          'variant' => $item['variant'] ?? '',
+          'requested' => (int) $item['quantity'],
+          'available' => $avail,
+          'reason' => $reason,
+        ];
+        continue;
       }
       $id = $item['productId'];
       $productUnits[$id] = ($productUnits[$id] ?? 0) + $item['quantity'];
       $items[] = [...$item, 'price' => (int) $sku['price'], 'basePrice' => (int) $sku['basePrice'],
-        'weight' => (int) $sku['weight'], 'productType' => $sku['productType']];
+        'weight' => (int) $sku['weight'], 'productType' => $sku['productType'], 'batchRequired' => (bool) $sku['batchRequired']];
+    }
+    if ($skuShortages !== [])
+    {
+      $labels = array_map(
+        static fn (array $s): string => $s['name'] . ' (tersedia ' . $s['available'] . ')',
+        $skuShortages
+      );
+      throw new HttpException(
+        409,
+        'CHECKOUT_CHANGED',
+        'Stok tidak mencukupi untuk: ' . implode(', ', $labels) . '. Kurangi jumlah atau hapus item bertanda abu-abu.',
+        ['unavailableItems' => $skuShortages]
+      );
     }
     $limits = $this->parameters->value('P-05');
     if (max($productUnits) > $limits['perProduct'] || array_sum($productUnits) > $limits['perOrder'])
@@ -429,33 +495,185 @@ final class CheckoutService
       }
     }
     $bouquets = new BouquetOrders($this->connection);
+    $bestShortages = null;
     foreach ($locations as $location)
     {
-      if ($bouquetNeeds && !$bouquets->availableAt($bouquetNeeds, (int) $location['id'], 1))
+      $locId = (int) $location['id'];
+      $shortages = $this->locationShortages($items, $locId, $held, $bouquets);
+      if ($shortages === [])
+      {
+        return $locId;
+      }
+      if ($bestShortages === null || count($shortages) < count($bestShortages))
+      {
+        $bestShortages = $shortages;
+      }
+    }
+    $shortages = $bestShortages ?? [];
+    $labels = array_map(
+      static fn (array $s): string => $s['name'] . ' (tersedia ' . $s['available'] . ')',
+      $shortages
+    );
+    $detailText = $labels !== [] ? ' untuk: ' . implode(', ', $labels) : '';
+    throw new HttpException(
+      409,
+      'CHECKOUT_CHANGED',
+      ($origin === null
+        ? 'Stok di satu lokasi pengiriman belum mencukupi' . $detailText . '. Kurangi jumlah atau hapus item bertanda abu-abu.'
+        : 'Stok di gudang asal belum mencukupi' . $detailText . '. Kurangi jumlah atau hapus item bertanda abu-abu.'),
+      ['unavailableItems' => $shortages]
+    );
+  }
+
+  /**
+   * @return list<array{lineId:string, name:string, variant:string, requested:int, available:int, reason:string}>
+   */
+  private function locationShortages(array $items, int $locationId, string $held, BouquetOrders $bouquets): array
+  {
+    $shortages = [];
+    $allocator = new FefoBatchAllocatorService($this->connection);
+    foreach ($items as $item)
+    {
+      if (isset($item['bouquetQuote']))
+      {
+        $needs = $item['bouquetQuote']['needs'] ?? [];
+        $availBouquet = (int) $item['quantity'];
+        if ($needs !== [] && !$bouquets->availableAt($needs, $locationId, $availBouquet))
+        {
+          $availBouquet = 0;
+          for ($q = (int) $item['quantity'] - 1; $q >= 1; $q--)
+          {
+            if ($bouquets->availableAt($needs, $locationId, $q))
+            {
+              $availBouquet = $q;
+              break;
+            }
+          }
+        }
+        if ($availBouquet < (int) $item['quantity'])
+        {
+          $shortages[] = [
+            'lineId' => (string) $item['lineId'],
+            'name' => (string) $item['name'],
+            'variant' => (string) ($item['variant'] ?? ''),
+            'requested' => (int) $item['quantity'],
+            'available' => max(0, $availBouquet),
+            'reason' => $availBouquet <= 0
+              ? 'Bahan rakitan buket di gudang asal sedang habis.'
+              : 'Bahan buket di gudang asal cukup untuk ' . $availBouquet . ' unit.',
+          ];
+        }
+        continue;
+      }
+
+      $balance = $this->rows("SELECT s.jumlah_stok_saldo - COALESCE((SELECT SUM(r.kuantitas_direservasi)
+        FROM reservasi_stok_pesanan r WHERE r.produk_id = s.produk_id AND r.varian_produk_id <=> s.varian_produk_id
+        AND r.lokasi_stok_id = s.lokasi_stok_id AND $held), 0) AS available
+        FROM stok_varian_produk s WHERE s.produk_id = ? AND s.varian_produk_id <=> ? AND s.lokasi_stok_id = ?",
+        [$item['productId'], $item['variantId'], $locationId]);
+      $locAvailable = max(0, (int) ($balance[0]['available'] ?? 0));
+      $effective = $locAvailable;
+      $batchShortage = false;
+      if (!empty($item['batchRequired']))
+      {
+        $batchAvailable = $allocator->saleableAvailable(
+          (int) $item['productId'],
+          $item['variantId'] === null ? null : (int) $item['variantId'],
+          $locationId
+        );
+        if ($batchAvailable < $effective)
+        {
+          $effective = $batchAvailable;
+          $batchShortage = true;
+        }
+      }
+      if ($effective < (int) $item['quantity'])
+      {
+        $reason = $batchShortage
+          ? ($effective <= 0
+            ? 'Stok batch layak jual di gudang asal habis atau kedaluwarsa.'
+            : 'Stok batch layak jual di gudang asal tersisa ' . $effective . ' unit.')
+          : ($effective <= 0
+            ? 'Stok di gudang asal sedang habis.'
+            : 'Stok di gudang asal tersisa ' . $effective . ' unit.');
+        $shortages[] = [
+          'lineId' => (string) $item['lineId'],
+          'name' => (string) $item['name'],
+          'variant' => (string) ($item['variant'] ?? ''),
+          'requested' => (int) $item['quantity'],
+          'available' => $effective,
+          'reason' => $reason,
+        ];
+      }
+    }
+    return $shortages;
+  }
+
+  private function annotateOriginAvailability(array $cartItems, int $originLocationId): array
+  {
+    $held = StockReservationService::heldSql('r.');
+    $allocator = new FefoBatchAllocatorService($this->connection);
+    $productIds = array_values(array_unique(array_filter(array_map(
+      static fn (array $i): int => (int) ($i['productId'] ?? 0),
+      $cartItems
+    ))));
+    $batchFlags = [];
+    if ($productIds !== [])
+    {
+      $in = implode(',', array_fill(0, count($productIds), '?'));
+      foreach ($this->rows("SELECT id, wajib_pencatatan_batch FROM produk WHERE id IN ($in)", $productIds) as $row)
+      {
+        $batchFlags[(int) $row['id']] = (int) $row['wajib_pencatatan_batch'] === 1;
+      }
+    }
+    foreach ($cartItems as &$item)
+    {
+      if (isset($item['configurationDraft']))
       {
         continue;
       }
-      foreach ($items as $item)
+      $productId = (int) ($item['productId'] ?? 0);
+      $variantId = isset($item['variantId']) && $item['variantId'] !== null ? (int) $item['variantId'] : null;
+      $balance = $this->rows("SELECT s.jumlah_stok_saldo - COALESCE((SELECT SUM(r.kuantitas_direservasi)
+        FROM reservasi_stok_pesanan r WHERE r.produk_id = s.produk_id AND r.varian_produk_id <=> s.varian_produk_id
+        AND r.lokasi_stok_id = s.lokasi_stok_id AND $held), 0) AS available
+        FROM stok_varian_produk s WHERE s.produk_id = ? AND s.varian_produk_id <=> ? AND s.lokasi_stok_id = ?",
+        [$productId, $variantId, $originLocationId]);
+      $locAvailable = max(0, (int) ($balance[0]['available'] ?? 0));
+      $effective = $locAvailable;
+      $batchShortage = false;
+      if ($batchFlags[$productId] ?? false)
       {
-        if (isset($item['bouquetQuote']))
+        $batchAvailable = $allocator->saleableAvailable($productId, $variantId, $originLocationId);
+        if ($batchAvailable < $effective)
         {
-          continue;
-        }
-        $balance = $this->rows("SELECT s.jumlah_stok_saldo - COALESCE((SELECT SUM(r.kuantitas_direservasi)
-          FROM reservasi_stok_pesanan r WHERE r.produk_id = s.produk_id AND r.varian_produk_id <=> s.varian_produk_id
-          AND r.lokasi_stok_id = s.lokasi_stok_id AND $held), 0) AS available
-          FROM stok_varian_produk s WHERE s.produk_id = ? AND s.varian_produk_id <=> ? AND s.lokasi_stok_id = ?",
-          [$item['productId'], $item['variantId'], $location['id']]);
-        if ((int) ($balance[0]['available'] ?? 0) < $item['quantity'])
-        {
-          continue 2;
+          $effective = $batchAvailable;
+          $batchShortage = true;
         }
       }
-      return (int) $location['id'];
+      $currentStock = max(0, (int) ($item['availableStock'] ?? 0));
+      $finalAvailable = min($currentStock, $effective);
+      $item['availableStock'] = $finalAvailable;
+      if ($finalAvailable < (int) ($item['quantity'] ?? 1))
+      {
+        $existingReason = is_array($item['stockIssue'] ?? null) ? (string) ($item['stockIssue']['reason'] ?? '') : '';
+        $reason = $batchShortage
+          ? ($finalAvailable <= 0
+            ? 'Stok batch layak jual di gudang asal habis atau kedaluwarsa.'
+            : 'Stok batch layak jual di gudang asal tersisa ' . $finalAvailable . ' unit.')
+          : ($existingReason !== '' && $finalAvailable === $currentStock
+            ? $existingReason
+            : ($finalAvailable <= 0
+              ? 'Stok di gudang asal sedang habis.'
+              : 'Stok di gudang asal tersisa ' . $finalAvailable . ' unit.'));
+        $item['stockIssue'] = [
+          'available' => $finalAvailable,
+          'reason' => $reason,
+        ];
+      }
     }
-    throw new HttpException(409, 'CHECKOUT_CHANGED', $origin === null
-      ? 'Stok seluruh item belum tersedia di satu lokasi pengiriman. Sesuaikan pilihan keranjang.'
-      : 'Stok tersedia di gudang asal belum mencukupi untuk semua varian yang dipilih. Sesuaikan jumlah di keranjang.');
+    unset($item);
+    return $cartItems;
   }
 
   private static function packageWeight(array $items): int

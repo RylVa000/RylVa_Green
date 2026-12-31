@@ -21,11 +21,12 @@ final class AppConfig
     self::$preferFileForShipping = $preferFileForShipping;
     if (is_file($envFilePath))
     {
-      if (!is_readable($envFilePath))
+      $lines = @file($envFilePath, FILE_IGNORE_NEW_LINES);
+      if ($lines === false)
       {
         throw new RuntimeException('The application environment file is not readable.');
       }
-      foreach (file($envFilePath, FILE_IGNORE_NEW_LINES) ?: [] as $index => $line)
+      foreach ($lines as $index => $line)
       {
         if ($index === 0 && str_starts_with($line, "\xEF\xBB\xBF"))
         {

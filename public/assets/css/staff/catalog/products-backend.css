@@ -1010,3 +1010,47 @@
     gap: var(--space-xs);
   }
 }
+
+/* Informasi kedaluwarsa batch & status stok habis akibat kedaluwarsa pada /staf/produk */
+.product-avail-zero
+{
+  color: #8b202c;
+}
+
+.product-batch-note
+{
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-muted, #5c655c);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.product-batch-note--expired
+{
+  color: #8b202c;
+  font-weight: 600;
+}
+
+.product-batch-note--soon
+{
+  color: #9a4b0b;
+  font-weight: 600;
+}
+
+.product-batch-heading
+{
+  margin: 1.25rem 0 0.65rem;
+  font-size: 0.96rem;
+  color: #172716;
+}
+
+.product-batch-table tr.is-batch-expired
+{
+  background: #fdf2f3;
+}
+
+.product-batch-table tr.is-batch-expired td
+{
+  color: #6b1d26;
+}

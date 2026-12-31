@@ -729,3 +729,111 @@ body.cart-page
     scroll-behavior: auto !important;
   }
 }
+
+/* Penandaan visual abu-abu jelas untuk item Keranjang yang tidak tersedia / stok habis / kurang
+   (dibatasi khusus mode live agar prototipe port 4178 tetap 100% utuh) */
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage
+{
+  margin: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px dashed #b8c2b7;
+  border-radius: 14px;
+  background: #f1f3f1;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage + .cart-item
+{
+  border-top: 1px solid var(--cart-border);
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage + .cart-item.is-stock-shortage
+{
+  border-top: 1px dashed #b8c2b7;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-check input:disabled
+{
+  opacity: 0.45;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-photo
+{
+  background: #e7eae6;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-photo img
+{
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+html[data-backend-enabled="true"] .cart-product-title-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+html[data-backend-enabled="true"] .cart-shortage-badge
+{
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid rgba(155, 44, 56, 0.35);
+  border-radius: 999px;
+  background: #f8e8ea;
+  color: #8b202c;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-product-name button,
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-variant,
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-unit-price,
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-old-price,
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-discount
+{
+  color: #6f776e;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage.is-out-of-stock .cart-unit-price
+{
+  text-decoration: line-through;
+  text-decoration-color: #9ba39a;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-remove
+{
+  border-color: rgba(155, 44, 56, 0.45);
+  background: #ffffff;
+  color: #8b202c;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-remove:hover:not(:disabled)
+{
+  background: #f8e8ea;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage.is-out-of-stock .cart-stepper
+{
+  border-color: #c5ccc4;
+  background: #e9ece9;
+  opacity: 0.6;
+}
+
+html[data-backend-enabled="true"] .cart-item.is-stock-shortage .cart-item-feedback[data-tone="danger"]
+{
+  color: #8b202c;
+  font-weight: 500;
+}
+
+@media (max-width: 600px)
+{
+  html[data-backend-enabled="true"] .cart-item.is-stock-shortage
+  {
+    margin: 10px 10px;
+    padding: var(--space-sm);
+  }
+}

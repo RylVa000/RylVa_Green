@@ -28,7 +28,7 @@ final class BiteshipSandboxBooking
   public static function configured(): bool
   {
     $key = AppConfig::get('BITESHIP_TEST_API_KEY', '');
-    return CheckoutController::stagingSandboxAvailable()
+    return (CheckoutController::stagingSandboxAvailable() || CheckoutController::productionSandboxInterimAvailable())
       && str_starts_with($key, 'biteship_test.')
       && strlen($key) > strlen('biteship_test.')
       && (int) AppConfig::get('SHIPPING_ORIGIN_LOCATION_ID', '0') > 0

@@ -12,6 +12,12 @@ Jalankan perintah baca-saja berikut pada rilis kandidat sebelum membuka trafik p
   --web-root=/home/berryl/public_html/rylvagreen.biz.id
 ```
 
+- **Mode Transisi Midtrans Sandbox Sementara** *(saat dokumen verifikasi produksi Midtrans masih diproses)*: tambahkan flag `--allow-sandbox-payment` agar gerbang tetap memeriksa seluruh syarat keamanan/DB/audit/SEO sambil mencatat status Midtrans Sandbox sebagai `"warn"`:
+  ```bash
+  /usr/bin/php /home/berryl/public_html/_rylva_green_private/releases/<RELEASE_ID>/bin/production-preflight.php \
+    --mode=production --allow-sandbox-payment \
+    --web-root=/home/berryl/public_html/rylvagreen.biz.id
+  ```
 - Kode keluar `0` (`"passed": true`) menandakan seluruh syarat wajib lulus.
 - Kode keluar `2` berarti ada item berstatus `"fail"` yang wajib diperbaiki terlebih dahulu.
 - Untuk pengecekan UAT, ganti `--mode=staging` dan arahkan `--web-root=/home/berryl/public_html/uat.rylvagreen.biz.id`.
@@ -61,14 +67,30 @@ curl -sS https://rylvagreen.biz.id/sitemap.xml | head -n 20
 
 ## 3. Konfigurasi Eksternal Sebelum Go-Live
 
-- **`.env` Produksi**:
-  - `APP_ENV=production`, `APP_DEBUG=false`, `BACKEND_ENABLED=true`, `RATE_LIMIT_ENABLED=true`, `URL_REWRITE_MODE=pretty`
+- **`.env` Produksi (Mempertahankan Konfigurasi Aktif Saat Ini)**:
+  - `APP_ENV=production`, `APP_DEBUG=false`, `BACKEND_ENABLED=true`, `RATE_LIMIT_ENABLED=true`, `POLICY_VERSION=2026-12-31`
+  - `URL_REWRITE_MODE=directory` (langsung jalan di Nginx saat ini dengan `bin/sync-directory-routes.php --install`) atau `URL_REWRITE_MODE=pretty` bila admin hosting sudah menambahkan `try_files $uri $uri/ /index.php?$query_string;`.
   - `APP_BASE_URL=https://rylvagreen.biz.id`, `STAFF_BASE_URL=https://rylvagreen.biz.id/staf`
-  - Rotasi `APP_KEY` dan `SESSION_SECRET` baru khusus produksi (minimal 32 byte acak, berbeda dari UAT).
-  - `PAYMENT_ENABLED=true`, `PAYMENT_MODE=production`, `RYLVA_MIDTRANS_SANDBOX=false`, isi kunci produksi Midtrans dan `PAYMENT_WEBHOOK_SECRET`.
-- **Midtrans Dashboard Produksi**: daftarkan webhook `https://rylvagreen.biz.id/webhooks/midtrans` (endpoint lama `?route=%2Fwebhooks%2Fmidtrans` juga tetap diterima tanpa redirect).
-- **Google Cloud Console (OAuth)**: daftarkan Authorized Redirect URI `https://rylvagreen.biz.id/auth/google/callback` dan samakan dengan `GOOGLE_REDIRECT_URI` di `.env`.
+  - **Midtrans**: selama dokumen produksi Midtrans masih dalam proses verifikasi, dapat tetap memakai kunci Midtrans Sandbox yang sudah berjalan (`PAYMENT_MODE=sandbox`, `RYLVA_MIDTRANS_SANDBOX=true`). Begitu akun produksi Midtrans aktif, ubah ke `PAYMENT_MODE=production`, `RYLVA_MIDTRANS_SANDBOX=false`, isi kunci produksi + `PAYMENT_WEBHOOK_SECRET`, dan daftarkan webhook `https://rylvagreen.biz.id/webhooks/midtrans`.
+  - **SMTP, RajaOngkir, Biteship, Turnstile, Google OAuth**: pertahankan konfigurasi yang sudah berjalan; pastikan di Google Cloud Console Authorized Redirect URI mencakup `https://rylvagreen.biz.id/auth/google/callback` (atau `/index.php?route=/auth/google/callback` sesuai `GOOGLE_REDIRECT_URI` di `.env`).
 - **Akun SuperAdmin**: pastikan minimal 2 akun SuperAdmin aktif dengan MFA terdaftar agar alur maker-checker & pemulihan akun siap digunakan.
+
+## 3b. Prosedur Backup, Verifikasi & Restore Database + Media Privat
+
+Seluruh rilis menyertakan skrip portabel `bin/backup-and-restore.php` (berbasis PDO + SHA-256 manifest, tidak bergantung pada `mysqldump`):
+
+```bash
+# 1. Buat backup lengkap DB (tabel, data & seluruh trigger) + media privat (storage/uploads & storage/audit)
+/usr/bin/php $REL/bin/backup-and-restore.php --backup --out=/home/berryl/public_html/_rylva_green_private/backups --include-media
+
+# 2. Verifikasi integritas checksum SHA-256 seluruh berkas backup
+/usr/bin/php $REL/bin/backup-and-restore.php --verify=/home/berryl/public_html/_rylva_green_private/backups/rylva-backup-<STAMP>
+
+# 3. Restore ke database target (uji terlebih dahulu pada database uji sebelum menyentuh produksi)
+/usr/bin/php $REL/bin/backup-and-restore.php \
+  --restore=/home/berryl/public_html/_rylva_green_private/backups/rylva-backup-<STAMP> \
+  --confirm-restore --target-db=<nama_db_target> --restore-media
+```
 
 ## 4. Jadwal Crontab Operasional Produksi
 

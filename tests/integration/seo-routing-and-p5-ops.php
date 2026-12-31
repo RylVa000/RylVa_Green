@@ -367,6 +367,7 @@ $setEnv([
   'BACKEND_ENABLED' => 'true',
   'APP_BASE_URL' => 'https://uat.rylvagreen.biz.id',
   'URL_REWRITE_MODE' => 'pretty',
+  'POLICY_VERSION' => '2026-12-31',
   'GOOGLE_SITE_VERIFICATION' => 'gsc-token-uji-rylva-12345',
   'DB_HOST' => $fixture['connection']['host'],
   'DB_PORT' => (string) $fixture['connection']['port'],
@@ -379,7 +380,7 @@ $setEnv([
 
 // 3b. Uji metadata kategori ?domain=..., foto produk asli, AggregateOffer, FAQPage, Article, HTTP 404 asli, & SSR <a href>
 $domainMeta = PageMetadata::describe(new Request('GET', '/pages/public/category.html', ['domain' => 'TANAMAN_HIAS']), 200);
-$assert($domainMeta['title'] === 'Tanaman Hias | RylVa Green' && $domainMeta['indexable'] === true
+$assert($domainMeta['title'] === 'Tanaman Hias Bandung | RylVa Green' && $domainMeta['indexable'] === true
   && $domainMeta['url'] === 'https://rylvagreen.biz.id/kategori?domain=TANAMAN_HIAS',
   'Kategori ?domain=TANAMAN_HIAS memiliki judul, indexable, dan canonical khusus');
 
@@ -643,6 +644,7 @@ $prodEnvVars = [
   'BACKEND_ENABLED' => 'true',
   'APP_BASE_URL' => 'https://rylvagreen.biz.id',
   'URL_REWRITE_MODE' => 'pretty',
+  'POLICY_VERSION' => '2026-12-31',
   'RATE_LIMIT_ENABLED' => 'true',
   'DB_HOST' => $fixture['connection']['host'],
   'DB_PORT' => (string) $fixture['connection']['port'],
@@ -715,6 +717,12 @@ $assert($genCode2 === 0 && is_file($seoWebTemp . '/sitemap.xml'), 'Regenerasi be
 
 $preflightProdOk = (new ProductionPreflightService($root, $db, $seoWebTemp))->evaluate('production');
 $prodFails = array_values(array_filter($preflightProdOk['checks'], static fn (array $c): bool => $c['status'] === 'fail'));
+$imageProcCheck = array_values(array_filter(
+  $preflightProdOk['checks'],
+  static fn (array $c): bool => ($c['id'] ?? '') === 'runtime.image_processor'
+))[0] ?? null;
+$assert(is_array($imageProcCheck) && ($imageProcCheck['status'] ?? '') === 'pass',
+  'Preflight memverifikasi ketersediaan pemroses foto WebP melalui runtime.image_processor');
 $preflightJson = json_encode($preflightProdOk, JSON_THROW_ON_ERROR);
 $assert($preflightProdOk['passed'] === true, 'Gerbang preflight mode produksi lulus penuh: ' . json_encode($prodFails));
 $assert(!str_contains($preflightJson, 'SecretSmtpPasswordNotToLeak') && !str_contains($preflightJson, $fixture['settings']['appKey']),
@@ -735,6 +743,61 @@ exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/production-
 $cliReport = json_decode(implode("\n", $cliOut), true);
 $assert($cliCode === 0 && is_array($cliReport) && ($cliReport['passed'] ?? false) === true,
   'CLI bin/production-preflight.php keluar dengan kode 0 dan passed=true');
+
+// 5b. Uji mode transisi Midtrans Sandbox pada preflight produksi (--allow-sandbox-payment) & CheckoutController
+$sandboxProdEnv = $prodEnvVars;
+$sandboxProdEnv['PAYMENT_MODE'] = 'sandbox';
+$sandboxProdEnv['RYLVA_MIDTRANS_SANDBOX'] = 'true';
+$sandboxProdEnv['PAYMENT_MERCHANT_ID'] = 'G-TEST-SANDBOX';
+$sandboxProdEnv['PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION'] = 'false';
+$setEnv($sandboxProdEnv);
+$assert(\RylvaGreen\Http\Controllers\Customer\CheckoutController::available() === false,
+  'CheckoutController::available() tetap false di produksi+sandbox bila PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION tidak aktif');
+$sandboxStrict = (new ProductionPreflightService($root, $db, $seoWebTemp))->evaluate('production');
+$assert($sandboxStrict['passed'] === false,
+  'Preflight produksi ketat tetap menolak Midtrans Sandbox bila --allow-sandbox-payment tidak diberikan');
+$sandboxAllowed = (new ProductionPreflightService($root, $db, $seoWebTemp))->evaluate('production', ['allowSandboxPayment' => true]);
+$sandboxPaymentCheck = array_values(array_filter(
+  $sandboxAllowed['checks'],
+  static fn (array $c): bool => ($c['id'] ?? '') === 'integration.payment'
+))[0] ?? null;
+$assert($sandboxAllowed['passed'] === true && ($sandboxPaymentCheck['status'] ?? '') === 'warn',
+  'Preflight produksi dengan allowSandboxPayment=true lulus sambil memberi status warn pada integration.payment');
+
+$setEnv(['PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION' => 'true']);
+$assert(\RylvaGreen\Http\Controllers\Customer\CheckoutController::available() === true
+  && \RylvaGreen\Http\Controllers\Customer\CheckoutController::paymentGateway()?->mode() === 'sandbox',
+  'CheckoutController::available() & paymentGateway() aktif dalam mode Midtrans Sandbox transisi saat PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION=true');
+$sandboxEnvFlagReport = (new ProductionPreflightService($root, $db, $seoWebTemp))->evaluate('production');
+$assert($sandboxEnvFlagReport['passed'] === true,
+  'Preflight produksi otomatis mengenali PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION=true');
+$setEnv(['PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION' => 'false']);
+
+$envSandboxFile = $fixture['directory'] . '/prod-sandbox-cli.env';
+$sandboxLines = [];
+foreach ($sandboxProdEnv as $k => $v)
+{
+  $sandboxLines[] = $k . '=' . $v;
+}
+file_put_contents($envSandboxFile, implode("\n", $sandboxLines) . "\n");
+$sbCliOut = [];
+$sbCliCode = 0;
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/production-preflight.php')
+  . ' --mode=production --allow-sandbox-payment --env=' . escapeshellarg($envSandboxFile), $sbCliOut, $sbCliCode);
+$sbCliReport = json_decode(implode("\n", $sbCliOut), true);
+$assert($sbCliCode === 0 && is_array($sbCliReport) && ($sbCliReport['passed'] ?? false) === true,
+  'CLI bin/production-preflight.php --mode=production --allow-sandbox-payment lulus dengan kode 0');
+
+// 5c. Uji mismatch POLICY_VERSION pada preflight
+$setEnv(['POLICY_VERSION' => '2020-01-01']);
+$policyMismatch = (new ProductionPreflightService($root, $db, $seoWebTemp))->evaluate('production', ['allowSandboxPayment' => true]);
+$policyCheck = array_values(array_filter(
+  $policyMismatch['checks'],
+  static fn (array $c): bool => ($c['id'] ?? '') === 'security.policy_release'
+))[0] ?? null;
+$assert($policyMismatch['passed'] === false && ($policyCheck['status'] ?? '') === 'fail',
+  'Preflight mendeteksi ketidaksesuaian POLICY_VERSION dengan sidik jari dokumen hukum');
+$setEnv($prodEnvVars);
 
 echo json_encode([
   'passed' => true,
