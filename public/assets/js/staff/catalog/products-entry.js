@@ -6,7 +6,7 @@
   const currentSrc = document.currentScript?.src || "";
   const base = new URL(".", currentSrc);
   const versionSuffix = (currentSrc.match(/(\.v[A-Za-z0-9_-]+)\.js(?:[?#]|$)/) || [])[1] || "";
-  const versioned = (name) => versionSuffix ? `${name}${versionSuffix}.js` : `${name}.js?v=20261229-katalog-promo-r3`;
+  const versioned = (name) => versionSuffix ? `${name}${versionSuffix}.js` : `${name}.js?v=20261231-promo-editorial-r1`;
   const load = (relative) => new Promise((resolve, reject) =>
   {
     const script = document.createElement("script");

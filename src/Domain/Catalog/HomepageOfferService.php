@@ -87,6 +87,8 @@ final class HomepageOfferService
     'promo-terrarium.webp' => 'Terrarium & Ekosistem Kaca',
     'category-indoor.webp' => 'Tanaman Hias',
     'category-tools.webp' => 'Alat Berkebun',
+    'category-bouquet.webp' => 'Foto Buket Bunga Segar',
+    'category-terrarium.webp' => 'Foto Terrarium & Moss',
     'category-outdoor.webp' => 'Tanaman Taman',
     'category-pots.webp' => 'Pot & Vas Estetik',
     'category-nutrients.webp' => 'Pupuk & Nutrisi',

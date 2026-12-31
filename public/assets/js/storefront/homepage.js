@@ -107,6 +107,77 @@
     window.RylvaStorefrontCartBadge.update(count);
   }
 
+  const offerDateFormatter = new Intl.DateTimeFormat("id-ID",
+  {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta"
+  });
+
+  function relativeLuminance(hex)
+  {
+    const safe = /^#[0-9A-Fa-f]{6}$/.test(String(hex || "")) ? String(hex) : "#FFFFFF";
+    const channel = (start) =>
+    {
+      const c = parseInt(safe.slice(start, start + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  }
+
+  function formatOfferEndWib(isoUtc)
+  {
+    if (!isoUtc)
+    {
+      return "";
+    }
+    const timestamp = Date.parse(isoUtc);
+    if (Number.isNaN(timestamp))
+    {
+      return "";
+    }
+    return offerDateFormatter.format(new Date(timestamp));
+  }
+
+  function resolveOfferPeriodLabel(offer)
+  {
+    const product = offer.product || null;
+    const badgeLower = String(offer.badge || "").trim().toLowerCase();
+    const promoLabel = String(product?.promoLabel || "").trim();
+    const distinctPromoLabel = promoLabel && promoLabel.toLowerCase() !== badgeLower ? promoLabel : "";
+    const endCandidates = [offer.publishEnd, product?.publishEnd]
+      .filter((value) => typeof value === "string" && !Number.isNaN(Date.parse(value)))
+      .sort((a, b) => Date.parse(a) - Date.parse(b));
+    const earliestEnd = endCandidates[0] || "";
+    const formattedEnd = formatOfferEndWib(earliestEnd);
+    const isLimited = Boolean(
+      offer.publishStart || offer.publishEnd || product?.isLimited || product?.publishStart || product?.publishEnd
+    );
+    if (formattedEnd)
+    {
+      return `${distinctPromoLabel || "Edisi Terbatas"} · s.d. ${formattedEnd}`;
+    }
+    if (isLimited)
+    {
+      return distinctPromoLabel || "Edisi Terbatas";
+    }
+    if (distinctPromoLabel)
+    {
+      return distinctPromoLabel;
+    }
+    if (product?.isKit)
+    {
+      return "Paket Berkebun";
+    }
+    return "";
+  }
+
+  function isCircularBuiltinOfferImage(url)
+  {
+    return /\/assets\/images\/homepage\/promo-(?:kit|bouquet|terrarium)\.webp(?:$|\?)/i.test(String(url || ""));
+  }
+
   function renderOffers(offers)
   {
     if (!repository.isLiveCatalog || !offersSection)
@@ -122,24 +193,53 @@
       offersSection.replaceChildren();
       return;
     }
+    const count = items.length;
+    const showDetailedMeta = count <= 2;
     offersSection.dataset.liveOffers = "true";
     offersSection.hidden = false;
-    offersSection.dataset.count = String(items.length);
+    offersSection.dataset.count = String(count);
     offersSection.innerHTML = items.map((offer) =>
     {
       const themeSlug = String(offer.theme || "sage").replace(/[^a-z_]/g, "").replace(/_/g, "-") || "sage";
       const targetHref = offer.href || "/pages/public/catalog.html";
       const hex = (value, fallback) => /^#[0-9A-Fa-f]{6}$/.test(String(value || "")) ? String(value) : fallback;
+      const customBg = themeSlug === "custom" ? hex(offer.customColors?.bg, "#F4EFE6") : "";
+      const isDarkSurface = themeSlug === "forest" || (themeSlug === "custom" && relativeLuminance(customBg) < 0.42);
       const styleAttr = themeSlug === "custom" && offer.customColors
-        ? ` style="--offer-custom-bg:${hex(offer.customColors.bg, "#F4EFE6")};--offer-custom-accent:${hex(offer.customColors.accent, "#375534")};--offer-custom-ink:${hex(offer.customColors.text, "#142214")};--offer-custom-cta-ink:${hex(offer.customColors.ctaText, "#FFFFFF")};"`
+        ? ` style="--offer-custom-bg:${customBg};--offer-custom-accent:${hex(offer.customColors.accent, "#375534")};--offer-custom-ink:${hex(offer.customColors.text, "#142214")};--offer-custom-cta-ink:${hex(offer.customColors.ctaText, "#FFFFFF")};"`
         : "";
+      const periodText = showDetailedMeta ? resolveOfferPeriodLabel(offer) : "";
+      const product = offer.product || null;
+      const hasValidPrice = showDetailedMeta && product && Number.isSafeInteger(product.price) && product.price > 0;
+      const hasDiscount = hasValidPrice && Number.isSafeInteger(product.basePrice) && product.basePrice > product.price;
+      const priceMarkup = hasValidPrice
+        ? `<div class="home-offer-price">
+            ${hasDiscount ? `<del>${escapeHtml(window.RylvaStorefrontFormat.money(product.basePrice))}</del>` : ""}
+            <strong>${escapeHtml(window.RylvaStorefrontFormat.money(product.price))}</strong>
+          </div>`
+        : "";
+      const frameClass = "home-offer-frame" + (isCircularBuiltinOfferImage(offer.imageUrl) ? " home-offer-frame--contain" : "");
+      const ctaLabel = offer.ctaText || "Lihat Promo";
+      const ctaArrow = count === 1 ? ' <span class="home-offer-cta-arrow" aria-hidden="true">→</span>' : "";
       return `
-        <article class="home-offer home-offer--live home-offer--${escapeHtml(themeSlug)}" data-offer-id="${escapeHtml(offer.id)}"${styleAttr}>
-          <span class="home-offer-badge">${escapeHtml(offer.badge)}</span>
-          <h2>${escapeHtml(offer.title)}</h2>
-          <p>${escapeHtml(offer.description)}</p>
-          <a class="home-button" href="${escapeHtml(targetHref)}">${escapeHtml(offer.ctaText || "Lihat Promo")}</a>
-          <img src="${escapeHtml(offer.imageUrl)}" alt="${escapeHtml(offer.imageAlt || offer.title)}" width="241" height="241" loading="lazy">
+        <article class="home-offer home-offer--live home-offer--${escapeHtml(themeSlug)}${isDarkSurface ? " home-offer--dark" : ""}" data-offer-id="${escapeHtml(offer.id)}"${styleAttr}>
+          <div class="home-offer-copy">
+            <div class="home-offer-meta-row">
+              <span class="home-offer-badge">${escapeHtml(offer.badge)}</span>
+              ${periodText ? `<span class="home-offer-period">${escapeHtml(periodText)}</span>` : ""}
+            </div>
+            <h2>${escapeHtml(offer.title)}</h2>
+            <p>${escapeHtml(offer.description)}</p>
+            <div class="home-offer-action-row">
+              <a class="home-button" href="${escapeHtml(targetHref)}">${escapeHtml(ctaLabel)}${ctaArrow}</a>
+              ${priceMarkup}
+            </div>
+          </div>
+          <div class="home-offer-media">
+            <div class="${frameClass}">
+              <img src="${escapeHtml(offer.imageUrl)}" alt="${escapeHtml(offer.imageAlt || offer.title)}" width="470" height="294" loading="lazy">
+            </div>
+          </div>
         </article>`;
     }).join("\n");
   }
@@ -455,7 +555,7 @@
       return;
     }
     event.target.hidden = true;
-    const frame = event.target.closest(".home-product-picture, .home-category-picture, .home-hero-art, .home-detail-picture");
+    const frame = event.target.closest(".home-product-picture, .home-category-picture, .home-hero-art, .home-detail-picture, .home-offer-frame");
     if (frame)
     {
       frame.dataset.imageFailed = "true";

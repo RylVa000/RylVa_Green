@@ -32,6 +32,18 @@ window.RylvaProductsOffersWorkspace = (() =>
     timeZone: "Asia/Jakarta"
   });
 
+  const rupiahFormatter = new Intl.NumberFormat("id-ID");
+
+  function formatRupiah(value)
+  {
+    return Number.isSafeInteger(value) && value > 0 ? "Rp " + rupiahFormatter.format(value) : "";
+  }
+
+  function isCircularBuiltinImage(url)
+  {
+    return /\/assets\/images\/homepage\/promo-(?:kit|bouquet|terrarium)\.webp(?:$|\?)/i.test(String(url || ""));
+  }
+
   function node(tag, className = "", text = "")
   {
     const element = document.createElement(tag);
@@ -320,26 +332,81 @@ window.RylvaProductsOffersWorkspace = (() =>
       return physicalUrl("/assets/images/homepage/" + chosen);
     }
 
+    function previewPeriodLabel(state, linked)
+    {
+      const badgeLower = String(state.badge || "").trim().toLowerCase();
+      const promoLabel = String(linked?.promoLabel || "").trim();
+      const distinctPromoLabel = promoLabel && promoLabel.toLowerCase() !== badgeLower ? promoLabel : "";
+      const endDates = [state.publishEnd, linked?.overrideEnd || wibDateInput(linked?.publishEnd)]
+        .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")))
+        .sort();
+      const earliestEnd = endDates[0] || "";
+      const isLimited = Boolean(
+        state.publishStart || state.publishEnd || linked?.isLimited || linked?.overrideStart || linked?.overrideEnd
+      );
+      if (earliestEnd)
+      {
+        return `${distinctPromoLabel || "Edisi Terbatas"} · s.d. ${formatWibDateOnly(earliestEnd)}`;
+      }
+      if (isLimited)
+      {
+        return distinctPromoLabel || "Edisi Terbatas";
+      }
+      if (distinctPromoLabel)
+      {
+        return distinctPromoLabel;
+      }
+      if (linked?.type === "PAKET_BERKEBUN")
+      {
+        return "Paket Berkebun";
+      }
+      return "";
+    }
+
     function buildPreviewCard(state)
     {
-      const themeClass = "home-offer--" + (state.theme || "sage").replace(/_/g, "-");
-      const card = node("article", "offers-preview-card " + themeClass);
+      const themeSlug = (state.theme || "sage").replace(/_/g, "-");
+      const isDark = themeSlug === "forest" || (themeSlug === "custom" && relativeLuminance(state.customBg) < 0.42);
+      const card = node("article", "offers-preview-card home-offer--" + themeSlug + (isDark ? " home-offer--dark" : ""));
       if (state.theme === "custom")
       {
         applyCustomStyle(card, state.customBg, state.customAccent, state.customText);
       }
+      const linked = state.destinationType === "PRODUK" ? resolveProductInfo(state.productId) : null;
       const copy = node("div", "offers-preview-copy");
+      const metaRow = node("div", "offers-preview-meta-row");
+      metaRow.append(node("span", "offers-preview-badge", state.badge.trim() || "Badge Promo"));
+      const periodLabel = previewPeriodLabel(state, linked);
+      if (periodLabel)
+      {
+        metaRow.append(node("span", "offers-preview-period", periodLabel));
+      }
+      const actionRow = node("div", "offers-preview-action-row");
+      actionRow.append(node("span", "offers-preview-cta", state.ctaText.trim() || "Lihat Promo"));
+      if (linked && Number.isSafeInteger(linked.price) && linked.price > 0)
+      {
+        const priceBox = node("div", "offers-preview-price");
+        if (Number.isSafeInteger(linked.basePrice) && linked.basePrice > linked.price)
+        {
+          priceBox.append(node("del", "", formatRupiah(linked.basePrice)));
+        }
+        priceBox.append(node("strong", "", formatRupiah(linked.price)));
+        actionRow.append(priceBox);
+      }
       copy.append(
-        node("span", "offers-preview-badge", state.badge.trim() || "Badge Promo"),
+        metaRow,
         node("h3", "", state.title.trim() || "Judul penawaran tampil di sini"),
         node("p", "", state.description.trim() || "Deskripsi singkat promo akan tampil rapi maksimal 2–3 baris di halaman Beranda."),
-        node("span", "offers-preview-cta", state.ctaText.trim() || "Lihat Promo")
+        actionRow
       );
       const media = node("div", "offers-preview-media");
+      const imgUrl = previewImageUrl(state);
+      const frame = node("div", "offers-preview-frame" + (isCircularBuiltinImage(imgUrl) ? " offers-preview-frame--contain" : ""));
       const img = node("img");
-      img.src = previewImageUrl(state);
+      img.src = imgUrl;
       img.alt = state.imageAlt.trim() || state.title.trim() || "Pratinjau visual kartu promo";
-      media.append(img);
+      frame.append(img);
+      media.append(frame);
       card.append(copy, media);
       return card;
     }
@@ -1069,7 +1136,7 @@ window.RylvaProductsOffersWorkspace = (() =>
       const aside = node("aside", "offers-preview-aside");
       aside.append(
         node("h3", "", "Pratinjau langsung di Beranda"),
-        node("p", "product-help", "Tata letak terkunci agar tampilan Beranda selalu rapi. Maksimal 3 kartu aktif tampil bersamaan."),
+        node("p", "product-help", "Bingkai kotak editorial terkunci agar Beranda selalu proporsional (1–3 kartu). Periode terbatas dan harga produk otomatis tampil pada mode 1–2 kartu aktif."),
         previewStatusTags,
         previewHolder
       );

@@ -53,11 +53,32 @@ final class Response
   {
     header_remove('X-Powered-By');
     http_response_code($this->status);
+    $lowerHeaders = [];
     foreach ($this->headers as $name => $value)
     {
+      $lowerHeaders[strtolower($name)] = true;
       header($name . ': ' . $value, true);
     }
-    header('X-Content-Type-Options: nosniff');
+    $securityHeaders = [
+      'X-Content-Type-Options' => 'nosniff',
+      'X-Frame-Options' => 'SAMEORIGIN',
+      'Referrer-Policy' => 'strict-origin-when-cross-origin',
+      'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=()',
+    ];
+    foreach ($securityHeaders as $name => $value)
+    {
+      if (!isset($lowerHeaders[strtolower($name)]))
+      {
+        header($name . ': ' . $value, true);
+      }
+    }
+    $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+      || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443'
+      || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    if ($isHttps && !isset($lowerHeaders['strict-transport-security']))
+    {
+      header('Strict-Transport-Security: max-age=31536000; includeSubDomains', true);
+    }
     if (!$headOnly)
     {
       echo $this->body;

@@ -9,8 +9,53 @@
   const connection = document.getElementById("care-detail-connection");
   const returnLink = document.getElementById("care-detail-return");
   const topics = window.RylvaCareGuidesData.topics;
+  const isLiveBackend = document.documentElement.dataset.backendEnabled === "true";
+  let liveCatalogProducts = null;
   let loading = false;
   let ready = false;
+
+  function normalized(value)
+  {
+    return String(value || "").normalize("NFKD").toLocaleLowerCase("id-ID").replace(/\p{Diacritic}/gu, "");
+  }
+
+  async function loadLiveCatalogProducts()
+  {
+    if (!isLiveBackend || liveCatalogProducts !== null)
+    {
+      return liveCatalogProducts || [];
+    }
+    try
+    {
+      const endpoint = window.RylvaQueryRouting?.physicalUrl("/api/catalog?domain=TANAMAN_HIAS&limit=24") || "/api/catalog?domain=TANAMAN_HIAS&limit=24";
+      const response = await fetch(endpoint, { mode: "same-origin", credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      const data = response.ok ? await response.json().catch(() => null) : null;
+      liveCatalogProducts = Array.isArray(data?.products) ? data.products : [];
+    }
+    catch
+    {
+      liveCatalogProducts = [];
+    }
+    return liveCatalogProducts;
+  }
+
+  function resolveRelatedProduct(guide)
+  {
+    if (!isLiveBackend)
+    {
+      const previewProduct = window.RylvaStorefrontProductPreviewData.products.find((item) => item.slug === guide.productSlug);
+      return previewProduct ? { type: "product", name: previewProduct.name, slug: previewProduct.slug } : null;
+    }
+    const items = liveCatalogProducts || [];
+    const guideNameNorm = normalized(guide.name);
+    const liveMatch = items.find((item) => item.slug === guide.productSlug)
+      || items.find((item) => normalized(item.name || "").includes(guideNameNorm));
+    if (liveMatch?.slug)
+    {
+      return { type: "product", name: liveMatch.name, slug: liveMatch.slug };
+    }
+    return { type: "search", name: guide.name };
+  }
 
   function escapeHtml(value)
   {
@@ -73,12 +118,24 @@
     ].filter((block) => typeof block.text === "string" && block.text.trim());
     const image = typeof guide.image === "string" && guide.image.startsWith("/assets/images/")
       ? `<img src="${escapeHtml(guide.image)}" alt="${escapeHtml(guide.name)}" width="320" height="320" fetchpriority="high">` : "";
-    const product = window.RylvaStorefrontProductPreviewData.products.find((item) => item.slug === guide.productSlug);
+    const related = resolveRelatedProduct(guide);
     const sections = [...blocks, { id: "sumber", title: "Sumber panduan" }];
-    if (product)
+    if (related)
     {
       sections.push({ id: "produk-terkait", title: "Produk terkait" });
     }
+    const relatedSectionMarkup = !related ? ""
+      : related.type === "product"
+        ? `<section class="shipping-section" id="produk-terkait" tabindex="-1" aria-labelledby="care-product-title">
+            <h2 id="care-product-title">Produk terkait</h2>
+            <p>${escapeHtml(related.name)}</p>
+            <a class="info-tombolsekunder" data-home-detail="${escapeHtml(related.slug)}" href="${escapeHtml(window.RylvaQueryRouting?.physicalUrl("/pages/public/product-detail.html?product=" + encodeURIComponent(related.slug)) || ("/pages/public/product-detail.html?product=" + encodeURIComponent(related.slug)))}">Lihat Detail Produk</a>
+          </section>`
+        : `<section class="shipping-section" id="produk-terkait" tabindex="-1" aria-labelledby="care-product-title">
+            <h2 id="care-product-title">Produk terkait</h2>
+            <p>Jelajahi pilihan ${escapeHtml(related.name)} dan tanaman serupa di katalog RylVa Green.</p>
+            <a class="info-tombolsekunder" href="${escapeHtml(window.RylvaQueryRouting?.physicalUrl("/pages/public/catalog.html?q=" + encodeURIComponent(related.name)) || ("/pages/public/catalog.html?q=" + encodeURIComponent(related.name)))}">Cari di Katalog</a>
+          </section>`;
     return { partial: blocks.length < 3, markup: `
       <section class="care-detail-overview" aria-labelledby="care-overview-title">
         <div class="care-detail-photo">
@@ -115,11 +172,7 @@
             <p>Panduan ini merangkum kebutuhan umum spesies atau genus. Sesuaikan dengan kultivar, media, dan kondisi tempat tumbuh tanaman Anda.</p>
             <a class="care-source-link" href="${escapeHtml(guide.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(guide.sourceName)} (bahasa Inggris, tab baru)</a>
           </section>
-          ${product ? `<section class="shipping-section" id="produk-terkait" tabindex="-1" aria-labelledby="care-product-title">
-            <h2 id="care-product-title">Produk terkait</h2>
-            <p>${escapeHtml(product.name)}</p>
-            <a class="info-tombolsekunder" data-home-detail="${escapeHtml(product.slug)}" href="/pages/public/product-detail.html?product=${encodeURIComponent(product.slug)}">Lihat Detail Produk</a>
-          </section>` : ""}
+          ${relatedSectionMarkup}
         </article>
       </div>
       <aside class="care-help" aria-labelledby="care-detail-help-title">
@@ -167,7 +220,10 @@
       {
         throw Object.assign(new Error("ID panduan tidak valid."), { code: "notFound" });
       }
-      const { guide, article, partial } = await window.RylvaCareGuideDetailRepository.load(guideId, { recover });
+      const [{ guide, article, partial }] = await Promise.all([
+        window.RylvaCareGuideDetailRepository.load(guideId, { recover }),
+        loadLiveCatalogProducts()
+      ]);
       if (!validGuide(guide))
       {
         throw Object.assign(new Error("Data panduan belum lengkap."), { code: "invalidData" });

@@ -3,7 +3,55 @@
 (() =>
 {
   const repository = window.RylvaCareGuidesRepository;
+  const isLiveBackend = document.documentElement.dataset.backendEnabled === "true";
   const topicNames = window.RylvaCareGuidesData.topics;
+  let liveCatalogProducts = null;
+
+  async function loadLiveCatalogProducts()
+  {
+    if (!isLiveBackend || liveCatalogProducts !== null)
+    {
+      return liveCatalogProducts || [];
+    }
+    try
+    {
+      const endpoint = window.RylvaQueryRouting?.physicalUrl("/api/catalog?domain=TANAMAN_HIAS&limit=24") || "/api/catalog?domain=TANAMAN_HIAS&limit=24";
+      const response = await fetch(endpoint, { mode: "same-origin", credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      const data = response.ok ? await response.json().catch(() => null) : null;
+      liveCatalogProducts = Array.isArray(data?.products) ? data.products : [];
+    }
+    catch
+    {
+      liveCatalogProducts = [];
+    }
+    return liveCatalogProducts;
+  }
+
+  function resolveGuideProductLink(guide)
+  {
+    if (!isLiveBackend)
+    {
+      const previewProduct = window.RylvaStorefrontProductPreviewData.products.find((item) => item.slug === guide.productSlug);
+      if (!previewProduct)
+      {
+        return "";
+      }
+      return `<a href="/pages/public/product-detail.html?product=${encodeURIComponent(previewProduct.slug)}" data-home-detail="${escapeHtml(previewProduct.slug)}">Lihat produk ${escapeHtml(previewProduct.name)}</a>`;
+    }
+    const items = liveCatalogProducts || [];
+    const guideNameNorm = normalized(guide.name);
+    const liveMatch = items.find((item) => item.slug === guide.productSlug)
+      || items.find((item) => normalized(item.name || "").includes(guideNameNorm));
+    if (liveMatch?.slug)
+    {
+      const href = window.RylvaQueryRouting?.physicalUrl("/pages/public/product-detail.html?product=" + encodeURIComponent(liveMatch.slug))
+        || ("/pages/public/product-detail.html?product=" + encodeURIComponent(liveMatch.slug));
+      return `<a href="${escapeHtml(href)}" data-home-detail="${escapeHtml(liveMatch.slug)}">Lihat produk ${escapeHtml(liveMatch.name)}</a>`;
+    }
+    const searchHref = window.RylvaQueryRouting?.physicalUrl("/pages/public/catalog.html?q=" + encodeURIComponent(guide.name))
+      || ("/pages/public/catalog.html?q=" + encodeURIComponent(guide.name));
+    return `<a href="${escapeHtml(searchHref)}">Cari ${escapeHtml(guide.name)} di Katalog</a>`;
+  }
   const form = document.getElementById("care-filters");
   const search = document.getElementById("care-search");
   const type = document.getElementById("care-type");
@@ -137,7 +185,7 @@
           loading="lazy"
         >`
       : "";
-    const product = window.RylvaStorefrontProductPreviewData.products.find((item) => item.slug === guide.productSlug);
+    const relatedProductLink = resolveGuideProductLink(guide);
     return `<li class="care-card" id="guide-${guide.id}" aria-labelledby="care-title-${guide.id}">
       <div class="care-card-summary">
         <div class="care-photo">
@@ -169,7 +217,7 @@
           <p class="care-source">
             Sumber: <a href="${escapeHtml(guide.source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(guide.sourceName)} (bahasa Inggris, tab baru)</a>.
           </p>
-          ${product ? `<a href="/pages/public/product-detail.html?product=${encodeURIComponent(product.slug)}" data-home-detail="${escapeHtml(product.slug)}">Lihat produk ${escapeHtml(product.name)}</a>` : ""}
+          ${relatedProductLink}
         </div>
       </details>
     </li>`;
@@ -312,7 +360,10 @@
     grid.innerHTML = '<li class="care-skeleton" aria-hidden="true"></li>'.repeat(4);
     try
     {
-      const result = await repository.load({ recover });
+      const [result] = await Promise.all([
+        repository.load({ recover }),
+        loadLiveCatalogProducts()
+      ]);
       const ids = new Set();
       guides = result.guides.filter((guide) =>
       {

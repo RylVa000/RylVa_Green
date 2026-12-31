@@ -674,6 +674,13 @@ body.home-page
   color: var(--offer-custom-ink, #142214);
 }
 
+.home-offer.home-offer--custom h2,
+.home-offer.home-offer--custom > p,
+.home-offer.home-offer--custom .home-offer-copy p
+{
+  color: var(--offer-custom-ink, #142214);
+}
+
 .home-offer.home-offer--custom .home-offer-badge
 {
   background: var(--offer-custom-accent, #375534);
@@ -684,31 +691,6 @@ body.home-page
 {
   border-color: var(--offer-custom-accent, #375534);
   background: var(--offer-custom-accent, #375534);
-  color: var(--offer-custom-cta-ink, #ffffff) !important;
-}
-
-.home-offer.home-offer--custom
-{
-  background: var(--offer-custom-bg, #eef4ec);
-  color: var(--offer-custom-ink, #182b18);
-}
-
-.home-offer.home-offer--custom h2,
-.home-offer.home-offer--custom > p
-{
-  color: var(--offer-custom-ink, #182b18);
-}
-
-.home-offer.home-offer--custom .home-offer-badge
-{
-  background: var(--offer-custom-accent, #2b4728);
-  color: var(--offer-custom-cta-ink, #ffffff);
-}
-
-.home-offer.home-offer--custom .home-button
-{
-  border-color: var(--offer-custom-accent, #2b4728);
-  background: var(--offer-custom-accent, #2b4728);
   color: var(--offer-custom-cta-ink, #ffffff) !important;
 }
 
@@ -2263,6 +2245,554 @@ body.home-page
 {
   text-decoration: none !important;
   opacity: 0.85;
+}
+
+/* =========================================================================
+   KARTU PROMO BERANDA LIVE — BINGKAI KOTAK EDITORIAL (OPSI A, 1/2/3 KARTU)
+   Dibatasi khusus untuk .home-offers[data-live-offers="true"] agar prototipe
+   port 4178 tetap 100% utuh tanpa perubahan visual.
+   ========================================================================= */
+.home-offers[data-live-offers="true"]
+{
+  display: grid;
+  gap: 24px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"]
+{
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-offers[data-live-offers="true"][data-count="2"]
+{
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home-offers[data-live-offers="true"][data-count="3"]
+{
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.home-offers[data-live-offers="true"] .home-offer.home-offer--live
+{
+  --offer-orb: rgba(255, 255, 255, 0.42);
+  --offer-chip-bg: rgba(255, 255, 255, 0.6);
+  --offer-chip-border: rgba(15, 42, 29, 0.11);
+  --offer-frame-border: rgba(255, 255, 255, 0.76);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  border-radius: 32px;
+  border: 1px solid rgba(15, 42, 29, 0.06);
+  box-shadow: 0 10px 28px rgba(15, 42, 29, 0.05);
+  transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+@media (hover: hover)
+{
+  .home-offers[data-live-offers="true"] .home-offer.home-offer--live:hover
+  {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 34px rgba(15, 42, 29, 0.08);
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer.home-offer--live:hover .home-offer-frame img
+  {
+    transform: scale(1.03);
+  }
+}
+
+.home-offers[data-live-offers="true"] .home-offer.home-offer--live::after
+{
+  content: "";
+  position: absolute;
+  z-index: 0;
+  right: -6%;
+  top: -18%;
+  width: 46%;
+  height: 145%;
+  border-radius: 50%;
+  background: var(--offer-orb);
+  pointer-events: none;
+}
+
+.home-offers[data-live-offers="true"] .home-offer.home-offer--dark
+{
+  --offer-orb: rgba(255, 255, 255, 0.07);
+  --offer-chip-bg: rgba(255, 255, 255, 0.14);
+  --offer-chip-border: rgba(255, 255, 255, 0.24);
+  --offer-frame-border: rgba(255, 255, 255, 0.28);
+}
+
+.home-offers[data-live-offers="true"] .home-offer-copy
+{
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: 100%;
+  min-width: 0;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-meta-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-badge
+{
+  min-height: 28px;
+  margin-bottom: 0;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-period
+{
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  background: var(--offer-chip-bg);
+  color: inherit;
+  border: 1px solid var(--offer-chip-border);
+}
+
+.home-offers[data-live-offers="true"] .home-offer-copy h2
+{
+  max-width: 100%;
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-copy p
+{
+  max-width: 100%;
+  margin: 0;
+  opacity: 0.88;
+  line-height: 1.55;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-action-row
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  margin-top: auto;
+  width: 100%;
+}
+
+.home-offers[data-live-offers="true"] .home-offer .home-button
+{
+  margin-top: 0;
+  min-height: 44px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15, 42, 29, 0.12);
+}
+
+.home-offers[data-live-offers="true"] .home-offer-cta-arrow
+{
+  display: inline-block;
+  margin-left: 2px;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-price
+{
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-price del
+{
+  font-size: 12px;
+  opacity: 0.68;
+  color: inherit;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-price strong
+{
+  font-size: 18px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-media
+{
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-frame
+{
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.55);
+  border: 4px solid var(--offer-frame-border);
+  box-shadow: 0 14px 32px rgba(15, 42, 29, 0.12);
+}
+
+.home-offers[data-live-offers="true"] .home-offer-frame img
+{
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 240ms ease-out;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-frame--contain
+{
+  background: rgba(255, 255, 255, 0.74);
+  padding: 8px;
+}
+
+.home-offers[data-live-offers="true"] .home-offer-frame--contain img
+{
+  object-fit: contain;
+}
+
+/* Mode 1 Kartu: Spotlight Banner (proporsi ~57% konten kiri / ~43% foto 16:10 kanan) */
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer.home-offer--live
+{
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: clamp(24px, 2.8vw, 44px);
+  min-height: 296px;
+  padding: clamp(28px, 2.5vw, 38px) clamp(32px, 3.6vw, 52px);
+  border-radius: 36px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer-copy
+{
+  justify-content: center;
+  max-width: 680px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer-copy h2
+{
+  font-size: clamp(26px, 2.5vw, 36px);
+  margin-bottom: 12px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer-copy p
+{
+  font-size: clamp(14px, 1.12vw, 16px);
+  margin-bottom: 24px;
+  max-width: 54ch;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer-action-row
+{
+  margin-top: 4px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer .home-button
+{
+  min-height: 48px;
+  padding: 12px 30px;
+  font-size: 15px;
+}
+
+.home-offers[data-live-offers="true"][data-count="1"] .home-offer-frame
+{
+  max-width: 470px;
+  aspect-ratio: 16 / 10;
+  border-radius: 26px;
+}
+
+/* Mode 2 Kartu: Dual Feature 50/50 (simetris 58% teks / 42% foto 1:1) */
+.home-offers[data-live-offers="true"][data-count="2"] .home-offer.home-offer--live
+{
+  grid-template-columns: minmax(0, 1.18fr) minmax(168px, 0.82fr);
+  gap: 24px;
+  min-height: 274px;
+  padding: 28px 30px;
+  border-radius: 30px;
+}
+
+.home-offers[data-live-offers="true"][data-count="2"] .home-offer-copy h2
+{
+  font-size: clamp(20px, 1.67vw, 24px);
+  margin-bottom: 10px;
+}
+
+.home-offers[data-live-offers="true"][data-count="2"] .home-offer-copy p
+{
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+
+.home-offers[data-live-offers="true"][data-count="2"] .home-offer-frame
+{
+  max-width: 224px;
+  aspect-ratio: 1 / 1;
+  border-radius: 24px;
+}
+
+/* Mode 3 Kartu: Compact Trio 33/33/33 (anti-tabrak, rata garis bawah) */
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live
+{
+  grid-template-columns: minmax(0, 1fr) clamp(112px, 9.2vw, 132px);
+  gap: 16px;
+  min-height: 256px;
+  padding: 24px 22px;
+  border-radius: 28px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-meta-row
+{
+  margin-bottom: 10px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-badge
+{
+  min-height: 24px;
+  padding: 4px 12px;
+  font-size: 11px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-period,
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-price
+{
+  display: none;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-copy h2
+{
+  font-size: clamp(17px, 1.32vw, 19px);
+  margin-bottom: 8px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-copy p
+{
+  font-size: 13px;
+  line-height: 1.48;
+  margin-bottom: 18px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer .home-button
+{
+  min-height: 40px;
+  padding: 8px 18px;
+  font-size: 13px;
+}
+
+.home-offers[data-live-offers="true"][data-count="3"] .home-offer-frame
+{
+  width: clamp(112px, 9.2vw, 132px);
+  height: 168px;
+  border-radius: 20px;
+  border-width: 3px;
+}
+
+/* Responsif Tablet & Layar Menengah (640px – 1120px) */
+@media (max-width: 1120px)
+{
+  .home-offers[data-live-offers="true"][data-count="3"]
+  {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live:nth-child(3)
+  {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+    gap: 28px;
+    padding: 28px 34px;
+  }
+
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live:nth-child(3) .home-offer-frame
+  {
+    width: 100%;
+    height: auto;
+    max-width: 360px;
+    aspect-ratio: 16 / 10;
+    border-radius: 22px;
+    border-width: 4px;
+  }
+
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer.home-offer--live
+  {
+    grid-template-columns: minmax(0, 1.1fr) minmax(136px, 0.9fr);
+    gap: 18px;
+    padding: 24px;
+  }
+}
+
+@media (max-width: 850px)
+{
+  .home-offers[data-live-offers="true"][data-count="2"],
+  .home-offers[data-live-offers="true"][data-count="3"]
+  {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live:nth-child(3)
+  {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1.15fr) minmax(190px, 0.85fr);
+    gap: 22px;
+    min-height: 228px;
+    padding: 24px 26px;
+    border-radius: 28px;
+  }
+
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer-frame
+  {
+    width: 100%;
+    height: auto;
+    max-width: 240px;
+    aspect-ratio: 4 / 3;
+    border-radius: 20px;
+  }
+}
+
+/* Responsif Mobile (<= 639px): kartu vertikal rapi, foto 16:10 di atas, CTA penuh >= 44px */
+@media (max-width: 639px)
+{
+  .home-offers[data-live-offers="true"],
+  .home-offers[data-live-offers="true"][data-count="1"],
+  .home-offers[data-live-offers="true"][data-count="2"],
+  .home-offers[data-live-offers="true"][data-count="3"]
+  {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    gap: 14px;
+    padding-bottom: 0;
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live:nth-child(3)
+  {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    min-height: 0;
+    padding: 16px;
+    border-radius: 24px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer.home-offer--live::after
+  {
+    display: none;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-media
+  {
+    order: -1;
+    height: auto;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-frame,
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer-frame,
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer-frame,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer-frame,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer.home-offer--live:nth-child(3) .home-offer-frame
+  {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    border-radius: 16px;
+    border-width: 3px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-copy
+  {
+    height: auto;
+    max-width: none;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-meta-row
+  {
+    margin-bottom: 8px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-copy h2,
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer-copy h2,
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer-copy h2,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer-copy h2
+  {
+    font-size: 19px;
+    margin-bottom: 6px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-copy p,
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer-copy p,
+  .home-offers[data-live-offers="true"][data-count="2"] .home-offer-copy p,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer-copy p
+  {
+    font-size: 13.5px;
+    margin-bottom: 14px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-action-row
+  {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer-price
+  {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .home-offers[data-live-offers="true"] .home-offer .home-button,
+  .home-offers[data-live-offers="true"][data-count="1"] .home-offer .home-button,
+  .home-offers[data-live-offers="true"][data-count="3"] .home-offer .home-button
+  {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 20px;
+    font-size: 14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce)

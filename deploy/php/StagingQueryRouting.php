@@ -21,23 +21,27 @@ final class StagingQueryRouting
     'storefront/checkout' => '/assets/js/storefront/checkout.v20261225-p5-seo-r3.js',
     'storefront/bouquet-konva-stage' => '/assets/js/storefront/bouquet-konva-stage.v20261225-buket-konva-r5.js',
     'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261229-katalog-promo-r3.js',
-    'storefront/homepage' => '/assets/js/storefront/homepage.v20261229-katalog-promo-r3.js',
+    'storefront/homepage' => '/assets/js/storefront/homepage.v20261231-promo-editorial-r1.js',
+    'storefront/homepage-header' => '/assets/js/storefront/homepage-header.v20261231-promo-editorial-r1.js',
+    'storefront/information-pages' => '/assets/js/storefront/information-pages.v20261231-promo-editorial-r1.js',
+    'storefront/care-guides' => '/assets/js/storefront/care-guides.v20261231-promo-editorial-r1.js',
+    'storefront/care-guide-detail' => '/assets/js/storefront/care-guide-detail.v20261231-promo-editorial-r1.js',
     'storefront/public-catalog-adapter' => '/assets/js/storefront/public-catalog-adapter.v20261229-katalog-promo-r3.js',
     'storefront/public-catalog' => '/assets/js/storefront/public-catalog.v20261229-katalog-promo-r3.js',
     'storefront/storefront-product-card' => '/assets/js/storefront/storefront-product-card.v20261229-katalog-promo-r3.js',
     'storefront/storefront-shell' => '/assets/js/storefront/storefront-shell.v20261229-katalog-promo-r3.js',
     'storefront/product-detail' => '/assets/js/storefront/product-detail.v20261229-katalog-promo-r3.js',
-    'staff/catalog/products-entry' => '/assets/js/staff/catalog/products-entry.v20261229-katalog-promo-r3.js',
+    'staff/catalog/products-entry' => '/assets/js/staff/catalog/products-entry.v20261231-promo-editorial-r1.js',
     'staff/production/bouquet-production' => '/assets/js/staff/production/bouquet-production.v20261225-buket-konva-r4.js',
     'staff/production/bouquet-editor' => '/assets/js/staff/production/bouquet-editor.v20261225-buket-konva-r3.js',
   ];
 
   private const VERSIONED_STOREFRONT_STYLES = [
-    'storefront/homepage' => '/assets/css/storefront/homepage.v20261229-katalog-promo-r3.css',
+    'storefront/homepage' => '/assets/css/storefront/homepage.v20261231-promo-editorial-r1.css',
     'storefront/public-catalog' => '/assets/css/storefront/public-catalog.v20261229-katalog-promo-r3.css',
     'storefront/storefront-shell' => '/assets/css/storefront/storefront-shell.v20261229-katalog-promo-r3.css',
     'storefront/product-detail' => '/assets/css/storefront/product-detail.v20261229-katalog-promo-r3.css',
-    'staff/catalog/products-backend' => '/assets/css/staff/catalog/products-backend.v20261229-katalog-promo-r3.css',
+    'staff/catalog/products-backend' => '/assets/css/staff/catalog/products-backend.v20261231-promo-editorial-r1.css',
     'storefront/bouquet-customizer' => '/assets/css/storefront/bouquet-customizer.v20261225-buket-konva-r6.css',
     'staff/production/bouquet-production' => '/assets/css/staff/production/bouquet-production.v20261225-buket-konva-r4.css',
   ];
@@ -146,6 +150,39 @@ final class StagingQueryRouting
         $body
       ) ?? $body;
 
+      $backendLive = AppConfig::boolean('BACKEND_ENABLED')
+        || preg_match('/<html\b[^>]*\bdata-backend-enabled=["\']true["\']/i', $body) === 1;
+
+      // Pada mode live, selaraskan tautan kategori contoh di halaman Tentang Kami ke rute domain katalog aktif
+      // (mendukung baik HTML mentah /pages/public/catalog.html?category=... maupun HTML rilis pre-adapted /index.php?route=...).
+      if ($backendLive && $request->path === '/pages/public/about.html')
+      {
+        $aboutDomainMap = [
+          'plants' => 'TANAMAN_HIAS',
+          'bouquet' => 'FLORIST_DAN_BUKET',
+          'pots' => 'POT_DAN_VAS',
+          'media' => 'MEDIA_TANAM',
+          'tools' => 'ALAT_BERKEBUN',
+        ];
+        $body = preg_replace_callback(
+          '~(<a\b[^>]*?\bhref=)(["\'])([^"\'<>]+)\2~i',
+          static function (array $matches) use ($aboutDomainMap): string
+          {
+            $decoded = html_entity_decode($matches[3], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if (preg_match('~(?:catalog\.html|/katalog/?)(?:%2F|[?&]|[^"\'<>]*[?&])category=(plants|bouquet|pots|media|tools)(?:&|#|$)~i', $decoded, $catMatch) === 1)
+            {
+              $domain = $aboutDomainMap[strtolower($catMatch[1])] ?? null;
+              if ($domain !== null)
+              {
+                return $matches[1] . $matches[2] . '/pages/public/category.html?domain=' . $domain . $matches[2];
+              }
+            }
+            return $matches[0];
+          },
+          $body
+        ) ?? $body;
+      }
+
       // Pastikan seluruh tautan halaman di HTML hasil SSR sudah memakai alamat aktif (ramah SEO & non-JS).
       if ($activeMode !== SeoUrlRouter::MODE_QUERY)
       {
@@ -164,9 +201,6 @@ final class StagingQueryRouting
           $body
         ) ?? $body;
       }
-
-      $backendLive = AppConfig::boolean('BACKEND_ENABLED')
-        || preg_match('/<html\b[^>]*\bdata-backend-enabled=["\']true["\']/i', $body) === 1;
 
       // Konversi tombol navigasi halaman publik ke <a href> langsung di HTML SSR agar dapat dirayapi Googlebot.
       $body = self::promotePublicNavigationLinks($body, $request->path, $activeMode, $backendLive);
@@ -235,6 +269,7 @@ final class StagingQueryRouting
         {
           $body = preg_replace('/<html\b/i', '<html data-backend-enabled="true"', $body, 1) ?? $body;
         }
+        $body = preg_replace('~\baria-label=(["\'])Keranjang,\s*\d+\s+produk\s+contoh\1~i', 'aria-label=$1Keranjang$1', $body) ?? $body;
         $previewMode = $request->query['preview'] ?? '';
         if (!in_array($previewMode, ['staff-draft', 'staff-catalog'], true))
         {

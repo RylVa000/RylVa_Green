@@ -2,59 +2,74 @@
 
 (() =>
 {
+  const isLiveBackend = document.documentElement.dataset.backendEnabled === "true";
+  const liveCart = isLiveBackend ? window.RylvaCartLiveRepository : null;
   const repository = window.RylvaHomepagePreviewRepository;
+
+  function toUrl(logical)
+  {
+    return window.RylvaQueryRouting?.physicalUrl(logical) || logical;
+  }
 
   function updateCart(snapshot)
   {
-    const count = snapshot.items.reduce((total, item) => total + item.quantity, 0);
+    const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
+    const count = items.reduce((total, item) => total + item.quantity, 0);
     window.RylvaStorefrontCartBadge.update(count);
   }
 
   window.RylvaHomepageHeader.init(
   {
-    readCart: () => repository.readCart(),
-    removeItem: (lineId) => repository.remove(lineId),
+    readCart: () => (liveCart ? liveCart.load() : repository.readCart()),
+    removeItem: (lineId) => (liveCart ? liveCart.mutate(lineId, null) : repository.remove(lineId)),
     onCartChange: updateCart,
     openDetail: (slug) => window.RylvaProductNavigation.open(slug),
     openSaved: () => location.assign(window.RylvaWishlistStore.pageUrl()),
-    browseCollection: () => location.assign("/pages/public/catalog.html")
+    browseCollection: () => location.assign(toUrl("/pages/public/catalog.html"))
   });
 
-  repository.readCart().then(updateCart).catch(() =>
+  (liveCart ? liveCart.load() : repository.readCart()).then(updateCart).catch(() =>
   {
-    document.querySelector(".storefront-cart-count").hidden = true;
-  });
-
-  const categories =
-  {
-    "Koleksi Baru": "",
-    "Promo Spesial": "discount=5",
-    "Tanaman Hias": "category=plants",
-    "Terrarium & Moss": "category=terrarium",
-    "Media Tanam": "category=media",
-    "Pot & Vas": "category=pots",
-    "Alat Berkebun": "category=tools",
-    "Pupuk & Nutrisi": "category=media",
-    "Perlengkapan Berkebun": "category=tools"
-  };
-  document.addEventListener("click", (event) =>
-  {
-    const destination = event.target.closest("[data-storefront-page]")?.dataset.storefrontPage;
-    if (Object.hasOwn(categories, destination))
+    const badge = document.querySelector(".storefront-cart-count");
+    if (badge)
     {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const parameters = categories[destination];
-      location.assign("/pages/public/catalog.html" + (parameters ? "?" + parameters : ""));
+      badge.hidden = true;
     }
-  }, true);
+  });
+
+  if (!isLiveBackend)
+  {
+    const categories =
+    {
+      "Koleksi Baru": "",
+      "Promo Spesial": "discount=5",
+      "Tanaman Hias": "category=plants",
+      "Terrarium & Moss": "category=terrarium",
+      "Media Tanam": "category=media",
+      "Pot & Vas": "category=pots",
+      "Alat Berkebun": "category=tools",
+      "Pupuk & Nutrisi": "category=media",
+      "Perlengkapan Berkebun": "category=tools"
+    };
+    document.addEventListener("click", (event) =>
+    {
+      const destination = event.target.closest("[data-storefront-page]")?.dataset.storefrontPage;
+      if (Object.hasOwn(categories, destination))
+      {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const parameters = categories[destination];
+        location.assign("/pages/public/catalog.html" + (parameters ? "?" + parameters : ""));
+      }
+    }, true);
+  }
 
   document.getElementById("storefront-search").addEventListener("submit", (event) =>
   {
     event.preventDefault();
     event.stopImmediatePropagation();
-    const query = document.getElementById("storefront-search-input").value.trim();
-    location.assign("/pages/public/catalog.html" + (query ? "?q=" + encodeURIComponent(query) : ""));
+    const query = document.getElementById("storefront-search-input").value.trim().slice(0, 100);
+    location.assign(toUrl("/pages/public/catalog.html" + (query ? "?q=" + encodeURIComponent(query) : "")));
   }, true);
 
   const questions = [...document.querySelectorAll(".info-itemfaq")];

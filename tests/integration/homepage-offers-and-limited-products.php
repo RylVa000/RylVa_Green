@@ -577,6 +577,46 @@ $assert(str_contains($homeRes->body, 'data-home-collection="tools"')
   && str_contains($homeRes->body, 'category-tools.webp'),
   'ssr.home_category_circle_2_switched_to_alat_berkebun');
 
+// 8b. Uji perbaikan audit halaman informasi publik (SSR about.html domain live + penghapusan aria-label "2 produk contoh")
+$aboutHtml = (string) file_get_contents($root . '/public/pages/public/about.html');
+$aboutRes = StagingQueryRouting::response(
+  new Response($aboutHtml, 200, ['Content-Type' => 'text/html; charset=utf-8']),
+  new Request('GET', '/pages/public/about.html'),
+  SeoUrlRouter::MODE_DIRECTORY
+);
+$assert(str_contains($aboutRes->body, '/kategori/?domain=TANAMAN_HIAS')
+  && str_contains($aboutRes->body, '/kategori/?domain=ALAT_BERKEBUN')
+  && !str_contains($aboutRes->body, 'category=plants')
+  && !str_contains($aboutRes->body, '2 produk contoh'),
+  'ssr.about_live_domains_and_clean_cart_aria');
+
+// Uji juga bentuk HTML rilis UAT pre-adapted (/index.php?route=%2Fpages%2Fpublic%2Fcatalog.html&amp;category=...)
+$aboutAdaptedHtml = str_replace(
+  '/pages/public/catalog.html?category=',
+  '/index.php?route=%2Fpages%2Fpublic%2Fcatalog.html&amp;category=',
+  $aboutHtml
+);
+$aboutAdaptedRes = StagingQueryRouting::response(
+  new Response($aboutAdaptedHtml, 200, ['Content-Type' => 'text/html; charset=utf-8']),
+  new Request('GET', '/pages/public/about.html'),
+  SeoUrlRouter::MODE_DIRECTORY
+);
+$assert(str_contains($aboutAdaptedRes->body, '/kategori/?domain=TANAMAN_HIAS')
+  && str_contains($aboutAdaptedRes->body, '/kategori/?domain=ALAT_BERKEBUN')
+  && !str_contains($aboutAdaptedRes->body, 'category=plants')
+  && !str_contains($aboutAdaptedRes->body, '2 produk contoh'),
+  'ssr.about_preadapted_release_html_live_domains_and_clean_cart_aria');
+
+$faqHtml = (string) file_get_contents($root . '/public/pages/public/faq.html');
+$faqRes = StagingQueryRouting::response(
+  new Response($faqHtml, 200, ['Content-Type' => 'text/html; charset=utf-8']),
+  new Request('GET', '/pages/public/faq.html'),
+  SeoUrlRouter::MODE_DIRECTORY
+);
+$assert(!str_contains($faqRes->body, '2 produk contoh')
+  && str_contains($faqRes->body, 'aria-label="Keranjang"'),
+  'ssr.faq_clean_cart_aria');
+
 // 9. Uji bin/import-bouquet-catalog-preset.php (--check, --apply, --apply idempoten)
 $presetEnv = $fixture['directory'] . '/preset.env';
 file_put_contents($presetEnv,

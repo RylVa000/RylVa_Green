@@ -424,7 +424,7 @@ window.RylvaHomepageHeader = (() =>
         pendingRemoval = null;
         onCartChange(snapshot);
         feedback.setAttribute("role", "status");
-        feedback.textContent = "Produk dihapus dari keranjang contoh.";
+        feedback.textContent = snapshot?.live ? "Produk dihapus dari keranjang." : "Produk dihapus dari keranjang contoh.";
       }
       catch (error)
       {
