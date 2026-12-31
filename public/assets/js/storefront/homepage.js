@@ -341,16 +341,19 @@
   function showMessage(message, error = false, destination = "cart")
   {
     const feedback = dialog.open ? document.getElementById("home-dialog-feedback") : toast;
-    feedback.hidden = false;
+    feedback.setAttribute("role", error ? "alert" : "status");
     if (dialog.open)
     {
+      feedback.hidden = false;
       feedback.textContent = message;
     }
     else
     {
       const action = destination === "saved"
         ? '<button class="home-text-button" type="button" data-home-collection="saved">Lihat Wishlist</button>'
-        : '<a href="/pages/customer/cart.html">Lihat Keranjang</a>';
+        : destination === "none"
+          ? ""
+          : '<a href="/pages/customer/cart.html">Lihat Keranjang</a>';
       feedback.innerHTML = `
         <span>${escapeHtml(message)}</span>
         ${action}
@@ -359,8 +362,15 @@
             <use href="#home-close-icon"></use>
           </svg>
         </button>`;
+      if (window.RylvaStorefrontToast)
+      {
+        window.RylvaStorefrontToast.present(toast, { isError: error, sticky: error, duration: 6000 });
+      }
+      else
+      {
+        toast.hidden = false;
+      }
     }
-    feedback.setAttribute("role", error ? "alert" : "status");
   }
 
   async function addProduct(slug)
@@ -530,7 +540,7 @@
     }
     else if (control.dataset.homeAction === "dismiss")
     {
-      toast.hidden = true;
+      window.RylvaStorefrontToast ? window.RylvaStorefrontToast.dismiss(toast) : (toast.hidden = true);
     }
   }, true);
 
@@ -561,7 +571,8 @@
       frame.dataset.imageFailed = "true";
     }
   }, true);
-  window.addEventListener("offline", () => showMessage("Koneksi terputus. Koleksi tetap terlihat; sambungkan kembali sebelum menambah produk.", true));
+  window.addEventListener("offline", () => showMessage("Koneksi terputus. Koleksi tetap terlihat; sambungkan kembali sebelum menambah produk.", true, "none"));
+  window.addEventListener("online", () => showMessage("Koneksi kembali tersambung.", false, "none"));
   window.RylvaWishlistStore.bind(
   {
     onMessage: (message, isError) => showMessage(message, isError, "saved")

@@ -85,7 +85,24 @@
         + "Stok mengikuti " + snapshot.locationName + ". Pembelian dinonaktifkan."
       : "Pratinjau tidak tersedia atau telah kedaluwarsa. Buka kembali pratinjau dari panel Produk.";
     const back = document.createElement("a");
-    const returnTo = snapshot?.returnTo || "/pages/staff/products.html";
+    const rawReturnTo = typeof snapshot?.returnTo === "string" ? snapshot.returnTo.trim() : "";
+    let returnTo = "/pages/staff/products.html";
+    if (rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//") && !/[\u0000-\u001f\u007f\\]/.test(rawReturnTo))
+    {
+      try
+      {
+        const parsedReturn = new URL(rawReturnTo, location.origin);
+        if (parsedReturn.origin === location.origin
+          && (parsedReturn.pathname.startsWith("/pages/staff/") || parsedReturn.pathname.startsWith("/staf/")))
+        {
+          returnTo = parsedReturn.pathname + parsedReturn.search + parsedReturn.hash;
+        }
+      }
+      catch
+      {
+        returnTo = "/pages/staff/products.html";
+      }
+    }
     back.href = window.RylvaQueryRouting?.physicalUrl(returnTo) || returnTo;
     back.textContent = "Buka Panel Produk";
     banner.replaceChildren(description, back);

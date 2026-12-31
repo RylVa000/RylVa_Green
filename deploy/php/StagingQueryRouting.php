@@ -9,7 +9,7 @@ use RylvaGreen\Http\SeoUrlRouter;
 
 final class StagingQueryRouting
 {
-  public const CLIENT_SCRIPT_VERSIONED = '/assets/js/shared/query-routing.v20261225-p5-seo-r4.js';
+  public const CLIENT_SCRIPT_VERSIONED = '/assets/js/shared/query-routing.v20261231-sec-qa-r3.js';
   public const CLIENT_SCRIPT_DEFAULT = '/assets/js/shared/query-routing.js';
 
   private const VERSIONED_STOREFRONT_SCRIPTS = [
@@ -20,24 +20,26 @@ final class StagingQueryRouting
     'storefront/order-invoice' => '/assets/js/storefront/order-invoice.v20261225-p5-seo-r3.js',
     'storefront/checkout' => '/assets/js/storefront/checkout.v20261225-p5-seo-r3.js',
     'storefront/bouquet-konva-stage' => '/assets/js/storefront/bouquet-konva-stage.v20261225-buket-konva-r5.js',
-    'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261229-katalog-promo-r3.js',
-    'storefront/homepage' => '/assets/js/storefront/homepage.v20261231-promo-editorial-r1.js',
+    'storefront/bouquet-customizer' => '/assets/js/storefront/bouquet-customizer.v20261231-sec-qa-r3.js',
+    'storefront/homepage' => '/assets/js/storefront/homepage.v20261231-sec-qa-r3.js',
     'storefront/homepage-header' => '/assets/js/storefront/homepage-header.v20261231-promo-editorial-r1.js',
     'storefront/information-pages' => '/assets/js/storefront/information-pages.v20261231-promo-editorial-r1.js',
     'storefront/care-guides' => '/assets/js/storefront/care-guides.v20261231-promo-editorial-r1.js',
     'storefront/care-guide-detail' => '/assets/js/storefront/care-guide-detail.v20261231-promo-editorial-r1.js',
     'storefront/public-catalog-adapter' => '/assets/js/storefront/public-catalog-adapter.v20261229-katalog-promo-r3.js',
-    'storefront/public-catalog' => '/assets/js/storefront/public-catalog.v20261229-katalog-promo-r3.js',
+    'storefront/catalog-publishing-adapter' => '/assets/js/storefront/catalog-publishing-adapter.v20261231-sec-qa-r3.js',
+    'storefront/public-catalog' => '/assets/js/storefront/public-catalog.v20261231-sec-qa-r3.js',
     'storefront/storefront-product-card' => '/assets/js/storefront/storefront-product-card.v20261229-katalog-promo-r3.js',
-    'storefront/storefront-shell' => '/assets/js/storefront/storefront-shell.v20261229-katalog-promo-r3.js',
-    'storefront/product-detail' => '/assets/js/storefront/product-detail.v20261229-katalog-promo-r3.js',
+    'storefront/storefront-shell' => '/assets/js/storefront/storefront-shell.v20261231-sec-qa-r3.js',
+    'storefront/product-detail' => '/assets/js/storefront/product-detail.v20261231-sec-qa-r3.js',
+    'storefront/wishlist' => '/assets/js/storefront/wishlist.v20261231-sec-qa-r3.js',
     'staff/catalog/products-entry' => '/assets/js/staff/catalog/products-entry.v20261231-promo-editorial-r1.js',
     'staff/production/bouquet-production' => '/assets/js/staff/production/bouquet-production.v20261225-buket-konva-r4.js',
     'staff/production/bouquet-editor' => '/assets/js/staff/production/bouquet-editor.v20261225-buket-konva-r3.js',
   ];
 
   private const VERSIONED_STOREFRONT_STYLES = [
-    'storefront/homepage' => '/assets/css/storefront/homepage.v20261231-promo-editorial-r1.css',
+    'storefront/homepage' => '/assets/css/storefront/homepage.v20261231-sec-qa-r3.css',
     'storefront/public-catalog' => '/assets/css/storefront/public-catalog.v20261229-katalog-promo-r3.css',
     'storefront/storefront-shell' => '/assets/css/storefront/storefront-shell.v20261229-katalog-promo-r3.css',
     'storefront/product-detail' => '/assets/css/storefront/product-detail.v20261229-katalog-promo-r3.css',

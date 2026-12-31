@@ -89,8 +89,16 @@ catch (Throwable $error)
   $message = $error instanceof HttpException ? $error->getMessage() : 'Layanan mengalami gangguan. Silakan coba lagi.';
   if (class_exists(ErrorResponder::class))
   {
-    $acceptsJson = str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')
-      || str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/api/');
+    $rawUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    $acceptsJson = str_contains(strtolower($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+      || str_starts_with($rawUri, '/api/')
+      || str_starts_with($rawUri, '/auth/')
+      || str_starts_with($rawUri, '/staff/auth/')
+      || str_starts_with($rawUri, '/me/')
+      || $rawUri === '/me'
+      || str_starts_with($rawUri, '/webhooks/')
+      || str_contains($rawUri, 'route=%2Fapi%2F')
+      || str_contains($rawUri, 'route=/api/');
     $response = (new ErrorResponder($root))->respond($status, $code, $message, $requestId, $acceptsJson);
     $response = $response->withHeader('X-Request-Id', $requestId);
     if (class_exists(StagingQueryRouting::class) && str_starts_with($response->headers['Content-Type'] ?? '', 'text/html'))

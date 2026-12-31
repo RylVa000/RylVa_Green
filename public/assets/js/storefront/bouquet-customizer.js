@@ -1629,11 +1629,60 @@
     root.querySelector('[data-bq-action="reset"]').disabled = pending || saved;
   }
 
+  function showBouquetToast(message, isError = false, withCart = false)
+  {
+    const toast = document.getElementById("home-toast");
+    if (!toast || !message)
+    {
+      return;
+    }
+    const cartHref = window.RylvaQueryRouting?.physicalUrl("/pages/customer/cart.html") || "/pages/customer/cart.html";
+    toast.setAttribute("role", isError ? "alert" : "status");
+    toast.innerHTML = `
+      <span>${escapeHtml(message)}</span>
+      ${withCart ? `<a href="${escapeHtml(cartHref)}">Lihat Keranjang</a>` : ""}
+      <button class="home-text-button" type="button" data-bq-toast-dismiss>Tutup</button>`;
+    if (window.RylvaStorefrontToast)
+    {
+      window.RylvaStorefrontToast.present(toast, { isError, sticky: isError, duration: 6000 });
+    }
+    else
+    {
+      toast.hidden = false;
+    }
+  }
+
+  document.addEventListener("click", (event) =>
+  {
+    if (event.target.closest?.("[data-bq-toast-dismiss]"))
+    {
+      const toast = document.getElementById("home-toast");
+      if (toast)
+      {
+        window.RylvaStorefrontToast ? window.RylvaStorefrontToast.dismiss(toast) : (toast.hidden = true);
+      }
+    }
+  });
+
+  window.addEventListener("offline", () =>
+  {
+    showBouquetToast("Koneksi terputus. Susunan buket Anda tetap tersimpan otomatis; sambungkan kembali sebelum memasukkan ke keranjang.", true, false);
+  });
+
+  window.addEventListener("online", () =>
+  {
+    showBouquetToast("Koneksi kembali tersambung.", false, false);
+  });
+
   function feedback(message, actions = "", alert = false)
   {
     const element = document.getElementById("bouquet-feedback");
     element.setAttribute("role", alert ? "alert" : "status");
     element.innerHTML = message ? '<p>' + escapeHtml(message) + "</p>" + (actions ? '<div class="bq-feedback-actions">' + actions + "</div>" : "") : "";
+    if (message && !message.endsWith("…"))
+    {
+      showBouquetToast(message, alert, actions.includes("cart.html"));
+    }
   }
 
   async function updateQuote()

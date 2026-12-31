@@ -76,15 +76,27 @@ final class PageMetadata
     $data = self::$data;
     $path = $request->path;
     $errorPaths = [403 => 'error-403', 404 => 'error-404', 500 => 'error-500', 503 => 'maintenance'];
-    if (isset($errorPaths[$status]))
+    if ($status === 400)
     {
-      $path = '/pages/public/' . $errorPaths[$status] . '.html';
+      $page = [
+        'title' => '400 — Permintaan tidak valid | RylVa Green',
+        'description' => 'Alamat atau parameter permintaan tidak valid. Kembali ke Beranda atau Katalog untuk melanjutkan.',
+        'indexable' => false,
+      ];
+      $path = '/pages/public/error-404.html';
     }
-    $page = $data['pages'][$path] ?? [
-      'title' => 'Halaman tidak ditemukan | RylVa Green',
-      'description' => 'Temukan kembali halaman yang Anda perlukan melalui Beranda RylVa Green.',
-      'indexable' => false,
-    ];
+    else
+    {
+      if (isset($errorPaths[$status]))
+      {
+        $path = '/pages/public/' . $errorPaths[$status] . '.html';
+      }
+      $page = $data['pages'][$path] ?? [
+        'title' => 'Halaman tidak ditemukan | RylVa Green',
+        'description' => 'Temukan kembali halaman yang Anda perlukan melalui Beranda RylVa Green.',
+        'indexable' => false,
+      ];
+    }
 
     $canonicalParams = [];
     $type = 'website';

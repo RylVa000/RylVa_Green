@@ -145,11 +145,21 @@ catch (Throwable $error)
   $requestId = bin2hex(random_bytes(8));
   error_log('request=' . $requestId . ' staging_exception=' . get_class($error));
   $status = $error instanceof HttpException ? $error->status : 503;
+  $code = $error instanceof HttpException ? $error->errorCode : 'STAGING_UNAVAILABLE';
+  $message = $error instanceof HttpException ? $error->getMessage() : 'Halaman belum tersedia. Silakan coba lagi.';
   if (class_exists(ErrorResponder::class))
   {
-    $response = (new ErrorResponder($releaseRoot))->respond($status, 'STAGING_UNAVAILABLE',
-      'Halaman belum tersedia. Silakan coba lagi.', $requestId,
-      str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json'))
+    $rawUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    $acceptsJson = str_contains(strtolower($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+      || str_starts_with($rawUri, '/api/')
+      || str_starts_with($rawUri, '/auth/')
+      || str_starts_with($rawUri, '/staff/auth/')
+      || str_starts_with($rawUri, '/me/')
+      || $rawUri === '/me'
+      || str_starts_with($rawUri, '/webhooks/')
+      || str_contains($rawUri, 'route=%2Fapi%2F')
+      || str_contains($rawUri, 'route=/api/');
+    $response = (new ErrorResponder($releaseRoot))->respond($status, $code, $message, $requestId, $acceptsJson)
       ->withHeader('X-Request-Id', $requestId);
     if (class_exists(StagingQueryRouting::class))
     {

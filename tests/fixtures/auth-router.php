@@ -11,7 +11,30 @@ use RylvaGreen\Http\Response;
 
 require __DIR__ . '/auth-runtime.php';
 $fixture = authFixture();
-$request = Request::fromGlobals();
+$queryMode = getenv('RYLVA_AUTH_QUERY_MODE') === 'true';
+$seoMode = getenv('RYLVA_SEO_MODE') ?: ($queryMode ? 'query' : null);
+$publicRoot = realpath($fixture['root'] . '/public');
+try
+{
+  $request = Request::fromGlobals();
+}
+catch (HttpException $error)
+{
+  $requestId = bin2hex(random_bytes(8));
+  $rawUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+  $acceptsJson = str_contains(strtolower($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+    || str_starts_with($rawUri, '/api/');
+  $response = (new ErrorResponder($fixture['root']))
+    ->respond($error->status, $error->errorCode, $error->getMessage(), $requestId, $acceptsJson)
+    ->withHeader('X-Request-Id', $requestId);
+  if (($queryMode || $seoMode !== null) && str_starts_with($response->headers['Content-Type'] ?? '', 'text/html'))
+  {
+    require_once $fixture['root'] . '/deploy/php/StagingQueryRouting.php';
+    $response = StagingQueryRouting::response($response, new Request('GET', '/'), $seoMode, $publicRoot);
+  }
+  $response->send(($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD');
+  return;
+}
 $reviewAuthorization = getenv('RYLVA_CATALOG_FIXTURE_REVIEW_AUTHORIZATION');
 if ($reviewAuthorization !== false && !hash_equals($reviewAuthorization, $_SERVER['HTTP_AUTHORIZATION'] ?? ''))
 {
@@ -22,8 +45,6 @@ if ($reviewAuthorization !== false && !hash_equals($reviewAuthorization, $_SERVE
   ]))->send($request->method === 'HEAD');
   return;
 }
-$queryMode = getenv('RYLVA_AUTH_QUERY_MODE') === 'true';
-$seoMode = getenv('RYLVA_SEO_MODE') ?: ($queryMode ? 'query' : null);
 if ($queryMode || $seoMode !== null)
 {
   require_once $fixture['root'] . '/deploy/php/StagingQueryRouting.php';
@@ -38,11 +59,13 @@ if ($queryMode || $seoMode !== null)
   }
   $request = $resolved['request'];
 }
-$publicRoot = realpath($fixture['root'] . '/public');
+$errorPages = ['/pages/public/error-403.html', '/pages/public/error-404.html',
+  '/pages/public/error-500.html', '/pages/public/maintenance.html'];
 $dynamicOnlyFiles = ['/index.php', '/api_shipping.php', '/robots.txt', '/sitemap.xml'];
 $file = realpath($publicRoot . $request->path);
 if ($file !== false && is_file($file) && str_starts_with($file, $publicRoot . DIRECTORY_SEPARATOR)
   && !in_array($request->path, $dynamicOnlyFiles, true)
+  && !in_array($request->path, $errorPages, true)
   && in_array($request->method, ['GET', 'HEAD'], true))
 {
   $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
@@ -382,6 +405,14 @@ foreach (['PELANGGAN' => '/auth/', 'STAF' => '/staff/auth/'] as $channel => $pre
     $routes[] = ['method' => in_array($name, ['config', 'session'], true) ? 'GET' : 'POST', 'path' => $prefix . $name,
       'handler' => static fn (Request $request) => $controller->handle($request, $action, $channel)];
   }
+}
+foreach ([403 => 'error-403.html', 404 => 'error-404.html', 500 => 'error-500.html', 503 => 'maintenance.html'] as $status => $page)
+{
+  $routes[] = [
+    'method' => 'GET',
+    'path' => '/pages/public/' . $page,
+    'handler' => static fn (Request $request): Response => throw new HttpException($status, 'HTTP_' . $status, 'Halaman tidak tersedia.'),
+  ];
 }
 $response = (new Kernel($routes, new ErrorResponder($fixture['root'])))->handle($request);
 if ($queryMode || $seoMode !== null)

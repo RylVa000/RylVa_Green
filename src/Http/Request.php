@@ -50,6 +50,7 @@ final class Request
     {
       throw new HttpException(413, 'PAYLOAD_TOO_LARGE', 'Isi permintaan terlalu besar.');
     }
+    self::assertSafeQuery($_GET, 0);
     return new self($method, $path, $_GET, $headers, $body);
   }
 
@@ -81,6 +82,56 @@ final class Request
     {
       throw new HttpException(422, 'INVALID_PAYLOAD', 'Isi permintaan harus berupa objek JSON.');
     }
-    return json_decode($this->body, true, 512, JSON_THROW_ON_ERROR);
+    $decoded = json_decode($this->body, true, 512, JSON_THROW_ON_ERROR);
+    self::assertSafeJsonValue($decoded, 0);
+    return $decoded;
+  }
+
+  private static function assertSafeQuery(mixed $value, int $depth): void
+  {
+    if ($depth > 8)
+    {
+      throw new HttpException(400, 'INVALID_REQUEST', 'Parameter permintaan tidak valid.');
+    }
+    if (is_array($value))
+    {
+      foreach ($value as $key => $item)
+      {
+        if (is_string($key) && (preg_match('//u', $key) !== 1 || str_contains($key, "\0")))
+        {
+          throw new HttpException(400, 'INVALID_REQUEST', 'Parameter permintaan tidak valid.');
+        }
+        self::assertSafeQuery($item, $depth + 1);
+      }
+      return;
+    }
+    if (is_string($value) && (preg_match('//u', $value) !== 1 || str_contains($value, "\0")))
+    {
+      throw new HttpException(400, 'INVALID_REQUEST', 'Parameter permintaan tidak valid.');
+    }
+  }
+
+  private static function assertSafeJsonValue(mixed $value, int $depth): void
+  {
+    if ($depth > 32)
+    {
+      throw new HttpException(422, 'INVALID_PAYLOAD', 'Struktur data JSON terlalu dalam.');
+    }
+    if (is_array($value))
+    {
+      foreach ($value as $key => $item)
+      {
+        if (is_string($key) && (preg_match('//u', $key) !== 1 || str_contains($key, "\0")))
+        {
+          throw new HttpException(422, 'VALIDATION_FAILED', 'Periksa format isian Anda.');
+        }
+        self::assertSafeJsonValue($item, $depth + 1);
+      }
+      return;
+    }
+    if (is_string($value) && (preg_match('//u', $value) !== 1 || str_contains($value, "\0")))
+    {
+      throw new HttpException(422, 'VALIDATION_FAILED', 'Periksa format isian Anda.');
+    }
   }
 }

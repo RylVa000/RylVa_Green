@@ -459,6 +459,199 @@ window.RylvaStorefrontCategories = (() =>
     }
   });
 
+  window.RylvaStorefrontToast = (() =>
+  {
+    const states = new WeakMap();
+
+    function clearTimers(state)
+    {
+      if (!state)
+      {
+        return;
+      }
+      clearTimeout(state.hideTimer);
+      clearTimeout(state.exitTimer);
+      state.hideTimer = null;
+      state.exitTimer = null;
+    }
+
+    function finishHide(element, state)
+    {
+      clearTimers(state);
+      element.querySelector(".home-toast-fill")?.remove();
+      element.classList.remove("is-toast-live", "is-toast-sticky", "is-toast-alert", "is-toast-paused", "is-toast-exiting");
+      element.hidden = true;
+    }
+
+    function syncFillOverlay(element)
+    {
+      element.querySelector(".home-toast-fill")?.remove();
+      if (document.documentElement.dataset.backendEnabled !== "true")
+      {
+        return;
+      }
+      const overlay = document.createElement("div");
+      overlay.className = "home-toast-fill";
+      overlay.setAttribute("aria-hidden", "true");
+      for (const child of [...element.childNodes])
+      {
+        const clone = child.cloneNode(true);
+        if (clone.nodeType === Node.ELEMENT_NODE)
+        {
+          const scrub = (node) =>
+          {
+            node.removeAttribute("id");
+            for (const attr of [...node.attributes])
+            {
+              if (attr.name.startsWith("data-"))
+              {
+                node.removeAttribute(attr.name);
+              }
+            }
+            if (node.matches("a, button, input, select, textarea"))
+            {
+              node.setAttribute("tabindex", "-1");
+              node.setAttribute("aria-hidden", "true");
+              if (node.tagName === "A")
+              {
+                node.removeAttribute("href");
+              }
+            }
+            for (const nested of node.children)
+            {
+              scrub(nested);
+            }
+          };
+          scrub(clone);
+        }
+        overlay.append(clone);
+      }
+      element.append(overlay);
+    }
+
+    function startExit(element, state)
+    {
+      clearTimers(state);
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      if (reduced || document.documentElement.dataset.backendEnabled !== "true")
+      {
+        finishHide(element, state);
+        return;
+      }
+      element.classList.add("is-toast-exiting");
+      state.exitTimer = setTimeout(() => finishHide(element, state), 220);
+    }
+
+    function scheduleAutoHide(element, state, delayMs)
+    {
+      clearTimers(state);
+      state.remaining = Math.max(0, delayMs);
+      state.startedAt = Date.now();
+      state.hideTimer = setTimeout(() => startExit(element, state), state.remaining);
+    }
+
+    function ensureBound(element)
+    {
+      let state = states.get(element);
+      if (state)
+      {
+        return state;
+      }
+      state = { hideTimer: null, exitTimer: null, remaining: 0, startedAt: 0, sticky: false, paused: false };
+      states.set(element, state);
+
+      const pause = () =>
+      {
+        if (element.hidden || element.classList.contains("is-toast-exiting") || state.paused)
+        {
+          return;
+        }
+        state.paused = true;
+        element.classList.add("is-toast-paused");
+        if (!state.sticky && state.hideTimer)
+        {
+          const elapsed = Date.now() - state.startedAt;
+          state.remaining = Math.max(400, state.remaining - elapsed);
+          clearTimers(state);
+        }
+      };
+
+      const resume = () =>
+      {
+        if (!state.paused || element.hidden || element.classList.contains("is-toast-exiting"))
+        {
+          return;
+        }
+        if (element.matches(":hover") || element.contains(document.activeElement))
+        {
+          return;
+        }
+        state.paused = false;
+        element.classList.remove("is-toast-paused");
+        if (!state.sticky && state.remaining > 0)
+        {
+          scheduleAutoHide(element, state, state.remaining);
+        }
+      };
+
+      element.addEventListener("pointerenter", pause);
+      element.addEventListener("pointerleave", resume);
+      element.addEventListener("focusin", pause);
+      element.addEventListener("focusout", resume);
+      return state;
+    }
+
+    return {
+      present(element, options = {})
+      {
+        if (!element)
+        {
+          return;
+        }
+        const state = ensureBound(element);
+        clearTimers(state);
+        const duration = Number.isFinite(options.duration) && options.duration >= 1200 ? options.duration : 6000;
+        const isAlert = Boolean(options.isError);
+        const sticky = Boolean(options.sticky || isAlert);
+        state.sticky = sticky;
+        state.paused = false;
+        state.remaining = sticky ? 0 : duration;
+
+        element.hidden = false;
+        element.classList.remove("is-toast-live", "is-toast-sticky", "is-toast-alert", "is-toast-paused", "is-toast-exiting");
+        if (document.documentElement.dataset.backendEnabled === "true")
+        {
+          syncFillOverlay(element);
+          element.style.setProperty("--toast-duration", duration + "ms");
+          // Paksa reflow agar animasi horizontal selalu mulai ulang penuh dari sisi kanan
+          void element.offsetWidth;
+          element.classList.add("is-toast-live");
+          if (sticky)
+          {
+            element.classList.add("is-toast-sticky");
+          }
+          if (isAlert)
+          {
+            element.classList.add("is-toast-alert");
+          }
+        }
+        if (!sticky)
+        {
+          scheduleAutoHide(element, state, Math.max(400, duration - 220));
+        }
+      },
+      dismiss(element)
+      {
+        if (!element)
+        {
+          return;
+        }
+        const state = states.get(element);
+        finishHide(element, state);
+      }
+    };
+  })();
+
   searchForm?.addEventListener("submit", (event) =>
   {
     event.preventDefault();

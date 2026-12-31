@@ -167,13 +167,20 @@
       undo = context.desired ? null : context;
       retryAction = null;
     }
-    toast.hidden = false;
     toast.setAttribute("role", isError ? "alert" : "status");
     toast.innerHTML = `
       <span>${escapeHtml(message)}</span>
       ${undo && !isError ? '<button class="home-text-button" type="button" data-wishlist-undo>Simpan kembali</button>' : ""}
       ${retryAction && isError ? `<button class="home-text-button" type="button" data-wishlist-retry-action>${escapeHtml(retryLabel)}</button>` : ""}
       <button class="home-text-button" type="button" data-wishlist-dismiss aria-label="Tutup pemberitahuan">Tutup</button>`;
+    if (window.RylvaStorefrontToast)
+    {
+      window.RylvaStorefrontToast.present(toast, { isError, sticky: Boolean(isError || undo), duration: 6000 });
+    }
+    else
+    {
+      toast.hidden = false;
+    }
   }
 
   function renderMode()
@@ -503,7 +510,7 @@
       updateCart(await repository.add(product.productId));
       undo = null;
       retryAction = null;
-      showMessage(`${product.name} ditambahkan ke keranjang contoh. Wishlist tetap tersimpan.`);
+      showMessage(`${product.name} ditambahkan ke keranjang${repository.live ? "." : " contoh."} Wishlist tetap tersimpan.`);
       toast.insertAdjacentHTML("beforeend", '<a href="/pages/customer/cart.html">Lihat Keranjang</a>');
     }
     catch (reason)
@@ -801,7 +808,7 @@
       }
       else if (control.hasAttribute("data-wishlist-dismiss"))
       {
-        toast.hidden = true;
+        window.RylvaStorefrontToast ? window.RylvaStorefrontToast.dismiss(toast) : (toast.hidden = true);
         search.focus({ preventScroll: true });
       }
       else if (control.hasAttribute("data-home-close"))
@@ -824,6 +831,10 @@
   document.addEventListener("click", (event) =>
   {
     const control = event.target.closest("[data-storefront-page]");
+    if (repository.live && control?.tagName === "A" && control.getAttribute("href"))
+    {
+      return;
+    }
     const page = control?.dataset.storefrontPage;
     const routes = { "Koleksi Baru": "", "Promo Spesial": "discount=5", "Tanaman Hias": "category=plants",
       "Terrarium & Moss": "category=terrarium", "Media Tanam": "category=media", "Pot & Vas": "category=pots",
@@ -858,7 +869,11 @@
     render();
     showMessage("Koneksi terputus. Pilihan sementara tetap dapat dikelola; informasi produk perlu diperbarui.", true);
   });
-  addEventListener("online", () => load(true));
+  addEventListener("online", () =>
+  {
+    showMessage("Koneksi kembali tersambung.", false);
+    load(true);
+  });
   addEventListener("storage", (event) =>
   {
     if (state.mode === "account" && event.key?.startsWith("rylva-wishlist-preview-account-v1:"))

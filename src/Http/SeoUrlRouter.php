@@ -241,6 +241,11 @@ final class SeoUrlRouter
       }
     }
 
+    if (array_key_exists('returnTo', $query) && self::sanitizeLocalReturnTo($query['returnTo']) === null)
+    {
+      unset($query['returnTo']);
+    }
+
     $resolvedRequest = new Request($request->method, $logicalPath, $query, $request->headers, $request->body);
 
     $redirect = null;
@@ -341,6 +346,11 @@ final class SeoUrlRouter
       }
     }
 
+    if (array_key_exists('returnTo', $query) && self::sanitizeLocalReturnTo($query['returnTo']) === null)
+    {
+      unset($query['returnTo']);
+    }
+
     $queryString = $query !== [] ? '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : '';
     $fragment = isset($parts['fragment']) && $parts['fragment'] !== '' ? '#' . $parts['fragment'] : '';
     return $cleanPath . $queryString . $fragment;
@@ -381,6 +391,10 @@ final class SeoUrlRouter
     if ($activeMode === self::MODE_QUERY)
     {
       unset($query['route']);
+      if (array_key_exists('returnTo', $query) && self::sanitizeLocalReturnTo($query['returnTo']) === null)
+      {
+        unset($query['returnTo']);
+      }
       $logical = self::toLogical($extractedPath, $query);
       return '/index.php?' . http_build_query(['route' => $logical['path'], ...$logical['query']], '', '&', PHP_QUERY_RFC3986)
         . $fragment;
@@ -409,9 +423,17 @@ final class SeoUrlRouter
       {
         $cleanDir = rtrim($cleanDir, '/') . '/';
       }
-      if (isset($logicalQuery['returnTo']) && is_string($logicalQuery['returnTo']))
+      if (array_key_exists('returnTo', $logicalQuery))
       {
-        $logicalQuery['returnTo'] = self::rewriteReturnTo($logicalQuery['returnTo'], self::MODE_DIRECTORY);
+        $safeReturnTo = self::rewriteReturnTo($logicalQuery['returnTo'], self::MODE_DIRECTORY);
+        if ($safeReturnTo === null)
+        {
+          unset($logicalQuery['returnTo']);
+        }
+        else
+        {
+          $logicalQuery['returnTo'] = $safeReturnTo;
+        }
       }
       $queryString = $logicalQuery !== [] ? '?' . http_build_query($logicalQuery, '', '&', PHP_QUERY_RFC3986) : '';
       return $cleanDir . $queryString . $fragment;
@@ -522,19 +544,42 @@ final class SeoUrlRouter
     return ['path' => $clean, 'query' => $query];
   }
 
-  private static function rewriteReturnTo(string $rawReturnTo, string $mode): string
+  private static function sanitizeLocalReturnTo(mixed $rawReturnTo): ?string
   {
-    if (!str_starts_with($rawReturnTo, '/') || str_starts_with($rawReturnTo, '//'))
+    if (!is_string($rawReturnTo))
     {
-      return $rawReturnTo;
+      return null;
+    }
+    $trimmed = trim($rawReturnTo);
+    if ($trimmed === '' || strlen($trimmed) > 2048 || !str_starts_with($trimmed, '/')
+      || str_starts_with($trimmed, '//') || preg_match('//u', $trimmed) !== 1
+      || preg_match('/[\x00-\x1F\x7F\\\\]/', $trimmed) === 1)
+    {
+      return null;
+    }
+    $parts = parse_url($trimmed);
+    if (!is_array($parts) || isset($parts['scheme']) || isset($parts['host'])
+      || isset($parts['user']) || isset($parts['pass']) || isset($parts['port']))
+    {
+      return null;
+    }
+    return $trimmed;
+  }
+
+  private static function rewriteReturnTo(mixed $rawReturnTo, string $mode): ?string
+  {
+    $safe = self::sanitizeLocalReturnTo($rawReturnTo);
+    if ($safe === null)
+    {
+      return null;
     }
     try
     {
-      return self::publicUrl($rawReturnTo, $mode);
+      return self::publicUrl($safe, $mode);
     }
     catch (InvalidArgumentException)
     {
-      return $rawReturnTo;
+      return null;
     }
   }
 
@@ -547,13 +592,22 @@ final class SeoUrlRouter
     }
     $query = [];
     parse_str($parts['query'], $query);
-    if (!isset($query['returnTo']) || !is_string($query['returnTo']))
+    if (!array_key_exists('returnTo', $query))
     {
       return $url;
     }
-    $query['returnTo'] = self::rewriteReturnTo($query['returnTo'], $mode);
+    $rewritten = self::rewriteReturnTo($query['returnTo'], $mode);
+    if ($rewritten === null)
+    {
+      unset($query['returnTo']);
+    }
+    else
+    {
+      $query['returnTo'] = $rewritten;
+    }
     $fragment = isset($parts['fragment']) && $parts['fragment'] !== '' ? '#' . $parts['fragment'] : '';
-    return ($parts['path'] ?? '/') . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) . $fragment;
+    $queryString = $query !== [] ? '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : '';
+    return ($parts['path'] ?? '/') . $queryString . $fragment;
   }
 
   private static function matchesDynamicPrefix(string $path): bool

@@ -1,6 +1,13 @@
 # Untuk vhost HTTPS rylvagreen.biz.id yang SUDAH ADA.
 # Ubah blok location / yang ada; jangan membuat blok duplikat.
 # Pertahankan root domain, TLS/ACME dan handler PHP-FPM yang sekarang.
+# Sembunyikan versi Nginx dan arahkan status kustom ke halaman botani RylVa Green.
+server_tokens off;
+error_page 403 /index.php?route=/pages/public/error-403.html;
+error_page 404 /index.php?route=/pages/public/error-404.html;
+error_page 500 502 504 /index.php?route=/pages/public/error-500.html;
+error_page 503 /index.php?route=/pages/public/maintenance.html;
+
 location /
 {
   try_files $uri $uri/ /index.php?$query_string;

@@ -264,18 +264,41 @@ window.RylvaQueryRouting = (() =>
     return url;
   }
 
-  function decodeReturnToToLogical(rawValue)
+  function isSafeLocalReturnTo(value)
   {
-    if (typeof rawValue !== "string" || !rawValue.startsWith("/") || rawValue.startsWith("//"))
+    if (typeof value !== "string")
     {
-      return rawValue;
+      return false;
+    }
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 2048 || !trimmed.startsWith("/") || trimmed.startsWith("//")
+      || /[\u0000-\u001f\u007f\\]/.test(trimmed))
+    {
+      return false;
     }
     try
     {
-      const parsed = rawLogicalUrl(rawValue, nativeLocation.origin);
+      const parsed = new NativeUrl(trimmed, nativeLocation.origin);
+      return parsed.origin === nativeLocation.origin && !parsed.username && !parsed.password;
+    }
+    catch
+    {
+      return false;
+    }
+  }
+
+  function decodeReturnToToLogical(rawValue)
+  {
+    if (!isSafeLocalReturnTo(rawValue))
+    {
+      return "";
+    }
+    try
+    {
+      const parsed = rawLogicalUrl(rawValue.trim(), nativeLocation.origin);
       if (parsed.origin !== nativeLocation.origin)
       {
-        return rawValue;
+        return "";
       }
       // Cegah penumpukan returnTo/returnKey bersarang di dalam returnTo.
       parsed.searchParams.delete("returnTo");
@@ -286,7 +309,7 @@ window.RylvaQueryRouting = (() =>
     }
     catch
     {
-      return rawValue;
+      return "";
     }
   }
 
@@ -318,7 +341,15 @@ window.RylvaQueryRouting = (() =>
     }
     if (url.searchParams.has("returnTo"))
     {
-      url.searchParams.set("returnTo", decodeReturnToToLogical(url.searchParams.get("returnTo")));
+      const safeReturnTo = decodeReturnToToLogical(url.searchParams.get("returnTo"));
+      if (safeReturnTo)
+      {
+        url.searchParams.set("returnTo", safeReturnTo);
+      }
+      else
+      {
+        url.searchParams.delete("returnTo");
+      }
     }
     return url;
   }
@@ -390,16 +421,17 @@ window.RylvaQueryRouting = (() =>
 
   function encodeReturnToForMode(rawReturnTo)
   {
-    if (typeof rawReturnTo !== "string" || !rawReturnTo.startsWith("/") || rawReturnTo.startsWith("//"))
+    if (!isSafeLocalReturnTo(rawReturnTo))
     {
-      return rawReturnTo;
+      return "";
     }
+    const safeRaw = rawReturnTo.trim();
     try
     {
-      const logicalTarget = rawLogicalUrl(rawReturnTo, nativeLocation.origin);
+      const logicalTarget = rawLogicalUrl(safeRaw, nativeLocation.origin);
       if (logicalTarget.origin !== nativeLocation.origin)
       {
-        return rawReturnTo;
+        return "";
       }
       if (activeMode === "pretty")
       {
@@ -420,9 +452,9 @@ window.RylvaQueryRouting = (() =>
     }
     catch
     {
-      // Kembalikan nilai awal bila gagal diurai.
+      return "";
     }
-    return rawReturnTo;
+    return safeRaw;
   }
 
   function stripTransientParams(url, logicalPath, persistContext)
@@ -439,9 +471,13 @@ window.RylvaQueryRouting = (() =>
     {
       if (url.searchParams.has("returnTo"))
       {
-        saved.returnTo = decodeReturnToToLogical(url.searchParams.get("returnTo"));
+        const safeReturnTo = decodeReturnToToLogical(url.searchParams.get("returnTo"));
+        if (safeReturnTo)
+        {
+          saved.returnTo = safeReturnTo;
+          shouldSave = true;
+        }
         url.searchParams.delete("returnTo");
-        shouldSave = true;
       }
       if (url.searchParams.has("returnKey"))
       {
@@ -458,8 +494,16 @@ window.RylvaQueryRouting = (() =>
     }
     else if (url.searchParams.has("returnTo"))
     {
-      // Pada halaman autentikasi (/masuk/, /daftar/, dll.), bersihkan nilai returnTo agar tidak menyebut /pages/...html
-      url.searchParams.set("returnTo", encodeReturnToForMode(url.searchParams.get("returnTo")));
+      // Pada halaman autentikasi (/masuk/, /daftar/, dll.), bersihkan nilai returnTo agar aman dan tidak menyebut /pages/...html
+      const safeEncoded = encodeReturnToForMode(url.searchParams.get("returnTo"));
+      if (safeEncoded)
+      {
+        url.searchParams.set("returnTo", safeEncoded);
+      }
+      else
+      {
+        url.searchParams.delete("returnTo");
+      }
     }
 
     if (url.searchParams.has("restoreKey"))
@@ -576,6 +620,7 @@ window.RylvaQueryRouting = (() =>
         || (initialParams.has("returnTo") && (
           TRANSIENT_RETURN_PAGES[pagePath] !== undefined
           || (initialParams.get("returnTo") || "").startsWith("/pages/")
+          || !isSafeLocalReturnTo(initialParams.get("returnTo") || "")
         ));
       if (hasMessyParams)
       {

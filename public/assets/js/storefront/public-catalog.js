@@ -14,7 +14,36 @@
   const sort = document.getElementById("catalog-sort");
   const count = document.getElementById("catalog-result-count");
   const feedback = document.getElementById("catalog-feedback");
+  const toast = document.getElementById("home-toast");
   const more = document.getElementById("catalog-load-more");
+
+  function showToast(message, isError = false, destination = null)
+  {
+    if (!toast)
+    {
+      return;
+    }
+    const cartHref = window.RylvaQueryRouting?.physicalUrl("/pages/customer/cart.html") || "/pages/customer/cart.html";
+    const wishlistHref = window.RylvaQueryRouting?.physicalUrl("/pages/customer/wishlist.html") || "/pages/customer/wishlist.html";
+    const actionLink = destination === "cart"
+      ? `<a href="${escapeHtml(cartHref)}">Lihat Keranjang</a>`
+      : destination === "saved"
+        ? `<a href="${escapeHtml(wishlistHref)}">Lihat Wishlist</a>`
+        : "";
+    toast.setAttribute("role", isError ? "alert" : "status");
+    toast.innerHTML = `
+      <span>${escapeHtml(message)}</span>
+      ${actionLink}
+      <button class="home-text-button" type="button" data-catalog-action="dismiss">Tutup</button>`;
+    if (window.RylvaStorefrontToast)
+    {
+      window.RylvaStorefrontToast.present(toast, { isError, sticky: isError, duration: 6000 });
+    }
+    else
+    {
+      toast.hidden = false;
+    }
+  }
   const parameters = new URLSearchParams(location.search);
   const categoryPage = Boolean(document.getElementById("category-directory"))
     || location.pathname.endsWith("/category.html")
@@ -552,9 +581,11 @@
       {
         return;
       }
-      feedback.textContent = error.message || "Koleksi belum dapat dimuat. Coba lagi.";
+      const loadErrorText = error.message || "Koleksi belum dapat dimuat. Coba lagi.";
+      feedback.textContent = loadErrorText;
       feedback.hidden = false;
       feedback.setAttribute("role", "alert");
+      showToast(loadErrorText, true);
       if (!append)
       {
         grid.innerHTML = '<div class="home-empty"><h2>Koleksi belum dapat dimuat</h2><button class="home-button" type="button" data-catalog-action="retry">Coba Lagi</button></div>';
@@ -708,11 +739,12 @@
       }
     },
     root: grid,
-    onMessage: (message) =>
+    onMessage: (message, isError = false) =>
     {
       feedback.textContent = message;
-      feedback.setAttribute("role", "status");
+      feedback.setAttribute("role", isError ? "alert" : "status");
       feedback.hidden = false;
+      showToast(message, isError, isError ? null : "saved");
     }
   });
   form.addEventListener("submit", (event) => event.preventDefault());
@@ -768,17 +800,21 @@
     {
       const snapshot = await adapter.add(product.productId, product.variantId ?? null);
       window.RylvaStorefrontCartBadge.update(snapshot.items.reduce((sum, item) => sum + item.quantity, 0));
-      feedback.textContent = snapshot.storageWarning || `${product.name} ditambahkan ke keranjang.`;
+      const addedMessage = snapshot.storageWarning || `${product.name} ditambahkan ke keranjang.`;
+      feedback.textContent = addedMessage;
       feedback.setAttribute("role", "status");
       const cartLink = document.createElement("a");
       cartLink.href = window.RylvaQueryRouting?.physicalUrl("/pages/customer/cart.html") || "/pages/customer/cart.html";
       cartLink.textContent = " Lihat Keranjang";
       feedback.append(cartLink);
+      showToast(addedMessage, false, "cart");
     }
     catch (error)
     {
-      feedback.textContent = error.message || "Produk belum ditambahkan. Coba lagi.";
+      const errMessage = error.message || "Produk belum ditambahkan. Coba lagi.";
+      feedback.textContent = errMessage;
       feedback.setAttribute("role", "alert");
+      showToast(errMessage, true);
     }
     finally
     {
@@ -811,6 +847,11 @@
       return;
     }
     const action = event.target.closest("[data-catalog-action]")?.dataset.catalogAction;
+    if (action === "dismiss" && toast)
+    {
+      window.RylvaStorefrontToast ? window.RylvaStorefrontToast.dismiss(toast) : (toast.hidden = true);
+      return;
+    }
     if (action === "reset") reset();
     if (action === "retry") load();
     if (action === "load-more" && grid.getAttribute("aria-busy") !== "true")
@@ -831,6 +872,18 @@
     });
     synchronize();
     load();
+  });
+  window.addEventListener("offline", () =>
+  {
+    showToast("Koneksi terputus. Koleksi tetap terlihat. Sambungkan kembali sebelum menambah produk.", true);
+  });
+  window.addEventListener("online", () =>
+  {
+    showToast("Koneksi kembali tersambung.", false);
+    if (!products.length && !metadata)
+    {
+      load();
+    }
   });
   document.getElementById("category-directory")?.replaceChildren();
   synchronize();

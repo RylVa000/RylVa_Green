@@ -114,17 +114,39 @@
 
   function notice(message, isError = false, withCart = false)
   {
-    const target = document.getElementById("product-feedback") || toast;
-    target.hidden = false;
-    target.setAttribute("role", isError ? "alert" : "status");
-    target.innerHTML = `
+    const inlineFeedback = document.getElementById("product-feedback");
+    const cartHref = window.RylvaQueryRouting?.physicalUrl("/pages/customer/cart.html") || "/pages/customer/cart.html";
+    const markup = `
       <span>${escapeHtml(message)}</span>
-      ${withCart ? '<a href="/pages/customer/cart.html">Lihat Keranjang</a>' : ""}
+      ${withCart ? `<a href="${escapeHtml(cartHref)}">Lihat Keranjang</a>` : ""}
       <button class="product-feedback-dismiss" type="button" data-product-dismiss aria-label="Tutup pemberitahuan">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
           <use href="#home-close-icon"></use>
         </svg>
       </button>`;
+    if (inlineFeedback)
+    {
+      inlineFeedback.hidden = false;
+      inlineFeedback.classList.toggle("product-feedback--error", Boolean(isError));
+      inlineFeedback.setAttribute("role", isError ? "alert" : "status");
+      inlineFeedback.innerHTML = markup;
+    }
+    if (toast)
+    {
+      toast.setAttribute("role", isError ? "alert" : "status");
+      toast.innerHTML = `
+        <span>${escapeHtml(message)}</span>
+        ${withCart ? `<a href="${escapeHtml(cartHref)}">Lihat Keranjang</a>` : ""}
+        <button class="home-text-button" type="button" data-product-dismiss>Tutup</button>`;
+      if (window.RylvaStorefrontToast)
+      {
+        window.RylvaStorefrontToast.present(toast, { isError, sticky: isError, duration: 6000 });
+      }
+      else
+      {
+        toast.hidden = false;
+      }
+    }
   }
 
   function openDialog(title, markup)
@@ -922,7 +944,15 @@
     }
     else if (control.hasAttribute("data-product-dismiss"))
     {
-      control.closest(".product-feedback, .home-toast").hidden = true;
+      const dismissedTarget = control.closest(".product-feedback, .home-toast");
+      if (dismissedTarget === toast && window.RylvaStorefrontToast)
+      {
+        window.RylvaStorefrontToast.dismiss(toast);
+      }
+      else if (dismissedTarget)
+      {
+        dismissedTarget.hidden = true;
+      }
     }
     else if (control.hasAttribute("data-home-close"))
     {
